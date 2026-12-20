@@ -37,15 +37,17 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 
 - **Eerst zien, dan bewaren**: kies de plek (bureaublad, lockscreen of screensaver), klik op een wallpaper en klik op **Bewaar**. Daarvoor verandert er niets.
 - **Eigen video's** als wallpaper: sleep ze in het venster en stel per video het volume, de snelheid, het begin en het einde in. Weghalen doe je met het prullenbakje op het plaatje.
+- **GIF's**: een bewegende GIF wordt een vloeiende video die rondgaat. Past hij niet bij je scherm, dan zie je hem heel, op een vervaagde kopie van zichzelf.
 - **Eigen foto's** met sneeuw, regen, lichtstralen, zwevend stof, mist of fonkelende sterren.
 - **Acht live sjablonen**, vrij te gebruiken: Bosweg, Bergdag (volgt je klok, van zonsopkomst tot sterrennacht), Poollicht, Blauwe planeet, Bergmeer, Waterval, Grand Canyon en Space.
 - **Afspeellijst voor het bureaublad**: zet **Wissel automatisch** aan en vink aan welke video's en foto's elkaar afwisselen.
-- **Bureaublad, lockscreen en screensaver**: elk toont één wallpaper, dezelfde of een andere. Het plaatje in elke knop laat zien wat daar nu staat (bewegend lockscreen is experimenteel). macOS zet zelf het scherm uit, een paar seconden nadat je je Mac vergrendelt; druk op een toets en je wallpaper speelt verder.
+- **Bureaublad, lockscreen en screensaver**: elk toont één wallpaper, dezelfde of een andere. Het plaatje in elke knop laat zien wat daar nu staat (bewegend lockscreen is experimenteel; blijft het stilstaan, dan zegt het paneel waarom en wat je kunt doen). macOS zet zelf het scherm uit, een paar seconden nadat je je Mac vergrendelt; druk op een toets en je wallpaper speelt verder.
 - **Meerdere schermen**, elk met een eigen wallpaper.
 - **Kwaliteit of batterij**: kies Batterij, Gebalanceerd of Kwaliteit, of stel zelf de scherpte en het aantal beelden per seconde in.
 - **Jouw regels**: dempen of pauzeren als je een andere app gebruikt, een andere app geluid maakt, een app het scherm vult, je op batterij werkt, het scherm vergrendeld is of je weg bent. Je kunt ook een regel maken voor één bepaalde app, zoals een game.
 - **Thema's** voor het venster zelf: Blur, Frost & Snow, Space, Poollicht, Zonsondergang, Middernacht, Blauw en Groen, licht en donker.
 - **Delen** met een code, link of bestand.
+- **Staat in de menubalk**, niet in het Dock.
 - **Bijwerken met één klik**, vanuit de menubalk.
 - **Engels en Nederlands**, te kiezen bij Instellingen.
 

@@ -15,9 +15,13 @@ final class SettingsTab: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    private func key(_ s: WallpaperSettings) -> String {
+        "\(s.muted)|\(s.checkForUpdates)|\(LaunchAtLogin.isEnabled)|\(Situation.allCases.map { s[$0].rawValue })|\(s.quality)|\(s.appRules)|\(s.liveLockScreen)|\(ScreenSaverSettings.idleSeconds)|\(showsMore)"
+    }
+
     func refresh() {
         let s = store.settings
-        let key = "\(s.muted)|\(s.checkForUpdates)|\(LaunchAtLogin.isEnabled)|\(Situation.allCases.map { s[$0].rawValue })|\(s.quality)|\(s.appRules)|\(s.liveLockScreen)|\(ScreenSaverSettings.idleSeconds)|\(showsMore)"
+        let key = key(s)
         guard key != shown else { return }
         shown = key
         // Where you were, also after something was added in the middle.
@@ -77,7 +81,7 @@ final class SettingsTab: NSView {
         let profile = NSSegmentedControl(labels: profiles.map(\.label), trackingMode: .selectOne, target: nil, action: nil)
         profile.selectedSegment = s.quality.profile.flatMap(profiles.firstIndex) ?? -1
         profile.onUse("profile") { [weak self] control in
-            self?.apply { $0.quality = profiles[(control as! NSSegmentedControl).selectedSegment].quality }
+            self?.apply(rebuild: true) { $0.quality = profiles[(control as! NSSegmentedControl).selectedSegment].quality }
         }
         let note = Form.note(L("Lower uses less battery. For a heavy video, Velieko makes a lighter copy once; your own video is not changed."))
         guard showsMore else { return [Form.row(L("Profile"), profile), note] }
@@ -85,11 +89,11 @@ final class SettingsTab: NSView {
             Form.row(L("Profile"), profile),
             Form.menu("qualityHeight", L("Sharpness"), Quality.heights.map { $0 == 0 ? L("Original") : "\($0)p" },
                       selected: Quality.heights.firstIndex(of: s.quality.height) ?? 0) { [weak self] index in
-                self?.apply { $0.quality.height = Quality.heights[index] }
+                self?.apply(rebuild: true) { $0.quality.height = Quality.heights[index] }
             },
             Form.menu("qualityRate", L("Smoothness"), Quality.rates.map { $0 == 0 ? L("Original") : L("%d frames per second", $0) },
                       selected: Quality.rates.firstIndex(of: s.quality.fps) ?? 0) { [weak self] index in
-                self?.apply { $0.quality.fps = Quality.rates[index] }
+                self?.apply(rebuild: true) { $0.quality.fps = Quality.rates[index] }
             },
             note
         ]
@@ -104,8 +108,13 @@ final class SettingsTab: NSView {
         }
     }
 
-    private func apply(_ change: (inout WallpaperSettings) -> Void) {
+    /// The control already shows its new value, so the page stays as it is
+    /// (built again, a switch would stop halfway). Quality also changes the
+    /// other quality controls.
+    private func apply(rebuild: Bool = false, _ change: (inout WallpaperSettings) -> Void) {
+        let wasShown = shown == key(store.settings)
         store.update(change)
+        if !rebuild, wasShown { shown = key(store.settings) }
         host.scheduleRefresh()
     }
 
@@ -128,7 +137,7 @@ final class SettingsTab: NSView {
                 control.state = LaunchAtLogin.isEnabled ? .on : .off
             },
             Form.toggle("updates", L("Tell me about new versions"), s.checkForUpdates) { [weak self] control in
-                self?.store.update { $0.checkForUpdates = control.state == .on }
+                self?.apply { $0.checkForUpdates = control.state == .on }
             },
             Form.toggle("mute", L("Mute all wallpapers"), s.muted) { [weak self] control in
                 self?.apply { $0.muted = control.state == .on }

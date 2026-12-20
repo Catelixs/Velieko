@@ -125,8 +125,19 @@ struct WallpaperTemplate: Identifiable {
     var livesThroughDay: Bool { effect == .landscape }
 
     func picture(pixels: Int) -> CGImage? {
-        (photo ?? imageName.flatMap(TemplateImages.url)).flatMap { TemplateImages.picture($0, pixels: pixels) }
+        // Small ones (cards, buttons, the preview) are kept: decoding a large
+        // photo each time made clicks slow. They take little memory.
+        let key = "\(id)|\(photo?.path ?? "")" as NSString
+        if pixels <= Self.small, let image = Self.smallPictures.object(forKey: key) { return image }
+        let image = (photo ?? imageName.flatMap(TemplateImages.url)).flatMap { TemplateImages.picture($0, pixels: pixels <= Self.small ? Self.small : pixels) }
+        if pixels <= Self.small, let image { Self.smallPictures.setObject(image, forKey: key) }
+        return image
     }
+
+    /// The small picture, if it was made before.
+    var knownSmallPicture: CGImage? { Self.smallPictures.object(forKey: "\(id)|\(photo?.path ?? "")" as NSString) }
+    static let small = 480
+    private static let smallPictures = NSCache<NSString, CGImage>()
 
     /// Plays like one of your own videos, always without sound.
     var video: VideoItem? {

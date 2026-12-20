@@ -278,7 +278,8 @@ struct WallpaperSettings: Codable {
     var templateID: String = WallpaperTemplates.defaultID
 
     // macOS itself plays the wallpaper (lock screen / screen saver)
-    var liveLockScreen: Bool = false
+    /// On from the start: whoever picks a video for the lock screen wants it to move.
+    var liveLockScreen: Bool = true
     var useAsScreenSaver: Bool = false
 
     var checkForUpdates: Bool = true
@@ -523,7 +524,7 @@ struct WallpaperSettings: Codable {
             }
         }
 
-        liveLockScreen = try c.decodeIfPresent(Bool.self, forKey: .liveLockScreen) ?? false
+        liveLockScreen = try c.decodeIfPresent(Bool.self, forKey: .liveLockScreen) ?? true
         useAsScreenSaver = try c.decodeIfPresent(Bool.self, forKey: .useAsScreenSaver) ?? false
         checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? true
 

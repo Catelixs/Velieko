@@ -7,7 +7,8 @@ struct VeliekoApp {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        app.setActivationPolicy(.regular) // visible in Dock with a real window
+        // Only in the menu bar: a wallpaper app is not something you switch to.
+        app.setActivationPolicy(.accessory)
         app.run()
     }
 }

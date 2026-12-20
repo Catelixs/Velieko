@@ -99,7 +99,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// Whether this Mac could show a moving lock screen when last looked at.
+    private var couldMove = SystemVideoController.isPossible
+
     func show(_ tab: Tab? = nil) {
+        // Someone followed the advice to pick a moving wallpaper in System
+        // Settings: now the lock screen can move, so apply it again.
+        let canMove = SystemVideoController.isPossible
+        if canMove, !couldMove { scheduleRefresh() }
+        couldMove = canMove
         isOpening = true
         select(tab ?? self.tab)
         isOpening = false
@@ -246,6 +254,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         change(refresh: true) { [place, picked] in $0.set(isOn ? picked : nil, at: place) }
     }
 
+    /// From the lock screen panel: the same as the option under Settings.
+    func setLiveLockScreen() {
+        store.update { $0.liveLockScreen = true }
+        setStatus(L("The lock screen moves after a moment"))
+        scheduleRefresh()
+    }
+
     func useEverywhere() {
         change(refresh: true) { [picked] draft in Place.all.forEach { draft.set(picked, at: $0) } }
     }
@@ -349,16 +364,23 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Videos
 
-    /// Videos and photos. Large photos take a moment, so they are made ready in
-    /// the background first.
+    /// Videos, photos and GIFs. Large photos and GIFs take a moment, so they are
+    /// made ready in the background first.
     func importVideos(_ urls: [URL]) {
         let photos = urls.filter(DropView.isPhoto)
         guard !photos.isEmpty else { return addFiles(urls.map { ($0, $0) }) }
         setStatus(L("Adding…"))
+        let screen = (window?.screen ?? NSScreen.main)?.frame.size ?? CGSize(width: 16, height: 10)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let ready = urls.map { url -> (URL, URL) in
                 guard photos.contains(url) else { return (url, url) }
-                let file = WallpaperSharing.temporaryFile(named: WallpaperSharing.sanitizeFileName(url.deletingPathExtension().lastPathComponent) + ".jpg")
+                let name = WallpaperSharing.sanitizeFileName(url.deletingPathExtension().lastPathComponent)
+                // A moving GIF becomes a video; one that stands still, a photo.
+                if GIFMovie.isAnimated(url) {
+                    let file = WallpaperSharing.temporaryFile(named: name + ".mov")
+                    return (url, GIFMovie.make(from: url, to: file, screenShape: screen.width / screen.height) ? file : url)
+                }
+                let file = WallpaperSharing.temporaryFile(named: name + ".jpg")
                 return (url, VideoStore.writePhoto(url, to: file) ? file : url)
             }
             DispatchQueue.main.async {

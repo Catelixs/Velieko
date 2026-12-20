@@ -1,5 +1,7 @@
 #if DEBUG
 import AppKit
+import AVFoundation
+import UniformTypeIdentifiers
 
 /// Clicks through the window with real mouse events and checks the result
 /// (`--self-test <report>`). Only part of debug builds.
@@ -12,7 +14,27 @@ final class SelfTest {
 
     init(_ host: SettingsWindowController) { self.host = host }
 
+    // Hang detector: how long the main thread was busy after each click.
+    private var lastClick = "start"
+    private var stalls: [String: Double] = [:]
+    private var pinging = true
+    private func watchMainThread() {
+        let queue = DispatchQueue(label: "selftest.hang")
+        func ping() {
+            guard pinging else { return }
+            let sent = Date()
+            DispatchQueue.main.async { [self] in
+                let ms = Date().timeIntervalSince(sent) * 1000
+                if ms > (stalls[lastClick] ?? 0) { stalls[lastClick] = ms }
+                if ms > 150 { FileHandle.standardError.write("STALL \(Int(ms)) after \(lastClick)\n".data(using: .utf8)!) }
+                queue.asyncAfter(deadline: .now() + 0.005) { ping() }
+            }
+        }
+        queue.async { ping() }
+    }
+
     func run(report: String) {
+        watchMainThread()
         let environment = ProcessInfo.processInfo.environment
         // `SELFTEST_BACKGROUND=1`: do the same clicks while another app is in front.
         if environment["SELFTEST_BACKGROUND"] != nil {
@@ -25,7 +47,7 @@ final class SelfTest {
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
                              ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("language", testLanguage),
-                             ("add", testAddAndRemove), ("close", testClose)]
+                             ("add", testAddAndRemove), ("gif", testGIF), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
             // Someone closed or used the test window: the rest says nothing.
@@ -38,6 +60,8 @@ final class SelfTest {
         check(Updater.isNewer("0.10.0", than: "0.9.2") && Updater.isNewer("1.0", than: "0.9")
               && !Updater.isNewer("0.6.0", than: "0.6.0") && !Updater.isNewer("0.5.9", than: "0.6.0"), "compare versions")
         lines.append(String(format: "slowest click: %.0f ms (%@)", slowest.ms, slowest.name))
+        pinging = false
+        for (name, ms) in stalls.sorted(by: { $0.value > $1.value }).prefix(15) { lines.append(String(format: "stall %5.0f ms after %@", ms, name)) }
         try? lines.joined(separator: "\n").write(toFile: report, atomically: true, encoding: .utf8)
         host.cancel()
         NSApp.terminate(nil)
@@ -81,6 +105,7 @@ final class SelfTest {
                                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
         }
         let start = Date()
+        lastClick = name
         NSApp.postEvent(event(.leftMouseUp), atStart: false)
         window.sendEvent(event(.leftMouseDown))
         let ms = Date().timeIntervalSince(start) * 1000
@@ -96,6 +121,7 @@ final class SelfTest {
     /// A menu blocks while it is open, so the choice is made directly.
     private func pick(_ id: String, _ index: Int) {
         guard let popup = control(id, NSPopUpButton.self) else { return check(false, "\(id): not found") }
+        lastClick = id
         popup.selectItem(at: index)
         popup.sendAction(popup.action, to: popup.target)
         wait()
@@ -249,6 +275,18 @@ final class SelfTest {
         click(card(.video(video.id)), "video")
         check(at(.lock) == video.id.uuidString && card(.template("aurora"))?.isSelected == false, "another one takes its place")
         check(control("speed", NSSlider.self) == nil && control("volume", NSSlider.self) == nil, "no video options on the lock screen")
+        // It says when the lock screen will not move, with a button to change that.
+        let moves = saved.liveLockScreen, possible = SystemVideoController.isPossible
+        check((control("makeItMove", NSButton.self) != nil) == !moves && (control("wallpaperSettings", NSButton.self) != nil) == (moves && !possible),
+              "lock screen says if it stays still (on: \(moves), possible: \(possible))")
+        if !moves {
+            press("makeItMove")
+            wait(1) { self.control("makeItMove", NSButton.self) == nil }
+            check(saved.liveLockScreen && control("makeItMove", NSButton.self) == nil && at(.lock) == video.id.uuidString, "made to move; the choice stays")
+            VideoStore.shared.update { $0.liveLockScreen = false }
+            host.scheduleRefresh()
+            wait()
+        }
         press("screenSaver")
         flip("placeOn")
         check(at(.saver) != nil && host.isPlaceOn, "switched on with the wallpaper in the preview")
@@ -309,10 +347,11 @@ final class SelfTest {
     /// Moves between settings only; nothing here is used while nothing shows it.
     private func testSystem() {
         tab(1)
+        let moving = saved.liveLockScreen
         flip("liveLockScreen")
-        check(saved.liveLockScreen && !host.hasChanges, "moving lock screen applies right away")
+        check(saved.liveLockScreen != moving && !host.hasChanges, "moving lock screen applies right away")
         flip("liveLockScreen")
-        check(!saved.liveLockScreen, "moving lock screen off")
+        check(saved.liveLockScreen == moving, "moving lock screen back as it was")
         check(control("screenSaverDelay", NSPopUpButton.self) != nil && control("screenSaverNow", NSButton.self) != nil, "screen saver options")
         press("more")
         check(control("mute", NSSwitch.self) != nil && control("addApp", NSButton.self) != nil && control("qualityHeight", NSPopUpButton.self) != nil, "more options")
@@ -785,6 +824,54 @@ final class SelfTest {
         confirm?.performClick(nil)
         wait(2) { self.saved.playlist.count == before.playlist.count }
         check(saved.playlist.map(\.id) == before.playlist.map(\.id) && !FileManager.default.fileExists(atPath: added.path) && !host.hasChanges, "removed again")
+    }
+
+    /// A moving GIF is added as a video that plays and loops; one picture is a photo.
+    private func testGIF() {
+        tab(0)
+        let before = saved
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gif test \(getpid())")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func gif(_ name: String, frames: Int) -> URL {
+            let url = dir.appendingPathComponent(name)
+            let output = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, frames, nil)!
+            CGImageDestinationSetProperties(output, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+            for index in 0..<frames {
+                let context = CGContext(data: nil, width: 160, height: 90, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                context.setFillColor(CGColor(red: CGFloat(index) / CGFloat(frames), green: 0.4, blue: 1 - CGFloat(index) / CGFloat(frames), alpha: 1))
+                context.fill(CGRect(x: 0, y: 0, width: 160, height: 90))
+                context.setFillColor(.white)
+                context.fill(CGRect(x: index * 8, y: 30, width: 20, height: 30))
+                CGImageDestinationAddImage(output, context.makeImage()!, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.05]] as CFDictionary)
+            }
+            CGImageDestinationFinalize(output)
+            return url
+        }
+        host.importVideos([gif("Dancing cat.gif", frames: 20)])
+        wait(10) { self.host.pickedVideo?.title == "Dancing cat" }
+        guard let added = host.pickedVideo, added.title == "Dancing cat" else { return check(false, "GIF added") }
+        var seconds = 0.0, size = CGSize.zero, loaded = false
+        Task { @MainActor in
+            let asset = AVURLAsset(url: URL(fileURLWithPath: added.path))
+            seconds = (try? await asset.load(.duration))?.seconds ?? 0
+            if let track = try? await asset.loadTracks(withMediaType: .video).first { size = (try? await track.load(.naturalSize)) ?? .zero }
+            loaded = true
+        }
+        wait(5) { loaded }
+        check(!added.isPhoto && added.path.hasSuffix(".mov") && seconds >= 6 && seconds < 7.5,
+              "GIF became a video of \(String(format: "%.1f", seconds)) s")
+        check(size.width >= 600 && Int(size.width) % 2 == 0 && Int(size.height) % 2 == 0, "small GIF made larger: \(size)")
+        wait(4) { self.window.contentView?.all(VideoWallpaperView.self).contains { $0.diagnosticState()["playback"] as? String == "playing" } == true }
+        check(window.contentView?.all(VideoWallpaperView.self).contains { $0.diagnosticState()["playback"] as? String == "playing" } == true, "GIF plays in the preview")
+        host.importVideos([gif("Still.gif", frames: 1)])
+        wait(5) { self.host.pickedVideo?.title == "Still" }
+        check(host.pickedVideo?.isPhoto == true, "a GIF of one picture is a photo")
+        host.cancel()
+        for item in saved.playlist where !before.playlist.contains(where: { $0.id == item.id }) { host.remove(item) }
+        wait(1)
+        check(saved.playlist.map(\.id) == before.playlist.map(\.id), "GIF test cleaned up")
     }
 
     private func testClose() {

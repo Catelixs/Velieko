@@ -1,6 +1,6 @@
 # Velieko: techniek en ontwikkeling
 
-Een macOS-app die een geanimeerde achtergrond of je eigen video's als live wallpaper toont. De app draait met een venster in het Dock én een golf-icoon in de menubalk.
+Een macOS-app die een geanimeerde achtergrond of je eigen video's als live wallpaper toont. De app staat alleen in de menubalk (golf-icoon), niet in het Dock (`LSUIElement`).
 
 ## Wat zit erin
 
@@ -9,6 +9,9 @@ Een macOS-app die een geanimeerde achtergrond of je eigen video's als live wallp
 - Vervallen sjablonen staan in `Resources/Oude sjablonen/`; instellingen en deelcodes die ze gebruiken, krijgen automatisch het best passende nieuwe sjabloon (`replacements` in `Templates.swift`).
 - **Geanimeerde visuals**: vloeiende Core Animation-gradiëntachtergrond, geschaald naar elk schermformaat.
 - **Videobibliotheek / playlist**: voeg meerdere video's toe (via de knop of door ze gewoon in het venster te **slepen**), kies de actieve video en verwijder ze weer. De app kopieert je video's naar `~/Library/Videos/Velieko`.
+- **GIF's** (`GIFMovie.swift`): een bewegende GIF wordt bij het toevoegen een H.264-video (30 beelden per seconde, korte GIF's herhaald tot minstens 6 s). Past de vorm niet bij het scherm (meer dan 12% verschil), dan staat de GIF heel in het midden op een donkere, vervaagde kopie. Een GIF van één beeld wordt een foto.
+- **Vlot klikken**: schakelaars worden niet opnieuw gebouwd na een klik (de kop boven de video's en de aan/uit-knop blijven hetzelfde object), en kleine sjabloonplaatjes worden onthouden en buiten de hoofdthread geladen. `SelfTest` meet hoe lang de app na elke klik bezig is (`stall`).
+- **Bewegend lockscreen** staat vanaf 1.0.3 standaard aan. Staat het uit, of kan deze Mac het nog niet (geen map `aerials/videos`, macOS 13), dan zegt het paneel van het lockscreen dat, met een knop.
 - **Trimmen per video**: start- en eindslider met tijdlabels (m:ss), onthouden per video.
 - **Volume per video**: 0% is stil. Tijdens het schuiven hoor je het voorbeeld en is het bureaublad even stil. Nieuwe video's beginnen stil. Alles dempen kan in de menubalk en bij Settings.
 - **Snelheid per video**: 0,25×–2×.
@@ -116,9 +119,9 @@ De app is nagekeken op onnodig CPU-, geheugen- en schijfgebruik:
 
 ## Bediening
 
-- Dubbelklik op **Velieko.app**: de app start met een zichtbaar instellingenvenster en een Dock-icoon.
+- Dubbelklik op **Velieko.app**: de app start met een zichtbaar instellingenvenster en een icoon in de menubalk. Nog een keer dubbelklikken opent het venster weer.
 - Daarnaast staat er een golf-icoon in de **menubalk** (ook als je het venster sluit).
-- **Open Velieko…** (menubalk) opent het venster, **Settings…** (⌘,) meteen de tab Settings. Het Dock-icoon werkt ook.
+- **Open Velieko…** (menubalk) opent het venster, **Settings…** (⌘,) meteen de tab Settings.
 - **Show or hide wallpaper** schakelt de wallpaper even uit/aan.
 - **Pause or resume**, **Next video**, **Previous video** en **Mute sound** staan ook in het menubalk-menu.
 - **Quit Velieko** (⌘Q) sluit de app.

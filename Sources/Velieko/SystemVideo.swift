@@ -524,8 +524,14 @@ final class SystemVideoController {
     var isBusy: Bool { pending != nil }
     #endif
 
-    var isSupported: Bool {
-        FileManager.default.fileExists(atPath: videos.path) && WallpaperIndex.read() != nil
+    var isSupported: Bool { Self.isPossible }
+
+    /// macOS 14 and newer keep moving wallpapers in a folder that only appears
+    /// once the Mac has its list of Apple's moving wallpapers.
+    static var isPossible: Bool {
+        guard #available(macOS 14, *) else { return false }
+        let videos = WallpaperIndex.root.appendingPathComponent("aerials/videos", isDirectory: true)
+        return FileManager.default.fileExists(atPath: videos.path) && WallpaperIndex.read() != nil
     }
     var diagnostics: [String: Any] {
         ["lock": state.lock?.assetID ?? "", "saver": state.saver?.assetID ?? "", "rendering": pending != nil, "lockKey": state.lock?.key ?? "", "saverKey": state.saver?.key ?? "", "unfinished": isUnfinished,

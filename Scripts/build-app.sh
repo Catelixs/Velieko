@@ -74,9 +74,9 @@ cat > "$APP/Contents/Info.plist" << PLIST
   <key>CFBundleIconName</key>
   <string>AppIcon</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.2</string>
+  <string>1.0.3</string>
   <key>CFBundleVersion</key>
-  <string>12</string>
+  <string>13</string>
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleLocalizations</key>
@@ -91,6 +91,8 @@ cat > "$APP/Contents/Info.plist" << PLIST
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>LSUIElement</key>
   <true/>
   <key>CFBundleURLTypes</key>
   <array>

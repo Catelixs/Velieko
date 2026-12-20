@@ -11,6 +11,22 @@ final class WallpaperTab: NSView {
     private let listenButton = NSButton()
     private var shownLibrary: [String]?
     private var shownOptions: String?
+    private var shownHeader: String?
+    /// Kept while you use it: built again, a switch would jump instead of slide.
+    private let header = Form.row([])
+    private lazy var rotationSwitch: NSSwitch = {
+        let toggle = NSSwitch()
+        toggle.controlSize = .small
+        toggle.setAccessibilityLabel(L("Switch automatically"))
+        toggle.onUse("rotation") { [weak self] control in self?.host.setTakesTurns((control as! NSSwitch).state == .on) }
+        return toggle
+    }()
+    private lazy var powerSwitch: NSSwitch = {
+        let power = NSSwitch()
+        power.controlSize = .small
+        power.onUse("placeOn") { [weak self] control in self?.host.setPlaceOn((control as! NSSwitch).state == .on) }
+        return power
+    }()
     private var durations: [UUID: Double] = [:]
 
     init(host: SettingsWindowController) {
@@ -59,12 +75,17 @@ final class WallpaperTab: NSView {
     /// Shows the draft after another wallpaper was chosen or Cancel was pressed.
     func refresh() {
         let draft = host.draft
-        let library = draft.playlist.map { "\($0.id)\($0.path)" } + ["\(host.canTakeTurns)", "\(draft.rotationEnabled)|\(draft.rotationIntervalMinutes)|\(draft.rotationShuffle)"]
+        let library = draft.playlist.map { "\($0.id)\($0.path)" }
         if library != shownLibrary {
             shownLibrary = library
             buildGallery()
         }
-        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })"
+        let headerKey = "\(draft.playlist.count)|\(host.canTakeTurns)|\(draft.rotationEnabled)|\(draft.rotationIntervalMinutes)|\(draft.rotationShuffle)"
+        if headerKey != shownHeader {
+            shownHeader = headerKey
+            fillHeader(draft)
+        }
+        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)"
         if key != shownOptions {
             shownOptions = key
             buildOptions()
@@ -76,7 +97,7 @@ final class WallpaperTab: NSView {
     /// A control now shows something else than what was built, so the next
     /// refresh (after Cancel, for example) has to build it again.
     func valuesChanged() {
-        shownLibrary = nil
+        shownHeader = nil
         shownOptions = nil
         refreshPreview()
     }
@@ -126,7 +147,7 @@ final class WallpaperTab: NSView {
             card.onClick = { [weak self] _ in self?.host.choose(WallpaperSettings.Choice.template(template.id)) }
             return card
         }
-        gallery.show([(videosHeader(draft), videos), (Form.row([Form.text(L("Templates"), weight: .semibold), Form.spacer()]), templates)])
+        gallery.show([(header, videos), (Form.row([Form.text(L("Templates"), weight: .semibold), Form.spacer()]), templates)])
     }
 
     /// The small picture of a wallpaper, as on its card.
@@ -134,7 +155,12 @@ final class WallpaperTab: NSView {
         if let item = settings.playlist.first(where: { $0.id.uuidString == choice }) { return VideoThumbnails.load(item, show) }
         let template = WallpaperTemplates.template(id: String(choice.dropFirst(9)))
         if let video = template.video { return VideoThumbnails.load(video, show) }
-        show(template.picture(pixels: 480) ?? drawnPicture(template))
+        guard template.hasPicture else { return show(drawnPicture(template)) }
+        if let known = template.knownSmallPicture { return show(known) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let image = template.picture(pixels: WallpaperTemplate.small)
+            DispatchQueue.main.async { show(image ?? drawnPicture(template)) }
+        }
     }
 
     private static var drawnPictures: [String: CGImage] = [:]
@@ -149,8 +175,9 @@ final class WallpaperTab: NSView {
         return image
     }
 
-    /// "My videos" with the option to switch between them by itself.
-    private func videosHeader(_ draft: WallpaperSettings) -> NSView {
+    /// "My videos" with the option to switch between them by itself. Changed in
+    /// place, so the switch keeps sliding while the rest appears.
+    private func fillHeader(_ draft: WallpaperSettings) {
         var views: [NSView] = [Form.text(L("My videos and photos"), weight: .semibold), Form.spacer()]
         if host.canTakeTurns, draft.playlist.count > 1 {
             if draft.rotationEnabled {
@@ -173,16 +200,20 @@ final class WallpaperTab: NSView {
                 views += [random, Form.text(L("Every"), size: 12, secondary: true), every]
             }
             views.append(Form.text(L("Switch automatically"), size: 12, secondary: true))
-            let toggle = NSSwitch()
-            toggle.controlSize = .small
-            toggle.state = draft.rotationEnabled ? .on : .off
-            toggle.setAccessibilityLabel(L("Switch automatically"))
-            toggle.onUse("rotation") { [weak self] control in
-                self?.host.setTakesTurns((control as! NSSwitch).state == .on)
-            }
-            views.append(toggle)
+            let state: NSControl.StateValue = draft.rotationEnabled ? .on : .off
+            if rotationSwitch.state != state { rotationSwitch.state = state }
+            views.append(rotationSwitch)
         }
-        return Form.row(views)
+        for view in header.arrangedSubviews where view !== rotationSwitch {
+            header.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        if !views.contains(rotationSwitch) {
+            header.removeArrangedSubview(rotationSwitch)
+            rotationSwitch.removeFromSuperview()
+        }
+        for (index, view) in views.enumerated() where view !== rotationSwitch { header.insertArrangedSubview(view, at: index) }
+        if views.contains(rotationSwitch), rotationSwitch.superview == nil { header.addArrangedSubview(rotationSwitch) }
     }
 
     // MARK: - Options of the chosen wallpaper
@@ -213,23 +244,37 @@ final class WallpaperTab: NSView {
         if isOn {
             heading.addArrangedSubview(icon("share", "square.and.arrow.up", L("Share")) { [weak self] in self?.host.showShareMenu(from: $0) })
         }
-        let power = NSSwitch()
-        power.controlSize = .small
-        power.state = isOn ? .on : .off
+        let power = powerSwitch
+        power.removeFromSuperview()
+        if power.state != (isOn ? .on : .off) { power.state = isOn ? .on : .off }
         power.toolTip = isOn ? L("Turn off") : L("Turn on")
         power.setAccessibilityLabel(host.place.label)
-        power.onUse("placeOn") { [weak self] control in self?.host.setPlaceOn((control as! NSSwitch).state == .on) }
         heading.addArrangedSubview(power)
 
         let kind = video.map { $0.isPhoto ? L("Photo") : L("Video") } ?? L(template.blurb)
         let subtitle = Form.text(isOn ? kind : L("Click a wallpaper below to use it here."), size: 12, secondary: true)
         var rows = showsOptions ? video.map { $0.isPhoto ? photoOptions($0) : videoOptions($0, subtitle) } ?? [] : []
         if isOn, !showsOptions {
-            let hint = Form.text(L("Click another wallpaper below to change it. Sound is always off here."), size: 12, secondary: true)
-            hint.lineBreakMode = .byWordWrapping
-            hint.maximumNumberOfLines = 3
-            hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            rows = [hint]
+            func note(_ text: String) -> NSTextField {
+                let hint = Form.text(text, size: 12, secondary: true)
+                hint.lineBreakMode = .byWordWrapping
+                hint.maximumNumberOfLines = 4
+                hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                return hint
+            }
+            rows = [note(L("Click another wallpaper below to change it. Sound is always off here."))]
+            // Say it when the lock screen will not move, and how to change that.
+            if host.place == .lock {
+                if !VideoStore.shared.settings.liveLockScreen {
+                    rows = [note(L("The lock screen now shows a still picture of it.")),
+                            Form.button("makeItMove", L("Make it move")) { [weak self] _ in self?.host.setLiveLockScreen() }]
+                } else if !SystemVideoController.isPossible {
+                    rows = [note(L("This Mac cannot show a moving lock screen yet. Choose a moving wallpaper in System Settings once, then open Velieko again.")),
+                            Form.button("wallpaperSettings", L("Open Wallpaper settings")) { _ in
+                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!)
+                            }]
+                }
+            }
         }
         let line = Form.row([subtitle, Form.spacer()])
         if isOn, !host.draft.isEverywhere(host.picked) {
