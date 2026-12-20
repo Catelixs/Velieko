@@ -59,12 +59,12 @@ final class WallpaperTab: NSView {
     /// Shows the draft after another wallpaper was chosen or Cancel was pressed.
     func refresh() {
         let draft = host.draft
-        let library = draft.playlist.map { "\($0.id)\($0.path)" } + ["\(draft.mode == .video)", "\(draft.rotationEnabled)|\(draft.rotationIntervalMinutes)|\(draft.rotationShuffle)"]
+        let library = draft.playlist.map { "\($0.id)\($0.path)" } + ["\(host.canTakeTurns)", "\(draft.rotationEnabled)|\(draft.rotationIntervalMinutes)|\(draft.rotationShuffle)"]
         if library != shownLibrary {
             shownLibrary = library
             buildGallery()
         }
-        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.places.map(\.label).sorted())|\(WallpaperScreen.all.map(\.key))"
+        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })"
         if key != shownOptions {
             shownOptions = key
             buildOptions()
@@ -85,18 +85,24 @@ final class WallpaperTab: NSView {
     func refreshPreview() {
         let shown = host.draft.content(of: host.picked) ?? host.draft.mainContent
         preview.show(shown, audible: host.isListening)
-        listenButton.isHidden = host.pickedVideo == nil || shown.movie == nil || shown.movie?.volume == 0
+        preview.alphaValue = host.isPlaceOn ? 1 : 0.3
+        listenButton.isHidden = !showsOptions || host.pickedVideo == nil || shown.movie == nil || shown.movie?.volume == 0
         listenButton.image = NSImage(systemSymbolName: host.isListening ? "speaker.wave.2.fill" : "speaker.slash.fill", accessibilityDescription: nil)
     }
 
     private func refreshMarks() {
-        let saved = VideoStore.shared.settings, all = Place.all.map { ($0, saved.choice(at: $0)) }
+        let draft = host.draft
+        let takesTurns = host.canTakeTurns && draft.rotationEnabled
         for card in gallery.cards {
             let choice = card.choice
-            card.isSelected = choice == host.picked
-            card.places = all.filter { $0.1 != nil && $0.1 == choice }.map(\.0)
+            card.isSelected = choice != nil && choice == draft.choice(at: host.place)
+            if takesTurns, case .video(let id) = card.content { card.takesTurns = !draft.skipped.contains(id) } else { card.takesTurns = nil }
         }
     }
+
+    /// Sound, speed and effects belong to the desktop. The lock screen and
+    /// screen saver only ask which wallpaper.
+    private var showsOptions: Bool { if case .screen = host.place { return host.isPlaceOn } else { return false } }
 
     // MARK: - Gallery
 
@@ -105,9 +111,10 @@ final class WallpaperTab: NSView {
         var videos = draft.playlist.map { item -> WallpaperCardView in
             let found = FileManager.default.fileExists(atPath: item.path)
             let card = WallpaperCardView(.video(item.id), title: found ? item.title : L("File not found"))
-            VideoThumbnails.load(item) { [weak card] in card?.setPicture($0) }
+            Self.loadPicture(of: item.id.uuidString, draft) { [weak card] in card?.setPicture($0) }
             card.onClick = { [weak self] _ in self?.host.choose(item.id.uuidString) }
             card.onRemove = { [weak self] in self?.host.askToRemove(item) }
+            card.onTurns = { [weak self] in self?.host.setTakesTurns(item, $0) }
             return card
         }
         let add = WallpaperCardView(.add, title: L("Add video or photo"))
@@ -115,15 +122,19 @@ final class WallpaperTab: NSView {
         videos.append(add)
         let templates = WallpaperTemplates.all.map { template -> WallpaperCardView in
             let card = WallpaperCardView(.template(template.id), title: template.title)
-            if let video = template.video {
-                VideoThumbnails.load(video) { [weak card] in card?.setPicture($0) }
-            } else {
-                card.setPicture(template.picture(pixels: 480) ?? Self.drawnPicture(template))
-            }
+            Self.loadPicture(of: WallpaperSettings.Choice.template(template.id), draft) { [weak card] in card?.setPicture($0) }
             card.onClick = { [weak self] _ in self?.host.choose(WallpaperSettings.Choice.template(template.id)) }
             return card
         }
         gallery.show([(videosHeader(draft), videos), (Form.row([Form.text(L("Templates"), weight: .semibold), Form.spacer()]), templates)])
+    }
+
+    /// The small picture of a wallpaper, as on its card.
+    private static func loadPicture(of choice: String, _ settings: WallpaperSettings, _ show: @escaping (CGImage?) -> Void) {
+        if let item = settings.playlist.first(where: { $0.id.uuidString == choice }) { return VideoThumbnails.load(item, show) }
+        let template = WallpaperTemplates.template(id: String(choice.dropFirst(9)))
+        if let video = template.video { return VideoThumbnails.load(video, show) }
+        show(template.picture(pixels: 480) ?? drawnPicture(template))
     }
 
     private static var drawnPictures: [String: CGImage] = [:]
@@ -141,8 +152,9 @@ final class WallpaperTab: NSView {
     /// "My videos" with the option to switch between them by itself.
     private func videosHeader(_ draft: WallpaperSettings) -> NSView {
         var views: [NSView] = [Form.text(L("My videos and photos"), weight: .semibold), Form.spacer()]
-        if draft.mode == .video, draft.playlist.count > 1 {
+        if host.canTakeTurns, draft.playlist.count > 1 {
             if draft.rotationEnabled {
+                views[0] = Form.text(L("Tick the videos and photos that take turns"), weight: .semibold)
                 var minutes: [Double] = [1, 5, 10, 15, 30, 60]
                 if !minutes.contains(draft.rotationIntervalMinutes) { minutes.insert(draft.rotationIntervalMinutes, at: 0) }
                 let every = Form.popup("rotationInterval", minutes.map { L("%d min", max(1, Int($0))) },
@@ -166,7 +178,7 @@ final class WallpaperTab: NSView {
             toggle.state = draft.rotationEnabled ? .on : .off
             toggle.setAccessibilityLabel(L("Switch automatically"))
             toggle.onUse("rotation") { [weak self] control in
-                self?.host.change(refresh: true) { $0.rotationEnabled = (control as! NSSwitch).state == .on }
+                self?.host.setTakesTurns((control as! NSSwitch).state == .on)
             }
             views.append(toggle)
         }
@@ -177,15 +189,11 @@ final class WallpaperTab: NSView {
 
     private func buildOptions() {
         options.subviews.forEach { $0.removeFromSuperview() }
+        let isOn = host.isPlaceOn
         let video = host.pickedVideo
         let template = WallpaperTemplates.template(id: String(host.picked.dropFirst(9)))
-        let heading = Form.row([title(video?.title ?? template.title), Form.spacer(),
-                                icon("share", "square.and.arrow.up", L("Share")) { [weak self] in self?.host.showShareMenu(from: $0) }])
-        heading.spacing = 14
-        if let video {
-            heading.addArrangedSubview(icon("remove", "trash", L("Remove…")) { [weak self] _ in self?.host.askToRemove(video) })
-        }
-        let subtitle = Form.text(video.map { $0.isPhoto ? L("Photo") : L("Video") } ?? L(template.blurb), size: 12, secondary: true)
+
+        // First where, then what: each place shows one wallpaper.
         let places = Form.row(Place.all.enumerated().map { index, place in
             let id: String
             switch place {
@@ -193,17 +201,50 @@ final class WallpaperTab: NSView {
             case .lock: id = "lockScreen"
             case .saver: id = "screenSaver"
             }
-            return PlaceButton(place, id: id, isOn: host.places.contains(place)) { [weak self] in self?.host.show($0, at: place) }
+            let choice = host.draft.choice(at: place)
+            let button = PlaceButton(place, id: id, isOn: host.place == place, isEmpty: choice == nil) { [weak self] in self?.host.edit(place) }
+            if let choice { Self.loadPicture(of: choice, host.draft) { [weak button] in button?.setPicture($0) } }
+            return button
         })
         places.distribution = .fillEqually
         places.spacing = 8
-        let rows = video.map { $0.isPhoto ? photoOptions($0) : videoOptions($0, subtitle) } ?? []
-        let showOn = Form.text(L("Show on"), size: 12, weight: .medium)
-        let column = Form.column([heading, subtitle, showOn, places] + rows + [Form.spacer()], spacing: 8)
+        let heading = Form.row([title(isOn ? video?.title ?? template.title : L("Off")), Form.spacer()])
+        heading.spacing = 14
+        if isOn {
+            heading.addArrangedSubview(icon("share", "square.and.arrow.up", L("Share")) { [weak self] in self?.host.showShareMenu(from: $0) })
+        }
+        let power = NSSwitch()
+        power.controlSize = .small
+        power.state = isOn ? .on : .off
+        power.toolTip = isOn ? L("Turn off") : L("Turn on")
+        power.setAccessibilityLabel(host.place.label)
+        power.onUse("placeOn") { [weak self] control in self?.host.setPlaceOn((control as! NSSwitch).state == .on) }
+        heading.addArrangedSubview(power)
+
+        let kind = video.map { $0.isPhoto ? L("Photo") : L("Video") } ?? L(template.blurb)
+        let subtitle = Form.text(isOn ? kind : L("Click a wallpaper below to use it here."), size: 12, secondary: true)
+        var rows = showsOptions ? video.map { $0.isPhoto ? photoOptions($0) : videoOptions($0, subtitle) } ?? [] : []
+        if isOn, !showsOptions {
+            let hint = Form.text(L("Click another wallpaper below to change it. Sound is always off here."), size: 12, secondary: true)
+            hint.lineBreakMode = .byWordWrapping
+            hint.maximumNumberOfLines = 3
+            hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            rows = [hint]
+        }
+        let line = Form.row([subtitle, Form.spacer()])
+        if isOn, !host.draft.isEverywhere(host.picked) {
+            let everywhere = Form.button("everywhere", L("Use everywhere")) { [weak self] _ in self?.host.useEverywhere() }
+            everywhere.controlSize = .small
+            everywhere.font = .systemFont(ofSize: 11)
+            everywhere.toolTip = L("Also on the other places")
+            everywhere.setContentCompressionResistancePriority(.required, for: .horizontal)
+            line.addArrangedSubview(everywhere)
+        }
+        line.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        let column = Form.column([places, heading, line] + rows + [Form.spacer()], spacing: 8)
+        column.setCustomSpacing(9, after: places)
         column.setCustomSpacing(2, after: heading)
-        column.setCustomSpacing(12, after: subtitle)
-        column.setCustomSpacing(6, after: showOn)
-        column.setCustomSpacing(14, after: places)
+        column.setCustomSpacing(8, after: line)
         options.addSubview(column)
         column.pin(to: options)
     }

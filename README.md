@@ -27,11 +27,12 @@ You do step 4 once per download. The warning appears because Apple has not check
 
 ## What can it do?
 
-- **See it first, then save**: click a wallpaper, choose where it goes (desktop, lock screen, screen saver) and click **Save**. Nothing changes before that.
-- **Your own videos** as wallpaper: drag them into the window and set the volume, speed, start and end for each video. They can also switch automatically. Remove one with the bin on its picture.
+- **See it first, then save**: choose the place (desktop, lock screen or screen saver), click a wallpaper and click **Save**. Nothing changes before that.
+- **Your own videos** as wallpaper: drag them into the window and set the volume, speed, start and end for each video. Remove one with the bin on its picture.
 - **Your own photos** with snow, rain, light rays, floating dust, mist or twinkling stars.
 - **Eight live templates**, free to use: Forest Road, Mountain Day (follows your clock, from sunrise to starry night), Aurora, Blue Planet, Sunrise Lake, Waterfall, Grand Canyon and Space.
-- **Desktop, lock screen and screen saver**: the same wallpaper or a different one for each. A small symbol shows which wallpaper is used where (the moving lock screen is experimental).
+- **Playlist for the desktop**: turn on **Switch automatically** and tick the videos and photos that take turns.
+- **Desktop, lock screen and screen saver**: each shows one wallpaper, the same or a different one. The picture in each button shows what is there now (the moving lock screen is experimental). macOS itself turns the display off a few seconds after you lock your Mac; press a key and your wallpaper plays on.
 - **Several screens**, each with its own wallpaper.
 - **Quality or battery**: choose Battery, Balanced or Quality, or set the sharpness and frames per second yourself.
 - **Your rules**: mute or pause when you use another app, another app plays sound, an app fills the screen, you are on battery, the screen is locked or you are away. You can also set a rule for one particular app, such as a game.
@@ -48,7 +49,7 @@ No account, no ads, no tracking. Your videos and photos stay on your Mac; the pl
 
 ## Remove
 
-In Velieko, click the wallpaper with the lock symbol, turn off **Lock screen** and click **Save**; do the same for **Screen saver** (the moon symbol). Then turn off **Open when I log in** under **Settings**. Your own background and screen saver come back. Quit the app and drag it to the Trash. Your videos and photos are in `~/Library/Videos/Velieko`, the settings in `~/Library/Application Support/Velieko`.
+In Velieko, choose **Lock screen**, turn off the switch and click **Save**; do the same for **Screen saver**. Then turn off **Open when I log in** under **Settings**. Your own background and screen saver come back. Quit the app and drag it to the Trash. Your videos and photos are in `~/Library/Videos/Velieko`, the settings in `~/Library/Application Support/Velieko`.
 
 ## Build it yourself
 

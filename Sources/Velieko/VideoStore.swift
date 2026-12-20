@@ -245,7 +245,7 @@ struct WallpaperSettings: Codable {
     var screenAssignments: [String: String] = [:]
 
     // Own wallpaper for the lock screen and screen saver (a `Choice`);
-    // `nil` follows the desktop.
+    // see `pinSystemPlaces`.
     var lockWallpaper: String?
     var saverWallpaper: String?
 
@@ -253,6 +253,8 @@ struct WallpaperSettings: Codable {
     var rotationEnabled: Bool = false
     var rotationIntervalMinutes: Double = 10
     var rotationShuffle: Bool = false
+    /// Videos and photos that don't take part.
+    var skipped: Set<UUID> = []
 
     // Playback
     /// Silences every video; the volume of each video is kept.
@@ -370,13 +372,14 @@ struct WallpaperSettings: Codable {
         perDisplay = !screenAssignments.isEmpty
     }
 
-    /// A removed video: its places follow the desktop again.
+    /// A removed video: its places take over what is on the desktop.
     mutating func forget(_ item: VideoItem) {
         let id = item.id.uuidString
         screenAssignments = screenAssignments.filter { $0.value != id }
         perDisplay = !screenAssignments.isEmpty
         if lockWallpaper == id { lockWallpaper = nil }
         if saverWallpaper == id { saverWallpaper = nil }
+        skipped.remove(item.id)
     }
 
     func content(for screen: WallpaperScreen) -> Content { content(of: choice(for: screen)) ?? mainContent }
@@ -404,12 +407,14 @@ struct WallpaperSettings: Codable {
         rotationEnabled = other.rotationEnabled
         rotationIntervalMinutes = other.rotationIntervalMinutes
         rotationShuffle = other.rotationShuffle
+        skipped = other.skipped
         perDisplay = other.perDisplay
         screenAssignments = other.screenAssignments.filter { $0.value == Choice.off || content(of: $0.value) != nil }
         lockWallpaper = content(of: other.lockWallpaper) == nil ? nil : other.lockWallpaper
         saverWallpaper = content(of: other.saverWallpaper) == nil ? nil : other.saverWallpaper
         target = other.target
         useAsScreenSaver = other.useAsScreenSaver
+        pinSystemPlaces()
     }
 
     /// True when saving `other` would change something you can see or hear.
@@ -417,7 +422,7 @@ struct WallpaperSettings: Codable {
         let places = Place.all
         func shown(_ s: WallpaperSettings) -> [String?] {
             // Switching by itself only does something with a video.
-            [s.mode == .video ? "\(s.rotationEnabled)|\(s.rotationIntervalMinutes)|\(s.rotationShuffle)" : nil] + places.map(s.choice)
+            [s.mode == .video ? "\(s.rotationEnabled)|\(s.rotationIntervalMinutes)|\(s.rotationShuffle)|\(s.skipped.map(\.uuidString).sorted())" : nil] + places.map(s.choice)
         }
         guard shown(self) == shown(other) else { return false }
         return playlist.allSatisfy { item in
@@ -429,7 +434,7 @@ struct WallpaperSettings: Codable {
         case mode, target, playlist, selectedVideoID, perDisplay, screenAssignments
         case lockWallpaper, saverWallpaper
         case appRules
-        case rotationEnabled, rotationIntervalMinutes, rotationShuffle
+        case rotationEnabled, rotationIntervalMinutes, rotationShuffle, skipped
         case muted
         case reactions, quality
         // Until 0.7 there was only pause or no pause
@@ -456,6 +461,7 @@ struct WallpaperSettings: Codable {
         try c.encode(rotationEnabled, forKey: .rotationEnabled)
         try c.encode(rotationIntervalMinutes, forKey: .rotationIntervalMinutes)
         try c.encode(rotationShuffle, forKey: .rotationShuffle)
+        try c.encode(skipped, forKey: .skipped)
         try c.encode(muted, forKey: .muted)
         try c.encode(reactions, forKey: .reactions)
         try c.encode(quality, forKey: .quality)
@@ -495,6 +501,7 @@ struct WallpaperSettings: Codable {
         rotationEnabled = try c.decodeIfPresent(Bool.self, forKey: .rotationEnabled) ?? false
         rotationIntervalMinutes = try c.decodeIfPresent(Double.self, forKey: .rotationIntervalMinutes) ?? 10
         rotationShuffle = try c.decodeIfPresent(Bool.self, forKey: .rotationShuffle) ?? false
+        skipped = (try? c.decodeIfPresent(Set<UUID>.self, forKey: .skipped)) ?? []
 
         muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
         let oldSpeed = try c.decodeIfPresent(Double.self, forKey: .speed)
@@ -587,6 +594,9 @@ final class VideoStore: NSObject {
         let stored = Self.load(Self.fileURL)
         let backup = stored == nil ? Self.load(Self.backupURL) : nil
         settings = stored ?? backup ?? WallpaperSettings()
+        settings.pinSystemPlaces()
+        // Until 1.0.1 this stayed on, without effect, for a template.
+        if settings.mode != .video { settings.rotationEnabled = false }
         super.init()
         guard stored == nil, FileManager.default.fileExists(atPath: Self.fileURL.path) || backup != nil else { return }
         // Keep a damaged file for inspection instead of overwriting it.

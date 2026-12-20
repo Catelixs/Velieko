@@ -20,6 +20,7 @@ enum Recovery {
             VideoStore.shared.update {
                 $0.mode = .animated
                 $0.templateID = WallpaperTemplates.defaultID
+                $0.rotationEnabled = false
                 $0.perDisplay = false
                 $0.liveLockScreen = false
                 $0.useAsScreenSaver = false

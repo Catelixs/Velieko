@@ -50,76 +50,64 @@ extension WallpaperSettings {
     /// Where this wallpaper is shown now.
     func places(of wallpaper: String) -> Set<Place> { Set(Place.all.filter { choice(at: $0) == wallpaper }) }
 
-    /// Where a newly picked wallpaper would go: everywhere it is already shown,
-    /// or else every place that now looks the same as the main screen.
-    func suggestedPlaces(for wallpaper: String) -> Set<Place> {
-        let used = places(of: wallpaper)
-        guard used.isEmpty else { return used }
-        let screens = Place.all.filter { if case .screen = $0 { return true } else { return false } }
-        guard let main = screens.first, let current = choice(at: main) else { return Set(screens) }
-        return places(of: current)
-    }
-
-    /// Shows the wallpaper in exactly these places. Other places keep what they
-    /// have; a place it is taken away from shows nothing from Velieko any more.
-    mutating func show(_ wallpaper: String, in places: Set<Place>) {
-        guard content(of: wallpaper) != nil else { return }
-        let before = self
-        let screens = WallpaperScreen.all
-        var wanted: [String?] = []
-        for screen in screens {
-            let place = Place.screen(screen.key), now = before.choice(at: place)
-            wanted.append(places.contains(place) ? wallpaper : now == wallpaper ? nil : now)
-        }
-        if let first = wanted.first, wanted.allSatisfy({ $0 == first }) {
-            screens.forEach { setChoice(nil, for: $0) }
-            onDesktop = first != nil
+    /// Shows a wallpaper in one place, or nothing (nil). Other places keep what
+    /// they have. Screens that show the same as the first one follow it.
+    mutating func set(_ wallpaper: String?, at place: Place) {
+        if let wallpaper, content(of: wallpaper) == nil { return }
+        switch place {
+        case .lock:
+            onLock = wallpaper != nil
+            lockWallpaper = wallpaper
+        case .saver:
+            useAsScreenSaver = wallpaper != nil
+            saverWallpaper = wallpaper
+        case .screen(let key):
+            pinSystemPlaces()
+            let screens = WallpaperScreen.all
+            let wanted = screens.map { $0.key == key ? wallpaper : choice(at: .screen($0.key)) }
+            guard let first = wanted.first else { return }
+            onDesktop = wanted.contains { $0 != nil }
             if let first { choose(first) }
-        } else {
             for (screen, choice) in zip(screens, wanted) {
-                // A screen that follows the main wallpaper keeps following it.
-                let follows = before.onDesktop && before.choice(for: screen) == nil && choice == before.mainChoice
-                setChoice(follows ? nil : choice ?? Choice.off, for: screen)
+                setChoice(!onDesktop || (first != nil && choice == first) ? nil : choice ?? Choice.off, for: screen)
             }
-            onDesktop = true
         }
-        // Without a choice of their own, these follow the main screen.
-        let main = screens.first.map { Place.screen($0.key) }
-        func own(_ place: Place) -> String? {
-            guard let now = choice(for: place, wallpaper, places, before) else { return nil }
-            return main.map { choice(at: $0) } == now ? nil : now
-        }
-        onLock = choice(for: .lock, wallpaper, places, before) != nil
-        useAsScreenSaver = choice(for: .saver, wallpaper, places, before) != nil
-        lockWallpaper = own(.lock)
-        saverWallpaper = own(.saver)
     }
 
-    private func choice(for place: Place, _ wallpaper: String, _ places: Set<Place>, _ before: WallpaperSettings) -> String? {
-        if places.contains(place) { return wallpaper }
-        let now = before.choice(at: place)
-        return now == wallpaper ? nil : now
+    /// The lock screen and screen saver each have one wallpaper of their own,
+    /// so they don't change along when the desktop does. Until 1.0.1 they could
+    /// follow it.
+    mutating func pinSystemPlaces() {
+        if onLock, content(of: lockWallpaper) == nil { lockWallpaper = choice(at: .lock) }
+        if useAsScreenSaver, content(of: saverWallpaper) == nil { saverWallpaper = choice(at: .saver) }
     }
+
+    /// Every place shows this wallpaper.
+    func isEverywhere(_ wallpaper: String) -> Bool { Place.all.allSatisfy { choice(at: $0) == wallpaper } }
+
+    /// The videos and photos that take turns on the desktop.
+    var turns: [VideoItem] { playlist.filter { !skipped.contains($0.id) } }
 }
 
-/// Symbol and name with the same room around them in every button.
+/// The name below the picture.
 private final class PlaceButtonCell: NSButtonCell {
-    override func imageRect(forBounds rect: NSRect) -> NSRect {
-        let size = image?.size ?? .zero
-        return NSRect(x: rect.midX - size.width / 2, y: rect.minY + 16 - size.height / 2, width: size.width, height: size.height)
-    }
-    override func titleRect(forBounds rect: NSRect) -> NSRect { NSRect(x: rect.minX, y: rect.minY + 27, width: rect.width, height: 15) }
+    override func titleRect(forBounds rect: NSRect) -> NSRect { NSRect(x: rect.minX + 4, y: rect.maxY - 18, width: rect.width - 8, height: 15) }
 }
 
-/// Switch for one place, next to the preview.
+/// One place with a picture of what it shows. Click it to pick a wallpaper for
+/// that place; the picture changes along with your choice.
 final class PlaceButton: NSButton {
-    init(_ place: Place, id: String, isOn: Bool, _ change: @escaping (Bool) -> Void) {
+    private let picture = NSView()
+    private let empty: NSTextField
+
+    /// `isEmpty`: nothing from Velieko is shown there.
+    init(_ place: Place, id: String, isOn: Bool, isEmpty: Bool, _ choose: @escaping () -> Void) {
+        empty = Form.text(L("Off"), size: 11, secondary: true)
         super.init(frame: .zero)
         title = place.label
         toolTip = place.label
-        image = NSImage(systemSymbolName: place.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
         alignment = .center
-        imagePosition = .imageAbove
+        imagePosition = .noImage
         font = .systemFont(ofSize: 11, weight: .medium)
         setButtonType(.pushOnPushOff)
         isBordered = false
@@ -128,21 +116,43 @@ final class PlaceButton: NSButton {
         cell?.lineBreakMode = .byTruncatingTail
         wantsLayer = true
         layer?.cornerRadius = 9
+        picture.wantsLayer = true
+        picture.layer?.cornerRadius = 6
+        picture.layer?.masksToBounds = true
+        picture.layer?.contentsGravity = .resizeAspectFill
+        picture.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.25).cgColor
+        addSubview(picture)
+        empty.alignment = .center
+        empty.isHidden = !isEmpty
+        addSubview(empty)
         state = isOn ? .on : .off
+        setAccessibilityValue(isEmpty ? L("Off") : "")
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        heightAnchor.constraint(equalToConstant: 46).isActive = true
+        heightAnchor.constraint(equalToConstant: 60).isActive = true
         onUse(id) { [weak self] control in
+            (control as! NSButton).state = .on
             self?.refreshAppearance()
-            change((control as! NSButton).state == .on)
+            choose()
         }
         refreshAppearance()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    func setPicture(_ image: CGImage?) { picture.layer?.contents = image }
+    var shownPicture: CGImage? { picture.layer?.contents.map { $0 as! CGImage } }
+
+    override func layout() {
+        super.layout()
+        // A button's own coordinates start at the top.
+        picture.frame = NSRect(x: 4, y: 4, width: bounds.width - 8, height: bounds.height - 25)
+        empty.frame = NSRect(x: 4, y: picture.frame.midY - 8, width: bounds.width - 8, height: 16)
+    }
+
     override class var cellClass: AnyClass? { get { PlaceButtonCell.self } set {} }
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
     override var mouseDownCanMoveWindow: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()

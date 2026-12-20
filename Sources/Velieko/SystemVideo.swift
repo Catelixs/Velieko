@@ -34,8 +34,14 @@ final class WallpaperMovieExporter {
         copy?.cancel()
     }
 
+    /// How long a quick movie is. It is made in a moment, so the change can be
+    /// seen right away while the whole movie is still being made.
+    private static let quickSeconds = 8.0
+    /// The quick movie turned out to hold everything already.
+    private(set) var isWhole = false
+
     /// Completion runs on the main thread; it is not called after `cancel()`.
-    func export(_ source: SystemVideoSource, to url: URL, completion: @escaping (Bool) -> Void) {
+    func export(_ source: SystemVideoSource, quick: Bool = false, to url: URL, completion: @escaping (Bool) -> Void) {
         try? FileManager.default.removeItem(at: url)
         let finish: (Bool) -> Void = { [weak self] ok in
             DispatchQueue.main.async {
@@ -45,13 +51,13 @@ final class WallpaperMovieExporter {
         }
         switch source {
         case let .video(item, speed, quality):
-            Task { finish(await self.exportVideo(item, speed: speed, quality: quality, to: url)) }
+            Task { finish(await self.exportVideo(item, speed: speed, quality: quality, quick: quick, to: url)) }
         case let .drawn(template, part):
-            exportDrawn(template, part, to: url, completion: finish)
+            exportDrawn(template, part, seconds: quick ? 4 : 20, to: url, completion: finish)
         }
     }
 
-    private func exportVideo(_ item: VideoItem, speed: Double, quality: Quality, to url: URL) async -> Bool {
+    private func exportVideo(_ item: VideoItem, speed: Double, quality: Quality, quick: Bool, to url: URL) async -> Bool {
         let asset = AVURLAsset(url: URL(fileURLWithPath: item.path))
         guard let track = try? await asset.loadTracks(withMediaType: .video).first,
               let duration = try? await asset.load(.duration),
@@ -62,7 +68,13 @@ final class WallpaperMovieExporter {
         func range(_ from: Double, _ to: Double) -> CMTimeRange {
             CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 60_000), end: CMTime(seconds: to, preferredTimescale: 60_000))
         }
-        let cut = await LoopFinder.cut(asset, track, from: start, to: end) { [weak self] in self?.cancelled ?? true }
+        let cut: LoopFinder.Cut
+        if quick, end - start > Self.quickSeconds + 4 {
+            cut = .after(Self.quickSeconds)
+        } else {
+            cut = await LoopFinder.cut(asset, track, from: start, to: end) { [weak self] in self?.cancelled ?? true }
+            isWhole = true
+        }
         guard !cancelled else { return false }
         let composition = AVMutableComposition()
         func add(_ range: CMTimeRange, at time: CMTime) -> Bool {
@@ -99,10 +111,9 @@ final class WallpaperMovieExporter {
 
     private static let size = CGSize(width: 2560, height: 1440)
     private static let framesPerSecond = 30
-    private static let seconds = 20
 
     /// Draws the Core Animation layers frame by frame on the GPU.
-    private func exportDrawn(_ template: WallpaperTemplate, _ part: DayPart, to url: URL, completion: @escaping (Bool) -> Void) {
+    private func exportDrawn(_ template: WallpaperTemplate, _ part: DayPart, seconds: Int, to url: URL, completion: @escaping (Bool) -> Void) {
         let width = Int(Self.size.width), height = Int(Self.size.height)
         guard let device = MTLCreateSystemDefaultDevice(),
               let queue = device.makeCommandQueue(),
@@ -147,7 +158,7 @@ final class WallpaperMovieExporter {
         // Animations only start running once the renderer owns the layers.
         CATransaction.flush()
         let base = CACurrentMediaTime()
-        let total = Self.framesPerSecond * Self.seconds
+        let total = Self.framesPerSecond * seconds
         var frame = 0
 
         // Runs on the main queue in small steps so the app stays responsive.
@@ -194,6 +205,14 @@ enum SystemVideoSource {
             self = .video(item, speed: item.speed, quality: settings.quality)
         } else {
             self = .drawn(content.drawn, .now)
+        }
+    }
+
+    /// The video or photo it is made from; templates need none.
+    var path: String? {
+        switch self {
+        case let .video(item, _, _): return item.path
+        case let .drawn(template, _): return template.photo?.path
         }
     }
 
@@ -335,10 +354,82 @@ private enum AssetFile {
 
     static func isOurs(_ file: URL) -> Bool { getxattr(file.path, ours, nil, 0, 0, 0) > 0 }
 
-    private static func set(_ name: String, _ value: String, _ file: URL) {
+    static func get(_ name: String, _ file: URL) -> String? {
+        let size = getxattr(file.path, name, nil, 0, 0, 0)
+        guard size > 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard getxattr(file.path, name, &bytes, size, 0, 0) == size else { return nil }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    static func set(_ name: String, _ value: String, _ file: URL) {
         let bytes = Array(value.utf8)
         setxattr(file.path, name, bytes, bytes.count, 0, 0)
     }
+}
+
+/// Movies that were made before, so going back to a wallpaper takes no time.
+private final class MovieLibrary {
+    /// One movie is about 15 to 40 MB.
+    private static let most = 6
+    private let folder = AppInfo.supportDirectory.appendingPathComponent("system-videos", isDirectory: true)
+    private static let key = "io.github.catelixs.velieko.key", origin = "io.github.catelixs.velieko.origin"
+    private var files: [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []).filter { $0.pathExtension == "mov" }
+    }
+
+    private func url(_ key: String) -> URL { folder.appendingPathComponent(StaticWallpaperRenderer.stableHash(key) + ".mov") }
+
+    func file(_ key: String) -> URL? {
+        let url = url(key)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    func temporaryFile() -> URL {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("part-\(UUID().uuidString).part.mov")
+    }
+
+    func removeTemporaryFiles() {
+        for file in files where file.lastPathComponent.hasPrefix("part-") { try? FileManager.default.removeItem(at: file) }
+        // Until 1.0.1 they were made here.
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: AppInfo.supportDirectory.path)) ?? []
+        where file.hasPrefix("system-video-") && file.hasSuffix(".mov") {
+            try? FileManager.default.removeItem(at: AppInfo.supportDirectory.appendingPathComponent(file))
+        }
+    }
+
+    func add(_ temporary: URL, as key: String, from path: String?) -> Bool {
+        let url = url(key)
+        try? FileManager.default.removeItem(at: url)
+        guard (try? FileManager.default.moveItem(at: temporary, to: url)) != nil else { return false }
+        AssetFile.set(Self.key, key, url)
+        if let path { AssetFile.set(Self.origin, path, url) }
+        return true
+    }
+
+    /// Keeps the newest ones. Quick movies, and movies of a video that was
+    /// removed, go as soon as they are not used.
+    func tidy(keeping keys: [String]) {
+        let keep = Set(keys.map { url($0).lastPathComponent })
+        for name in keep { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: folder.appendingPathComponent(name).path) }
+        func date(_ url: URL) -> Date { (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date) ?? .distantPast }
+        var left = Self.most
+        for file in files.sorted(by: { date($0) > date($1) }) {
+            left -= 1
+            if keep.contains(file.lastPathComponent) { continue }
+            let origin = AssetFile.get(Self.origin, file)
+            if left < 0 || AssetFile.get(Self.key, file)?.hasPrefix("quick|") != false || origin.map({ !FileManager.default.fileExists(atPath: $0) }) == true {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
+    func empty() { try? FileManager.default.removeItem(at: folder) }
+
+    #if DEBUG
+    var keysForTest: [String] { files.compactMap { AssetFile.get(Self.key, $0) } }
+    #endif
 }
 
 /// Puts the exported movies on the lock screen and/or screen saver.
@@ -396,6 +487,7 @@ final class SystemVideoController {
     private func file(_ id: String) -> URL { videos.appendingPathComponent("\(id).mov") }
 
     private var state = State()
+    private let library = MovieLibrary()
     private var exporter: WallpaperMovieExporter?
     /// Starts after a short pause, or checks or repeats something later.
     private var start: DispatchWorkItem?
@@ -403,15 +495,13 @@ final class SystemVideoController {
     private var failures = 0
     /// What is being made now, for which set of places.
     private var pending: [String]?
-    /// Movies that are ready but wait for the other one.
-    private var made: [String: String] = [:]
     /// Something was left undone: making it failed (often because the Mac went
     /// to sleep), or it was ready while the lock screen was showing.
     private(set) var isUnfinished = false
     /// Keeps the Mac awake while a movie is being made.
     private var activity: NSObjectProtocol?
     /// macOS' wallpaper process starts again after a change. Doing that behind
-    /// the lock screen leaves it black.
+    /// the lock screen or screen saver leaves it black.
     var isLocked: () -> Bool = { false }
     var onStatus: ((String) -> Void)?
     /// What keeps going wrong, or nil once it works.
@@ -430,7 +520,7 @@ final class SystemVideoController {
     static weak var forTest: SystemVideoController?
     var lockKey: String? { state.lock?.key }
     var saverKey: String? { state.saver?.key }
-    var madeKeys: [String] { Array(made.keys) }
+    func hasMovie(_ text: String) -> Bool { library.keysForTest.contains { $0.contains(text) } }
     var isBusy: Bool { pending != nil }
     #endif
 
@@ -438,7 +528,7 @@ final class SystemVideoController {
         FileManager.default.fileExists(atPath: videos.path) && WallpaperIndex.read() != nil
     }
     var diagnostics: [String: Any] {
-        ["lock": state.lock?.assetID ?? "", "saver": state.saver?.assetID ?? "", "rendering": pending != nil, "unfinished": isUnfinished,
+        ["lock": state.lock?.assetID ?? "", "saver": state.saver?.assetID ?? "", "rendering": pending != nil, "lockKey": state.lock?.key ?? "", "saverKey": state.saver?.key ?? "", "unfinished": isUnfinished,
          "filesAreOurs": state.movies.allSatisfy { AssetFile.isOurs(file($0.assetID)) }]
     }
 
@@ -450,7 +540,8 @@ final class SystemVideoController {
         try? FileManager.default.copyItem(at: WallpaperIndex.url, to: backupURL)
     }
 
-    func apply(settings: WallpaperSettings) {
+    /// `now`: nobody is trying things out, so don't wait for another choice.
+    func apply(settings: WallpaperSettings, now: Bool = false) {
         let lock = settings.liveLockScreen && settings.onLock ? SystemVideoSource(settings.lockContent, settings: settings) : nil
         let saver = settings.useAsScreenSaver ? SystemVideoSource(settings.saverContent, settings: settings) : nil
         isUnfinished = false
@@ -458,6 +549,7 @@ final class SystemVideoController {
             cancelExport()
             onProblem?(nil)
             if !state.movies.isEmpty { commit(lock: nil, saver: nil) }
+            library.empty()
             return
         }
         guard isSupported else {
@@ -470,7 +562,7 @@ final class SystemVideoController {
         failures = 0
         pending = wanted
         // Someone trying out wallpapers: only the one they stop at is made.
-        after(0.8, &start) { [weak self] in self?.make(lock: lock, saver: saver, wanted: wanted) }
+        after(now ? 0 : 0.6, &start) { [weak self] in self?.make(lock, saver, wanted) }
     }
 
     private func after(_ seconds: Double, _ slot: inout DispatchWorkItem?, _ body: @escaping () -> Void) {
@@ -480,51 +572,84 @@ final class SystemVideoController {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
     }
 
-    /// Gives back the places of movies that are no longer wanted. Without this
-    /// the few places there are would run out when switching quickly.
-    private func forgetMovies(except wanted: [String]) {
-        for (key, id) in made where !wanted.contains(key) {
-            made[key] = nil
-            if !state.movies.contains(where: { $0.assetID == id }), AssetFile.isOurs(file(id)) { try? FileManager.default.removeItem(at: file(id)) }
-        }
-    }
+    private static func quick(_ key: String) -> String { "quick|" + key }
 
-    /// Makes the movies that are missing one by one, then uses them together.
-    private func make(lock: SystemVideoSource?, saver: SystemVideoSource?, wanted: [String]) {
-        forgetMovies(except: wanted)
-        guard let source = [lock, saver].compactMap({ $0 }).first(where: { movie(for: $0.key) == nil }) else {
+    private func has(_ key: String) -> Bool { library.file(key) != nil || inUse(key) != nil }
+
+    /// In steps: first a quick movie for every place that has none, which is
+    /// shown right away; then the whole movies, which take their place.
+    private func make(_ lock: SystemVideoSource?, _ saver: SystemVideoSource?, _ wanted: [String]) {
+        pending = wanted
+        let sources = [lock, saver].compactMap { $0 }
+        let missing = sources.filter { !has($0.key) }
+        let quick = missing.first { !has(Self.quick($0.key)) }
+        if quick == nil {
+            func best(_ source: SystemVideoSource?) -> String? { source.map { has($0.key) ? $0.key : Self.quick($0.key) } }
+            show(lock: best(lock), saver: best(saver))
+        }
+        guard let source = quick ?? missing.first else {
             pending = nil
-            let new = (lock: lock.flatMap { movie(for: $0.key) }, saver: saver.flatMap { movie(for: $0.key) })
             endActivity()
-            onProblem?(nil)
-            guard new.lock != state.lock || new.saver != state.saver || !isStillSelected() else { return }
-            if isLocked() { isUnfinished = true } else { commit(lock: new.lock, saver: new.saver) }
+            if !isUnfinished { onProblem?(nil) }
+            library.tidy(keeping: wanted + state.movies.map(\.key))
             return
         }
-        pending = wanted
-        onStatus?(L("Preparing lock screen and screen saver…"))
+        if quick != nil { onStatus?(L("Changing the lock screen or screen saver…")) }
         if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Making the lock screen movie") }
         let exporter = WallpaperMovieExporter()
         self.exporter = exporter
-        let temporary = support.appendingPathComponent("system-video-\(UUID().uuidString).mov")
-        exporter.export(source, to: temporary) { [weak self] ok in
+        let temporary = library.temporaryFile()
+        exporter.export(source, quick: quick != nil, to: temporary) { [weak self, weak exporter] ok in
             guard let self else { return }
-            defer { try? FileManager.default.removeItem(at: temporary) }
+            let key = quick != nil && exporter?.isWhole != true ? Self.quick(source.key) : source.key
             self.exporter = nil
-            guard ok, let id = self.freeAssetID() else { return self.failed(lock, saver, wanted) }
-            AssetFile.mark(temporary, address: AssetFile.addresses()[id])
-            do {
-                try? FileManager.default.removeItem(at: self.file(id)) // only ever our own, see `freeAssetID`
-                try FileManager.default.moveItem(at: temporary, to: self.file(id))
-            } catch {
+            guard ok, self.library.add(temporary, as: key, from: source.path) else {
+                try? FileManager.default.removeItem(at: temporary)
                 return self.failed(lock, saver, wanted)
             }
-            self.made[source.key] = id
-            // Never try the same movie over and over.
-            guard self.movie(for: source.key) != nil else { return self.failed(lock, saver, wanted) }
-            self.make(lock: lock, saver: saver, wanted: wanted)
-            if self.pending == nil, !self.isUnfinished { self.onStatus?(L("Lock screen and screen saver are ready")) }
+            self.make(lock, saver, wanted)
         }
+    }
+
+    /// Puts movies from the library in place, unless they are there already.
+    private func show(lock: String?, saver: String?) {
+        isUnfinished = false
+        let same = state.lock?.key == lock && state.saver?.key == saver
+            && state.movies.allSatisfy { AssetFile.isOurs(file($0.assetID)) } && isStillSelected()
+        guard !same else { return }
+        if isLocked() {
+            isUnfinished = true
+            return
+        }
+        var placed: [String: Movie] = [:]
+        for key in [lock, saver].compactMap({ $0 }) where placed[key] == nil {
+            guard let movie = inUse(key) ?? place(key, besides: placed.values.map(\.assetID)) else {
+                isUnfinished = true
+                onProblem?(L("The lock screen or screen saver could not be changed. Velieko tries again later."))
+                return
+            }
+            placed[key] = movie
+        }
+        commit(lock: lock.flatMap { placed[$0] }, saver: saver.flatMap { placed[$0] })
+        if !isUnfinished {
+            onProblem?(nil)
+            onStatus?(L("Lock screen and screen saver are ready"))
+        }
+    }
+
+    /// The movie macOS plays now, if it is this one and still ours.
+    private func inUse(_ key: String) -> Movie? {
+        state.movies.first { $0.key == key && AssetFile.isOurs(file($0.assetID)) }
+    }
+
+    /// Copies a movie to a free place. On a Mac's own disk that takes no extra room.
+    private func place(_ key: String, besides taken: [String]) -> Movie? {
+        guard let source = library.file(key), let id = freeAssetID(besides: taken) else { return nil }
+        let target = file(id)
+        try? FileManager.default.removeItem(at: target) // only ever our own, see `freeAssetID`
+        guard (try? FileManager.default.copyItem(at: source, to: target)) != nil else { return nil }
+        AssetFile.mark(target, address: AssetFile.addresses()[id])
+        return Movie(key: key, assetID: id)
     }
 
     private func endActivity() {
@@ -536,18 +661,12 @@ final class SystemVideoController {
     private func failed(_ lock: SystemVideoSource?, _ saver: SystemVideoSource?, _ wanted: [String]) {
         failures += 1
         if failures < 3 {
-            return after(5, &start) { [weak self] in self?.make(lock: lock, saver: saver, wanted: wanted) }
+            return after(5, &start) { [weak self] in self?.make(lock, saver, wanted) }
         }
         pending = nil
         isUnfinished = true
         endActivity()
         onProblem?(L("The lock screen or screen saver could not be changed. Velieko tries again later."))
-    }
-
-    /// The movie for this key, if it is still there and still ours.
-    private func movie(for key: String) -> Movie? {
-        let new = made[key].map { [Movie(key: key, assetID: $0)] } ?? []
-        return (new + state.movies).first { $0.key == key && AssetFile.isOurs(file($0.assetID)) }
     }
 
     private func cancelExport() {
@@ -556,17 +675,13 @@ final class SystemVideoController {
         exporter = nil
         pending = nil
         endActivity()
-        // A cancelled export never reaches its clean-up.
-        for file in (try? FileManager.default.contentsOfDirectory(atPath: support.path)) ?? []
-        where file.hasPrefix("system-video-") && file.hasSuffix(".mov") {
-            try? FileManager.default.removeItem(at: support.appendingPathComponent(file))
-        }
+        library.removeTemporaryFiles()
     }
 
     /// A number without a file, or with a left-over file of ours: a video the
     /// user downloaded is never replaced.
-    private func freeAssetID() -> String? {
-        let used = Set(state.movies.map(\.assetID) + made.values)
+    private func freeAssetID(besides taken: [String]) -> String? {
+        let used = Set(state.movies.map(\.assetID) + taken)
         return Self.pool.first {
             !used.contains($0) && (!FileManager.default.fileExists(atPath: file($0).path) || AssetFile.isOurs(file($0)))
         }
@@ -602,11 +717,10 @@ final class SystemVideoController {
             return
         }
         let before = state
-        let old = Set(state.movies.map(\.assetID) + made.values)
+        let old = Set(state.movies.map(\.assetID))
         state = State()
         state.lock = lock
         state.saver = saver
-        made = [:]
         if let data = try? JSONEncoder().encode(state) { try? data.write(to: stateURL, options: .atomic) }
         let gone = old.subtracting(state.movies.map(\.assetID))
         for id in gone { try? FileManager.default.removeItem(at: file(id)) }

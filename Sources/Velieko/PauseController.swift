@@ -45,6 +45,9 @@ final class PauseController {
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
     private(set) var screenLocked = false
+    private var saverRuns = false
+    /// The lock screen or the screen saver is showing.
+    var isCovered: Bool { screenLocked || saverRuns }
     private var lastNotified: String?
     private var batteryCache: (value: Bool, at: Date)?
 
@@ -79,12 +82,17 @@ final class PauseController {
             forName: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main
         ) { [weak self] _ in
             self?.screenLocked = false
+            self?.saverRuns = false
             self?.refresh(force: true)
             self?.onReturn?()
         })
         observers.append(distributed.addObserver(
+            forName: NSNotification.Name("com.apple.screensaver.didstart"), object: nil, queue: .main
+        ) { [weak self] _ in self?.saverRuns = true })
+        observers.append(distributed.addObserver(
             forName: NSNotification.Name("com.apple.screensaver.didstop"), object: nil, queue: .main
         ) { [weak self] _ in
+            self?.saverRuns = false
             self?.refresh(force: true)
             self?.onReturn?()
         })

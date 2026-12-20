@@ -40,7 +40,13 @@ enum Translations {
 
     private static let dutch: [String: String] = [
         // Window
-        "Show on": "Tonen op",
+        "Use everywhere": "Overal gebruiken",
+        "Also on the other places": "Ook op de andere plekken",
+        "Turn on": "Aanzetten",
+        "Turn off": "Uitzetten",
+        "Click a wallpaper below to use it here.": "Klik hieronder op een wallpaper om die hier te gebruiken.",
+        "Click another wallpaper below to change it. Sound is always off here.": "Klik hieronder op een andere wallpaper om te wisselen. Hier is het geluid altijd uit.",
+        "Tick the videos and photos that take turns": "Vink aan welke video's en foto's elkaar afwisselen",
         "Lock screen and screen saver": "Lockscreen en screensaver",
         "Screen saver starts after": "Screensaver start na",
         "More options": "Meer opties",
@@ -193,7 +199,7 @@ enum Translations {
         "This video doesn't play, so you see a template for now: %@": "Deze video speelt niet af, daarom zie je even een sjabloon: %@",
         "Could not make the lock screen picture": "Lockscreen-beeld kon niet worden gemaakt",
         "macOS has no moving wallpapers ready on this Mac yet": "macOS heeft nog geen bewegende wallpapers klaarstaan op deze Mac",
-        "Preparing lock screen and screen saver…": "Lockscreen en screensaver worden klaargemaakt…",
+        "Changing the lock screen or screen saver…": "Lockscreen of screensaver wordt gewisseld…",
         "The lock screen or screen saver could not be changed. Velieko tries again later.": "Lockscreen of screensaver aanpassen lukte niet. Velieko probeert het later opnieuw.",
         "Lock screen and screen saver are ready": "Lockscreen en screensaver zijn klaar",
         "The macOS setting could not be changed": "De macOS-instelling kon niet worden aangepast",

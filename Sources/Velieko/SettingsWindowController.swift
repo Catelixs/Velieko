@@ -23,15 +23,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var base = VideoStore.shared.settings
     var hasChanges: Bool { !base.hasSameWallpaper(as: draft) }
 
+    /// The place you are picking a wallpaper for. Every place has one.
+    private(set) var place = Place.all[0]
     /// The wallpaper in the preview, as in `WallpaperSettings.Choice`.
     private(set) var picked = VideoStore.shared.settings.firstChoice
     var pickedVideo: VideoItem? { draft.playlist.first { $0.id.uuidString == picked } }
-    /// Where the picked wallpaper goes after Save.
-    var places: Set<Place> { draft.places(of: picked) }
-    /// What every place shows without the picked wallpaper. Looking at another
-    /// wallpaper starts from here, unless the places were chosen by hand.
-    private var placement = VideoStore.shared.settings
-    private var choseLastPlaces = false
+    /// Velieko shows something in this place.
+    var isPlaceOn: Bool { draft.choice(at: place) != nil }
+    /// Only the desktop can switch between wallpapers by itself.
+    var canTakeTurns: Bool { place == Place.all.first }
 
     /// The preview plays its sound; the desktop is quiet meanwhile.
     var isListening = false {
@@ -67,7 +67,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var isOpening = false
     private var statusTimer: Timer?
     private var pauseText = ""
-    private var problems: [String: String] = [:]
+    private(set) var problems: [String: String] = [:]
 
     init(onRefresh: @escaping () -> Void) {
         self.onRefresh = onRefresh
@@ -222,35 +222,47 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         refreshFooter()
     }
 
-    /// Puts a wallpaper in the preview.
+    /// Shows a wallpaper in the preview and gives it to the current place.
     func choose(_ choice: String) {
         guard draft.content(of: choice) != nil else { return }
         isListening = false
-        if choseLastPlaces { placement = draft }
-        choseLastPlaces = false
         picked = choice
-        place(in: placement.suggestedPlaces(for: choice))
+        draft.set(choice, at: place)
+        if canTakeTurns, draft.rotationEnabled {
+            if let video = pickedVideo { draft.skipped.remove(video.id) } else { draft.rotationEnabled = false }
+        }
         refresh()
     }
 
-    /// Switches one place on or off for the wallpaper in the preview.
-    func show(_ isOn: Bool, at place: Place) {
-        var places = places
-        if isOn { places.insert(place) } else { places.remove(place) }
-        choseLastPlaces = true
-        self.place(in: places)
-        wallpaperTab.valuesChanged()
-        refreshFooter()
+    func edit(_ place: Place) {
+        isListening = false
+        self.place = place
+        picked = draft.choice(at: place) ?? picked
+        DispatchQueue.main.async { [weak self] in self?.refresh() }
     }
 
-    private func place(in places: Set<Place>) {
-        var new = placement
-        new.playlist = draft.playlist
-        new.rotationEnabled = draft.rotationEnabled
-        new.rotationIntervalMinutes = draft.rotationIntervalMinutes
-        new.rotationShuffle = draft.rotationShuffle
-        new.show(picked, in: places)
-        draft = new
+    func setPlaceOn(_ isOn: Bool) {
+        isListening = false
+        change(refresh: true) { [place, picked] in $0.set(isOn ? picked : nil, at: place) }
+    }
+
+    func useEverywhere() {
+        change(refresh: true) { [picked] draft in Place.all.forEach { draft.set(picked, at: $0) } }
+    }
+
+    func setTakesTurns(_ isOn: Bool) {
+        change(refresh: true) { draft in
+            draft.rotationEnabled = isOn
+            // Templates don't take turns, so begin with one that does.
+            if isOn, draft.mode != .video || !draft.onDesktop, let first = draft.turns.first ?? draft.playlist.first {
+                draft.set(first.id.uuidString, at: Place.all[0])
+            }
+        }
+        picked = draft.choice(at: place) ?? picked
+    }
+
+    func setTakesTurns(_ item: VideoItem, _ isOn: Bool) {
+        change(refresh: true) { if isOn { $0.skipped.remove(item.id) } else { $0.skipped.insert(item.id) } }
     }
 
     func save() {
@@ -280,16 +292,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private func startAgain() {
         draft = base
-        placement = base
-        choseLastPlaces = false
-        if base.places(of: picked).isEmpty { picked = base.firstChoice }
+        picked = base.choice(at: place) ?? base.firstChoice
     }
 
     /// The store changed outside this window (rotation, shortcut, added video).
     func reloadFromStore() {
         let saved = store.settings
         // The preview follows when it shows what is on the desktop.
-        let followed = picked == base.firstChoice
+        if !Place.all.contains(place) { place = Place.all[0] }
+        let followed = picked == base.choice(at: place)
         if hasChanges {
             // Keep what is being edited, only follow added and removed videos and
             // a switch to the next wallpaper.
@@ -300,12 +311,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 if follows { settings.choose(saved.mainChoice) }
             }
             follow(&draft)
-            follow(&placement)
         } else {
             draft = saved
-            placement = saved
-            choseLastPlaces = false
-            if followed { picked = saved.firstChoice }
+            if followed { picked = saved.choice(at: place) ?? saved.firstChoice }
         }
         base = saved
         if draft.content(of: picked) == nil { picked = draft.firstChoice }
@@ -436,10 +444,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     func remove(_ item: VideoItem) {
         isListening = false
         if hasChanges {
-            for settings in [\SettingsWindowController.draft, \.placement] {
-                self[keyPath: settings].forget(item)
-                if self[keyPath: settings].selectedVideoID == item.id { self[keyPath: settings].selectedVideoID = store.settings.playlist.first { $0.id != item.id }?.id }
-            }
+            draft.forget(item)
+            if draft.selectedVideoID == item.id { draft.selectedVideoID = store.settings.playlist.first { $0.id != item.id }?.id }
+            draft.pinSystemPlaces()
         }
         store.update { settings in
             let wasSelected = settings.selectedVideo?.id == item.id
@@ -447,6 +454,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             settings.forget(item)
             if wasSelected { settings.selectedVideoID = settings.playlist.first?.id }
             if settings.playlist.isEmpty { settings.mode = .animated }
+            settings.pinSystemPlaces()
         }
         reloadFromStore()
         store.removeFile(for: item)
@@ -526,7 +534,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     var diagnostics: [String: Any] {
         ["tab": "\(tab)", "hasChanges": hasChanges, "listening": isListening, "title": tabs.label(forSegment: 1) ?? "",
-         "draftMode": draft.mode.rawValue, "draftTemplate": draft.templateID, "draftVideo": draft.selectedVideo?.name ?? "", "picked": picked, "places": places.map(\.label).sorted(),
+         "draftMode": draft.mode.rawValue, "draftTemplate": draft.templateID, "draftVideo": draft.selectedVideo?.name ?? "", "picked": picked, "place": place.label, "places": draft.places(of: picked).map(\.label).sorted(),
          "previewActive": wallpaperTab.preview.isActive, "status": statusLabel.stringValue]
     }
 

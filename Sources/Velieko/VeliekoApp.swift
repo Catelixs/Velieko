@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow.onLanguageChanged = { [weak self] in self?.setupMenus() }
         VideoOptimizer.shared.onReady = { [weak self] in self?.windowController.refresh() }
         VideoOptimizer.shared.onStatus = { [weak self] text in self?.settingsWindow.setStatus(text) }
-        systemVideo.isLocked = { PauseController.shared.screenLocked }
+        systemVideo.isLocked = { PauseController.shared.isCovered }
         systemVideo.onProblem = { [weak self] text in self?.settingsWindow.setProblem(text, about: "system") }
         systemVideo.onStatus = { [weak self] text in self?.settingsWindow.setStatus(text) }
         // Themes follow the Mac when "System" is selected.
@@ -186,6 +186,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         if CommandLine.arguments.contains("--update-now") {
             Updater.check { [weak self] in if case let .newer(release) = $0 { self?.install(release) } }
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--place"), i + 1 < CommandLine.arguments.count, let n = Int(CommandLine.arguments[i + 1]), n < Place.all.count {
+            settingsWindow.edit(Place.all[n])
         }
         if CommandLine.arguments.contains("--smallest"), let window = settingsWindow.window { window.setContentSize(window.contentMinSize) }
         // For pictures of the lower part of a tab.
@@ -491,7 +494,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The screen is back after sleep, the lock screen or the screen saver.
     private func screenReturned() {
         windowController.recover()
-        if systemVideo.isUnfinished, !PauseController.shared.screenLocked { applyLockScreen(VideoStore.shared.settings) }
+        if systemVideo.isUnfinished, !PauseController.shared.isCovered { systemVideo.apply(settings: VideoStore.shared.settings, now: true) }
     }
 
     @objc private func checkTime() {
@@ -529,7 +532,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rotationTimer?.invalidate()
         rotationTimer = nil
         let s = VideoStore.shared.settings
-        guard s.rotationEnabled, s.mode == .video, s.playlist.count > 1 else { return }
+        guard s.rotationEnabled, s.mode == .video, s.onDesktop, s.turns.contains(where: { $0.id != s.selectedVideo?.id }) else { return }
         let interval = max(0.1, s.rotationIntervalMinutes) * 60
         let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             self?.rotate(forward: true, automatic: true)
@@ -540,7 +543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Playlist rotation
 
-    private func stepVideo(forward: Bool) {
+    func stepVideo(forward: Bool) {
         let s = VideoStore.shared.settings
         guard s.mode == .video else {
             settingsWindow.setStatus(L("Choose a video first to switch between videos"))
@@ -555,18 +558,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func rotate(forward: Bool, automatic: Bool) {
         let s = VideoStore.shared.settings
-        guard s.mode == .video, s.playlist.count > 1 else { return }
-        let currentIndex = s.playlist.firstIndex { $0.id == s.selectedVideo?.id } ?? 0
+        let list = s.rotationEnabled ? s.turns : s.playlist
+        guard s.mode == .video, list.contains(where: { $0.id != s.selectedVideo?.id }) else { return }
+        // Not in the list (any more): begin with the first or last one.
+        let currentIndex = list.firstIndex { $0.id == s.selectedVideo?.id } ?? (forward ? -1 : 0)
         var nextIndex: Int
         if automatic && s.rotationShuffle {
             repeat {
-                nextIndex = Int.random(in: 0..<s.playlist.count)
+                nextIndex = Int.random(in: 0..<list.count)
             } while nextIndex == currentIndex
         } else {
             let step = forward ? 1 : -1
-            nextIndex = (currentIndex + step + s.playlist.count) % s.playlist.count
+            nextIndex = (currentIndex + step + list.count) % list.count
         }
-        let next = s.playlist[nextIndex]
+        let next = list[nextIndex]
         VideoStore.shared.update { $0.selectedVideoID = next.id }
         applySettings()
         settingsWindow.setStatus(L("Now playing: %@", next.title))

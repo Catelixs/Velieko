@@ -21,11 +21,15 @@ final class SelfTest {
             wait(2) { !NSApp.isActive }
             check(!NSApp.isActive, "app is in the background")
         }
+        // Only when asked for: this one changes the real lock screen's wallpaper.
+        if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
                              ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("language", testLanguage),
                              ("add", testAddAndRemove), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
+            // Someone closed or used the test window: the rest says nothing.
+            if name != "close", !window.isVisible { check(false, "\(name): the test window was closed by someone else"); break }
             wait(3) { VideoWallpaperView.alive <= 2 }
             // One on the desktop of each screen and one in the preview.
             let most = WallpaperScreen.all.count + 1
@@ -102,6 +106,9 @@ final class SelfTest {
         pick(id, index)
     }
 
+    /// What the buttons of the places show: the screens, lock screen and screen saver.
+    private func pictures() -> [CGImage?] { window.contentView?.all(PlaceButton.self).map(\.shownPicture) ?? [] }
+
     private var desktop: NSView? {
         NSApp.windows.last { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) }?.contentView
     }
@@ -126,7 +133,7 @@ final class SelfTest {
             wait(2) { (self.desktop as? WallpaperView)?.diagnosticState()["template"] as? String == id }
             check(saved.templateID == id && saved.mode == .animated && !host.hasChanges, "\(id) saved")
             check((desktop as? WallpaperView)?.diagnosticState()["template"] as? String == id, "\(id) on the desktop")
-            check(card(.template(id))?.places.first == Place.all[0], "\(id) marked as in use")
+            check(card(.template(id))?.isSelected == true && pictures()[0] != nil, "\(id) marked as in use")
         }
         for template in WallpaperTemplates.all where template.videoName != nil {
             click(card(.template(template.id)), template.id)
@@ -193,6 +200,25 @@ final class SelfTest {
         press("rotationRandom")
         press("save")
         check(saved.rotationEnabled && saved.rotationIntervalMinutes == 10 && saved.rotationShuffle, "switching every 10 minutes saved")
+        // Which ones take part: the circle on the card.
+        let last = saved.playlist.last!
+        func tickLast() { click(card(.video(last.id)), x: 0.9, y: 0.32, "circle on the picture") }
+        check(card(.video(last.id))?.takesTurns == true, "every video takes turns at first")
+        let before = host.picked
+        tickLast()
+        check(card(.video(last.id))?.takesTurns == false && host.picked == before, "circle only leaves it out")
+        press("save")
+        check(!saved.turns.contains { $0.id == last.id } && saved.turns.count == saved.playlist.count - 1, "left out saved")
+        tickLast()
+        check(card(.video(last.id))?.takesTurns == true, "takes part again")
+        press("lockScreen")
+        check(control("rotation", NSSwitch.self) == nil && card(.video(last.id))?.takesTurns == nil, "lock screen: one wallpaper, no turns")
+        press("screen0")
+        click(card(.template("space")), "space")
+        check(!host.draft.rotationEnabled, "a template does not take turns")
+        flip("rotation")
+        check(host.draft.rotationEnabled && host.draft.mode == .video && host.pickedVideo != nil, "taking turns begins with a video")
+        press("save")
         flip("rotation")
         press("save")
         check(!saved.rotationEnabled, "switching off saved")
@@ -206,41 +232,74 @@ final class SelfTest {
         guard let video = videos.last else { return check(false, "a video") }
         func at(_ place: Place) -> String? { host.draft.choice(at: place) }
         func isOn(_ id: String) -> Bool { control(id, NSButton.self)?.state == .on }
-        click(card(.template("space")), "space")
-        check(isOn("screen0") && !isOn("lockScreen") && !isOn("screenSaver"), "goes to the desktop by itself")
-        press("lockScreen")
-        check(at(main) == space && at(.lock) == space && isOn("lockScreen") && host.draft.target == .both, "desktop and lock screen")
         press("screen0")
-        check(at(main) == start.choice(at: main) && at(.lock) == space, "only the lock screen; the desktop keeps its own")
+        click(card(.template("space")), "space")
+        check(isOn("screen0") && !isOn("lockScreen") && at(main) == space && at(.lock) == nil && at(.saver) == nil, "only for the chosen place")
+        let before = pictures()
+        check(before[0] != nil && before[1] == nil && before[2] == nil, "pictures: only the desktop shows one")
+        press("lockScreen")
+        check(isOn("lockScreen") && !isOn("screen0") && !isOn("screenSaver") && !host.isPlaceOn, "one place at a time")
+        check(at(.lock) == nil, "looking at a place changes nothing")
         click(card(.template("aurora")), "aurora")
-        check(at(main) == aurora && at(.lock) == space, "another one for the desktop, the lock screen stays")
-        press("screen0"); press("screenSaver")
-        check(at(.saver) == aurora && at(main) == start.choice(at: main) && at(.lock) == space, "another one for the screen saver")
-        check(host.draft.saverContent.templateID == "aurora" && host.draft.saverContent.video?.path.hasSuffix("aurora.mp4") == true
-              && host.draft.lockContent.templateID == "space", "each place has its own wallpaper")
-        click(card(.template("space")), "space")
-        check(!isOn("screen0") && isOn("lockScreen") && !isOn("screenSaver"), "shows where it is used")
-        press("lockScreen")
-        check(at(.lock) == nil && !host.draft.onLock && at(.saver) == aurora, "taken off the lock screen")
-        check(host.hasChanges && !saved.onLock && !saved.useAsScreenSaver && saved.choice(at: main) == start.choice(at: main), "nothing applied yet")
-        press("cancel")
-        check(!host.hasChanges && host.picked == saved.firstChoice && isOn("screen0") && !isOn("screenSaver"), "cancel restores the places")
+        check(at(.lock) == aurora && at(main) == space && at(.saver) == nil && host.isPlaceOn, "lock screen has its own")
+        check(card(.template("aurora"))?.isSelected == true && card(.template("space"))?.isSelected == false, "one selected")
+        wait(3) { pictures()[1] != nil }
+        check(pictures()[0] === before[0] && pictures()[1] != nil && pictures()[1] !== before[0] && pictures()[2] == nil, "the picture of the chosen place changes, the others stay")
+        check(control("listen", NSButton.self) == nil && control("volume", NSSlider.self) == nil, "no sound options on the lock screen")
         click(card(.video(video.id)), "video")
-        click(card(.template("space")), "space")
+        check(at(.lock) == video.id.uuidString && card(.template("aurora"))?.isSelected == false, "another one takes its place")
+        check(control("speed", NSSlider.self) == nil && control("volume", NSSlider.self) == nil, "no video options on the lock screen")
+        press("screenSaver")
+        flip("placeOn")
+        check(at(.saver) != nil && host.isPlaceOn, "switched on with the wallpaper in the preview")
+        click(card(.template("aurora")), "aurora")
+        check(host.draft.saverContent.templateID == "aurora" && host.draft.saverContent.video?.path.hasSuffix("aurora.mp4") == true
+              && host.draft.lockContent.video?.id == video.id && at(main) == space, "each place has its own wallpaper")
         press("screen0")
-        check(!host.hasChanges && control("save", NSButton.self)?.isEnabled == false, "nowhere: nothing to save")
-        host.cancel()
+        check(host.picked == space && card(.template("space"))?.isSelected == true, "back to the desktop's own")
+        click(card(.template("aurora")), "aurora")
+        check(at(main) == aurora && at(.lock) == video.id.uuidString, "desktop changes alone")
+        press("lockScreen")
+        flip("placeOn")
+        check(at(.lock) == nil && !host.draft.onLock && at(.saver) == aurora, "lock screen off")
+        check(host.hasChanges && !saved.onLock && !saved.useAsScreenSaver && saved.choice(at: main) == start.choice(at: main), "nothing applied yet")
+        press("screen0")
+        press("everywhere")
+        check(Place.all.allSatisfy { at($0) == aurora } && control("everywhere", NSButton.self) == nil, "everywhere; then there is nothing left to ask")
+        check(Set(pictures().map { $0.map { ObjectIdentifier($0) } }).count == 1 && pictures()[0] != nil, "the same picture everywhere")
+        press("cancel")
+        check(!host.hasChanges && host.picked == saved.firstChoice && at(.saver) == nil, "cancel restores the places")
+
+        // A change on the desktop, by hand or by taking turns, stays there.
+        var settings = saved
+        settings.set(space, at: .lock)
+        settings.set(aurora, at: main)
+        settings.choose(video.id.uuidString)
+        check(settings.choice(at: .lock) == space && settings.choice(at: .saver) == nil, "lock screen does not follow the desktop")
+        // Up to 1.0.1 it could follow.
+        settings = saved
+        settings.onLock = true
+        settings.lockWallpaper = nil
+        settings.pinSystemPlaces()
+        check(settings.lockWallpaper == settings.firstChoice, "old settings keep what they showed")
+
+        // A removed video: the lock screen takes over the desktop's.
+        settings = saved
+        settings.choose(space)
+        settings.set(video.id.uuidString, at: .lock)
+        settings.playlist.removeAll { $0.id == video.id }
+        settings.forget(video)
+        settings.pinSystemPlaces()
+        check(settings.choice(at: .lock) == space && settings.lockWallpaper == space, "removed video leaves the lock screen")
 
         // Nothing on the desktop, and back again.
-        host.choose(saved.firstChoice)
-        wait()
-        press("screen0")
+        flip("placeOn")
         check(at(main) == nil, "nothing on the desktop")
         press("save")
         wait(3) { self.desktop == nil }
         check(saved.choice(at: main) == nil && desktop == nil, "desktop is empty after saving")
         click(card(.video(video.id)), "video")
-        check(isOn("screen0"), "a new one goes to the empty desktop")
+        check(host.isPlaceOn, "a click turns the desktop on again")
         press("save")
         let name = URL(fileURLWithPath: video.path).lastPathComponent
         wait(4) { (self.desktop as? VideoWallpaperView)?.diagnosticState()["file"] as? String == name }
@@ -283,28 +342,30 @@ final class SelfTest {
             check(shown() == names, "\(text): \(shown())")
         }
         let file = URL(fileURLWithPath: video.path).lastPathComponent
+        press("screen0")
         click(card(.video(video.id)), "video")
+        press("everywhere")
+        host.change(refresh: true) { $0.set(nil, at: .lock); $0.set(nil, at: .saver) }
         press("save")
         expect([file, file], "one wallpaper on both screens")
         check(volumes().filter { $0 > 0 }.count <= 1 && !saved.perDisplay, "same video on both screens is heard once: \(volumes())")
+        press("screen1")
+        check(control("rotation", NSSwitch.self) == nil, "only the first screen takes turns")
         click(card(.template("space")), "space")
-        press("screen0")
         check(!saved.perDisplay && host.hasChanges, "second screen not applied yet")
         press("save")
         expect([file, "space"], "each screen its own wallpaper")
-        check(saved.lockContent.video?.id == video.id, "lock screen follows the main screen")
-        press("screen1")
+        flip("placeOn")
         press("save")
         expect([file], "nothing on the second screen")
         click(card(.template("space")), "space")
-        press("screen0"); press("screen1")
         press("save")
         expect([file, "space"], "second screen back")
         click(card(.video(video.id)), "video")
-        press("screen1")
         press("save")
         expect([file, file], "both the same again")
         check(!saved.perDisplay && saved.screenAssignments.isEmpty, "no separate choices left")
+        press("screen0")
     }
 
     /// The screen comes back after sleep or the screen saver.
@@ -394,18 +455,167 @@ final class SelfTest {
             let speed = String(format: "|%.2f|", 1.1 + Double(round) / 10)
             use(1.1 + Double(round) / 10)
             wait(2) { system.isBusy }
-            wait(30) { system.madeKeys.contains { $0.contains(speed) } || !system.isBusy }
-            check(system.madeKeys.contains { $0.contains(speed) }, "quick lock \(round + 1): first movie is made")
+            wait(30) { system.hasMovie(speed) || !system.isBusy }
+            check(system.hasMovie(speed), "quick lock \(round + 1): first movie is made")
         }
         for round in 0..<5 { use(1.75 + Double(round) / 100) }
         use(1.95)
         let start = Date()
-        wait(120) { system.lockKey?.contains("|1.95|") == true }
-        check(system.lockKey?.contains("|1.95|") == true && system.saverKey != nil && system.madeKeys.isEmpty, "quick lock: the last choice is on the lock screen (\(Int(Date().timeIntervalSince(start))) s)")
+        func seconds() -> String { String(format: "%.1f s", Date().timeIntervalSince(start)) }
+        wait(60) { system.lockKey?.contains("|1.95|") == true }
+        check(system.lockKey?.contains("|1.95|") == true && system.saverKey != nil, "quick lock: the last choice is on the lock screen (\(seconds()))")
+        check(Date().timeIntervalSince(start) < 15, "quick lock: without a long wait")
+        wait(120) { !system.isBusy }
+        check(system.lockKey?.hasPrefix("video|") == true && system.saverKey?.hasPrefix("quick|") == false, "quick lock: whole movies in the end (\(seconds()))")
+        // Back to one that was made before.
+        let back = system.saverKey
+        VideoStore.shared.update { $0.saverWallpaper = video.id.uuidString }
+        host.scheduleRefresh()
+        wait(10) { system.saverKey == system.lockKey }
+        VideoStore.shared.update { $0.saverWallpaper = WallpaperSettings.Choice.template(WallpaperTemplates.all[1].id) }
+        host.scheduleRefresh()
+        let again = Date()
+        wait(10) { system.saverKey == back }
+        check(system.saverKey == back && Date().timeIntervalSince(again) < 3, "quick lock: an earlier one is there at once")
         VideoStore.shared.update { $0 = before }
         host.scheduleRefresh()
         wait(6) { system.lockKey == nil }
         check(system.lockKey == nil && system.saverKey == nil, "quick lock: off again")
+    }
+
+    /// On the Mac's own settings: what macOS has really loaded for the lock
+    /// screen after clicks on the real buttons. The caller puts the settings back.
+    private func testRealLockScreen() {
+        guard let system = SystemVideoController.forTest, system.isSupported else { return check(false, "real: not possible here") }
+        tab(0)
+        let videos = saved.playlist, main = Place.all[0]
+        func name(_ card: WallpaperCardView?) -> String { String((card?.choice ?? "?").prefix(22)) }
+        /// The files Apple's wallpaper process has open.
+        func loaded() -> String {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", "lsof -p $(pgrep -f WallpaperAerialsExtension | paste -sd, -) 2>/dev/null"]
+            process.standardOutput = pipe
+            try? process.run()
+            return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        }
+        func source(_ settings: WallpaperSettings) -> String { SystemVideoSource(settings.lockContent, settings: settings).key }
+        func isShown() -> Bool {
+            guard let key = system.lockKey, key.hasSuffix(source(saved)), let id = system.diagnostics["lock"] as? String, !id.isEmpty else { return false }
+            return loaded().contains(id)
+        }
+        func expectShown(_ text: String, within seconds: Double, picture: Bool = false) {
+            let start = Date()
+            wait(40) { isShown() }
+            let took = Date().timeIntervalSince(start)
+            check(isShown() && took < seconds, "real: \(text): loaded by macOS after \(String(format: "%.1f", took)) s")
+            guard picture, let folder = ProcessInfo.processInfo.environment["PICTURES"] else { return }
+            wait(1.5)
+            let windows = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+            guard let id = windows.first(where: { $0["kCGWindowOwnerName"] as? String == "WindowManager" && $0["kCGWindowName"] as? String == "Wallpaper" })?["kCGWindowNumber"] as? Int else { return }
+            let shot = try? Process.run(URL(fileURLWithPath: "/usr/sbin/screencapture"), arguments: ["-x", "-o", "-l\(id)", "\(folder)/\(text.filter(\.isLetter)).png"])
+            shot?.waitUntilExit()
+        }
+        func buttonsAreRight(_ card: WallpaperCardView?, _ text: String) {
+            let on = ["screen0", "lockScreen", "screenSaver"].filter { control($0, NSButton.self)?.state == .on }
+            let selected = window.contentView?.all(WallpaperCardView.self).filter(\.isSelected) ?? []
+            check(on == ["lockScreen"] && selected == [card].compactMap { $0 }
+                  && control("save", NSButton.self)?.isEnabled == false && control("cancel", NSButton.self) == nil && !host.hasChanges,
+                  "real: \(text): buttons show one place and one wallpaper")
+        }
+        let desktopBefore = saved.choice(at: main), saverBefore = saved.choice(at: .saver)
+
+        press("lockScreen")
+        check(!host.hasChanges && saved.choice(at: .lock) == host.picked, "real: looking at the lock screen changes nothing")
+        // 1. Every own video and photo, and some templates, one after the other.
+        // The cards are made again now and then, so look them up each time.
+        let contents = [2, 1, 0, 3, 4].filter { $0 < videos.count }.map { WallpaperCardView.Content.video(videos[$0].id) } + ["space", "aurora", "mountain-day"].map { .template($0) }
+        func cards(_ number: Int) -> WallpaperCardView? { self.card(contents[number]) }
+        for (number, content) in contents.enumerated() {
+            let card = self.card(content)
+            click(card, name(card))
+            check(saved.choice(at: .lock) != card?.choice && host.hasChanges, "real: \(name(card)): nothing before Save")
+            press("save")
+            expectShown("wallpaper\("abcdefgh".map(String.init)[number]) \(name(card))", within: 12, picture: true)
+            buttonsAreRight(card, name(card))
+            check(saved.choice(at: main) == desktopBefore && saved.choice(at: .saver) == saverBefore, "real: \(name(card)): desktop and screen saver unchanged")
+        }
+        // 2. The whole movie follows.
+        wait(90) { !system.isBusy }
+        wait(10) { isShown() }
+        check(system.lockKey?.hasPrefix("quick|") == false && isShown(), "real: whole movie in the end")
+        // 3. Back to the one before: made already.
+        click(cards(5), "space"); press("save")
+        wait(90) { !system.isBusy }
+        click(cards(7), "back"); press("save")
+        expectShown("back to an earlier one", within: 4)
+        // 4. Impatient: save after every click, no waiting.
+        for round in 0..<2 {
+            for content in contents.prefix(5) + [contents[round]] { click(card(content), "impatient"); press("save") }
+            expectShown("impatient \(round + 1), last one counts", within: 12)
+            buttonsAreRight(cards(round), "impatient \(round + 1)")
+        }
+        // 5. Another one while the whole movie is being made.
+        click(cards(2), "first"); press("save")
+        wait(20) { isShown() }
+        click(cards(0), "second"); press("save")
+        expectShown("changed while still busy", within: 12)
+        wait(90) { !system.isBusy }
+        wait(10) { isShown() }
+        check(isShown() && system.lockKey?.hasPrefix("quick|") == false, "real: stays the last one when all is ready")
+        // 6. The desktop, also when it takes turns, leaves the lock screen alone.
+        let lockAsset = system.diagnostics["lock"] as? String
+        press("screen0")
+        click(cards(1), "desktop"); press("save")
+        wait(3)
+        check(saved.choice(at: main) == cards(1)?.choice && saved.choice(at: .lock) == cards(0)?.choice && system.diagnostics["lock"] as? String == lockAsset && isShown(), "real: desktop changes, lock screen stays")
+        flip("rotation"); press("save")
+        for _ in 0..<3 { (NSApp.delegate as? AppDelegate)?.stepVideo(forward: true); wait(1) }
+        check(saved.rotationEnabled && saved.choice(at: .lock) == cards(0)?.choice && system.diagnostics["lock"] as? String == lockAsset && isShown(), "real: playlist moves on, lock screen stays")
+        flip("rotation"); press("save")
+        // 7. The screen saver too.
+        press("screenSaver")
+        click(cards(5), "saver"); press("save")
+        wait(60) { system.saverKey?.contains("space") == true }
+        check(system.saverKey?.contains("space") == true && saved.choice(at: .lock) == cards(0)?.choice, "real: screen saver changes alone")
+        expectShown("lock screen after the screen saver", within: 8)
+        // 8. Cancel.
+        press("lockScreen")
+        click(cards(4), "cancel"); press("cancel")
+        wait(2)
+        check(saved.choice(at: .lock) == cards(0)?.choice && cards(0)?.isSelected == true && isShown(), "real: Cancel keeps the old one")
+        // 9. Off and on.
+        flip("placeOn")
+        check(!host.isPlaceOn && saved.onLock, "real: off in the window only")
+        press("save")
+        wait(15) { system.lockKey == nil }
+        check(system.lockKey == nil && system.saverKey != nil, "real: off; screen saver stays")
+        flip("placeOn"); press("save")
+        expectShown("on again", within: 12)
+        // 10. Everywhere, then one place apart.
+        press("screen0")
+        click(cards(2), "everywhere"); press("everywhere"); press("save")
+        check(Place.all.allSatisfy { saved.choice(at: $0) == cards(2)?.choice }, "real: everywhere")
+        expectShown("everywhere", within: 12)
+        press("lockScreen")
+        click(cards(1), "apart"); press("save")
+        expectShown("lock screen apart again", within: 12)
+        check(saved.choice(at: main) == cards(2)?.choice && saved.choice(at: .saver) == cards(2)?.choice, "real: the others keep theirs")
+        // The list stays where it was when you go to another place.
+        let scroll = window.contentView?.all(NSScrollView.self).first { view in view.documentView?.all(WallpaperCardView.self).isEmpty == false }
+        cards(6)?.scrollToVisible(cards(6)!.bounds)
+        wait(0.2)
+        let offset = scroll?.contentView.bounds.minY ?? -1
+        press("screenSaver")
+        check(scroll.map { abs($0.contentView.bounds.minY - offset) < 1 } == true, "real: the list stays where it was (\(offset))")
+        press("lockScreen")
+        // 11. Quickly between the places.
+        for id in ["screen0", "screenSaver", "lockScreen", "screenSaver", "screen0", "lockScreen"] { press(id) }
+        check(!host.hasChanges, "real: going through the places changes nothing")
+        buttonsAreRight(cards(1), "after going through the places")
+        wait(90) { !system.isBusy }
+        wait(10) { isShown() }
+        check(isShown() && !system.isUnfinished && host.problems.isEmpty, "real: all ready, no problems")
     }
 
     /// Only the wallpaper on the desktop is heard, and nothing when it is hidden.

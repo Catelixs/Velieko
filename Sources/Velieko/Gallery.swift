@@ -4,17 +4,25 @@ import AVFoundation
 /// Pictures of videos, made once and kept in memory.
 enum VideoThumbnails {
     private static let cache = NSCache<NSString, CGImage>()
+    /// Everyone who asked for a picture that is still being made.
+    private static var waiting: [NSString: [(CGImage) -> Void]] = [:]
 
+    /// On the main thread. Never called back when there is no picture.
     static func load(_ item: VideoItem, _ completion: @escaping (CGImage) -> Void) {
         let key = "\(item.path)|\(Int(item.trimStart))" as NSString
         if let image = cache.object(forKey: key) { return completion(image) }
+        waiting[key, default: []].append(completion)
+        guard waiting[key]?.count == 1 else { return }
+        func finish(_ image: CGImage?) {
+            DispatchQueue.main.async {
+                if let image { cache.setObject(image, forKey: key) }
+                let all = waiting.removeValue(forKey: key) ?? []
+                if let image { all.forEach { $0(image) } }
+            }
+        }
         if item.isPhoto {
             DispatchQueue.global(qos: .userInitiated).async {
-                guard let image = TemplateImages.picture(URL(fileURLWithPath: item.path), pixels: 480) else { return }
-                DispatchQueue.main.async {
-                    cache.setObject(image, forKey: key)
-                    completion(image)
-                }
+                finish(TemplateImages.picture(URL(fileURLWithPath: item.path), pixels: 480))
             }
             return
         }
@@ -22,15 +30,13 @@ enum VideoThumbnails {
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 480, height: 480)
         // Many videos fade in from black, so look a little further.
-        let time = CMTime(seconds: item.trimStart + 1, preferredTimescale: 600)
-        generator.generateCGImagesAsynchronously(forTimes: [NSValue(time: time), NSValue(time: .zero)]) { _, image, _, _, _ in
-            guard let image else { return }
-            DispatchQueue.main.async {
-                if cache.object(forKey: key) == nil {
-                    cache.setObject(image, forKey: key)
-                    completion(image)
-                }
-            }
+        let times = [item.trimStart + 1, 0].map { NSValue(time: CMTime(seconds: $0, preferredTimescale: 600)) }
+        var left = times.count, found = false // only used on the generator's own queue
+        generator.generateCGImagesAsynchronously(forTimes: times) { _, image, _, _, _ in
+            left -= 1
+            guard !found, image != nil || left == 0 else { return }
+            found = true
+            finish(image)
         }
     }
 }
@@ -55,38 +61,23 @@ final class WallpaperCardView: NSView {
     /// picture or with a right click.
     var onRemove: (() -> Void)?
     private let bin = NSImageView(image: NSImage(systemSymbolName: "trash.fill", accessibilityDescription: nil) ?? NSImage())
-    private var isHovered = false { didSet { refreshBin() } }
-    var isSelected = false { didSet { refreshAppearance(); refreshBin() } }
-    /// Where this wallpaper is shown now, as little symbols on the picture.
-    var places: [Place] = [] {
+    /// Whether it takes turns on the desktop; nil while nothing does.
+    var takesTurns: Bool? {
         didSet {
-            guard places != oldValue else { return }
-            badge.subviews.forEach { $0.removeFromSuperview() }
-            var symbols: [String] = []
-            for place in places where !symbols.contains(place.symbol) { symbols.append(place.symbol) }
-            for (index, symbol) in symbols.enumerated() {
-                let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
-                icon.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
-                icon.contentTintColor = .white
-                icon.frame = NSRect(x: 5 + CGFloat(index) * 20, y: 1, width: 18, height: 16)
-                badge.addSubview(icon)
-            }
-            badge.setFrameSize(NSSize(width: CGFloat(symbols.count) * 20 + 8, height: 18))
-            badge.isHidden = symbols.isEmpty
-            let names = places.map(\.label).joined(separator: ", ")
-            toolTip = names.isEmpty ? title : "\(title) · \(names)"
-            setAccessibilityLabel(toolTip)
+            tick.isHidden = takesTurns == nil
+            tick.image = NSImage(systemSymbolName: takesTurns == true ? "checkmark.circle.fill" : "circle", accessibilityDescription: nil)
+            picture.alphaValue = takesTurns == false ? 0.45 : 1
         }
     }
-
+    var onTurns: ((Bool) -> Void)?
+    private let tick = NSImageView()
+    private var isHovered = false { didSet { refreshBin() } }
+    var isSelected = false { didSet { refreshAppearance(); refreshBin() } }
     private let picture = NSView()
     private let label: NSTextField
-    private let badge = NSView()
-    private let title: String
 
     init(_ content: Content, title: String) {
         self.content = content
-        self.title = title
         label = Form.text(title, size: 12)
         super.init(frame: .zero)
         toolTip = title
@@ -105,11 +96,6 @@ final class WallpaperCardView: NSView {
             plus.autoresizingMask = [.width, .height]
             picture.addSubview(plus)
         }
-        badge.wantsLayer = true
-        badge.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.62).cgColor
-        badge.layer?.cornerRadius = 9
-        badge.isHidden = true
-        addSubview(badge)
         bin.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
         bin.contentTintColor = .white
         bin.wantsLayer = true
@@ -117,6 +103,14 @@ final class WallpaperCardView: NSView {
         bin.layer?.cornerRadius = 12
         bin.isHidden = true
         addSubview(bin)
+        tick.symbolConfiguration = .init(pointSize: 17, weight: .semibold).applying(.init(paletteColors: [.white, .controlAccentColor]))
+        tick.wantsLayer = true
+        tick.shadow = NSShadow()
+        tick.layer?.shadowOpacity = 0.6
+        tick.layer?.shadowRadius = 3
+        tick.layer?.shadowOffset = .zero
+        tick.isHidden = true
+        addSubview(tick)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -134,7 +128,7 @@ final class WallpaperCardView: NSView {
         picture.frame = NSRect(x: 0, y: Self.labelHeight, width: bounds.width, height: bounds.height - Self.labelHeight)
         label.frame = NSRect(x: 2, y: 2, width: bounds.width - 4, height: 17)
         bin.frame = NSRect(x: bounds.width - 31, y: bounds.height - 31, width: 24, height: 24)
-        badge.setFrameOrigin(NSPoint(x: 7, y: bounds.height - 25))
+        tick.frame = NSRect(x: bounds.width - 32, y: Self.labelHeight + 6, width: 26, height: 26)
     }
 
     // Clicks belong to the card, not to its text or to moving the window.
@@ -142,7 +136,14 @@ final class WallpaperCardView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
-        if !bin.isHidden, bin.frame.contains(convert(event.locationInWindow, from: nil)) { onRemove?() } else { onClick?(self) }
+        let point = convert(event.locationInWindow, from: nil)
+        if !bin.isHidden, bin.frame.contains(point) {
+            onRemove?()
+        } else if let takesTurns, tick.frame.insetBy(dx: -6, dy: -6).contains(point) {
+            onTurns?(!takesTurns)
+        } else {
+            onClick?(self)
+        }
     }
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false }

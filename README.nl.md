@@ -27,11 +27,12 @@ Stap 4 is eenmalig per download. De waarschuwing verschijnt omdat Velieko nog ni
 
 ## Wat kan het?
 
-- **Eerst zien, dan bewaren**: klik op een wallpaper, kies waar hij komt (bureaublad, lockscreen, screensaver) en klik op **Bewaar**. Daarvoor verandert er niets.
-- **Eigen video's** als wallpaper: sleep ze in het venster en stel per video het volume, de snelheid, het begin en het einde in. Ze kunnen ook automatisch wisselen. Weghalen doe je met het prullenbakje op het plaatje.
+- **Eerst zien, dan bewaren**: kies de plek (bureaublad, lockscreen of screensaver), klik op een wallpaper en klik op **Bewaar**. Daarvoor verandert er niets.
+- **Eigen video's** als wallpaper: sleep ze in het venster en stel per video het volume, de snelheid, het begin en het einde in. Weghalen doe je met het prullenbakje op het plaatje.
 - **Eigen foto's** met sneeuw, regen, lichtstralen, zwevend stof, mist of fonkelende sterren.
 - **Acht live sjablonen**, vrij te gebruiken: Bosweg, Bergdag (volgt je klok, van zonsopkomst tot sterrennacht), Poollicht, Blauwe planeet, Bergmeer, Waterval, Grand Canyon en Space.
-- **Bureaublad, lockscreen en screensaver**: dezelfde wallpaper of overal een andere. Een klein symbool laat zien welke wallpaper waar staat (bewegend lockscreen is experimenteel).
+- **Afspeellijst voor het bureaublad**: zet **Wissel automatisch** aan en vink aan welke video's en foto's elkaar afwisselen.
+- **Bureaublad, lockscreen en screensaver**: elk toont één wallpaper, dezelfde of een andere. Het plaatje in elke knop laat zien wat daar nu staat (bewegend lockscreen is experimenteel). macOS zet zelf het scherm uit, een paar seconden nadat je je Mac vergrendelt; druk op een toets en je wallpaper speelt verder.
 - **Meerdere schermen**, elk met een eigen wallpaper.
 - **Kwaliteit of batterij**: kies Batterij, Gebalanceerd of Kwaliteit, of stel zelf de scherpte en het aantal beelden per seconde in.
 - **Jouw regels**: dempen of pauzeren als je een andere app gebruikt, een andere app geluid maakt, een app het scherm vult, je op batterij werkt, het scherm vergrendeld is of je weg bent. Je kunt ook een regel maken voor één bepaalde app, zoals een game.
@@ -48,7 +49,7 @@ Geen account, geen advertenties, geen tracking. Je video's en foto's blijven op 
 
 ## Verwijderen
 
-Klik in Velieko op de wallpaper met het slotje, zet **Lockscreen** uit en klik op **Bewaar**; doe hetzelfde met **Screensaver** (het maantje). Zet daarna bij **Instellingen** **Open als ik inlog** uit. Je eigen achtergrond en screensaver komen dan terug. Stop de app en sleep hem naar de prullenmand. Je video's en foto's staan in `~/Library/Videos/Velieko`, de instellingen in `~/Library/Application Support/Velieko`.
+Kies in Velieko **Lockscreen**, zet de schakelaar uit en klik op **Bewaar**; doe hetzelfde met **Screensaver**. Zet daarna bij **Instellingen** **Open als ik inlog** uit. Je eigen achtergrond en screensaver komen dan terug. Stop de app en sleep hem naar de prullenmand. Je video's en foto's staan in `~/Library/Videos/Velieko`, de instellingen in `~/Library/Application Support/Velieko`.
 
 ## Zelf bouwen
 

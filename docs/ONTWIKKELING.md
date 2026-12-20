@@ -12,8 +12,8 @@ Een macOS-app die een geanimeerde achtergrond of je eigen video's als live wallp
 - **Trimmen per video**: start- en eindslider met tijdlabels (m:ss), onthouden per video.
 - **Volume per video**: 0% is stil. Tijdens het schuiven hoor je het voorbeeld en is het bureaublad even stil. Nieuwe video's beginnen stil. Alles dempen kan in de menubalk en bij Settings.
 - **Snelheid per video**: 0,25×–2×.
-- **Automatisch wisselen**: laat de playlist elke 1/5/10/15/30/60 minuten wisselen, optioneel in willekeurige volgorde.
-- **Per plek** (`Places.swift`): elk scherm, het lockscreen en de screensaver tonen elk één wallpaper of niets van Velieko (`WallpaperSettings.choice(at:)` en `show(_:in:)`). Zonder eigen keuze volgen lockscreen en screensaver het hoofdscherm. Schermen worden onthouden op hun vaste UUID.
+- **Automatisch wisselen**: laat de afspeellijst elke 1/5/10/15/30/60 minuten wisselen, optioneel in willekeurige volgorde. Alleen voor het bureaublad (het hoofdscherm en schermen die het volgen). Niet aangevinkt staat in `skipped`; `turns` is wat meedoet. Een sjabloon kiezen zet het wisselen uit.
+- **Per plek** (`Places.swift`): elk scherm, het lockscreen en de screensaver tonen elk één wallpaper of niets van Velieko (`WallpaperSettings.choice(at:)` en `set(_:at:)`). Lockscreen en screensaver hebben altijd een eigen keuze en veranderen dus nooit mee met het bureaublad; `pinSystemPlaces()` legt die vast voor instellingen van 1.0.1 en ouder, waar ze het hoofdscherm konden volgen. Schermen worden onthouden op hun vaste UUID.
 - **Regels**: per situatie (andere app in gebruik, andere app maakt geluid, app vult het scherm, batterij, vergrendeld, 10 minuten weg) kies je doorspelen, dempen of pauzeren, en op batterij ook sparen. Handmatig pauzeren/hervatten kan altijd.
 - **Regels per app** (`AppRule`): pauzeren, dempen of doorspelen als je een app gebruikt of zolang hij open is. De regel voor de app op de voorgrond gaat voor de algemene regels over andere apps; batterij, vergrendeld en afwezig blijven gelden.
 - **Kwaliteit**: drie profielen (Batterij 1080p/24, Gebalanceerd 1440p/30, Kwaliteit origineel) of eigen waarden. Van een zwaardere video maakt `VideoOptimizer` één keer een lichtere kopie in `~/Library/Caches/Velieko/Lighter videos`; het origineel speelt tot die klaar is en verandert nooit.
@@ -34,7 +34,7 @@ Een macOS-app die een geanimeerde achtergrond of je eigen video's als live wallp
 
 Twee tabs: **Wallpaper** (voorbeeld, opties, plekken en alle wallpapers) en **Settings** (de app zelf; de minder gebruikte opties zitten achter **More options**).
 
-- `SettingsWindowController.draft` is een kopie van de instellingen en `picked` de wallpaper in het voorbeeld. De tab Wallpaper verandert alleen die kopie; `save()` zet hem in `VideoStore` (via `takeWallpaper(from:)`) en `cancel()` gooit hem weg. Een andere wallpaper bekijken begint weer bij wat bewaard is, tenzij je de plekken zelf hebt gekozen. Wisselt de wallpaper intussen vanzelf, dan blijft staan waar je mee bezig bent.
+- `SettingsWindowController.draft` is een kopie van de instellingen `place` de plek waarvoor je kiest en `picked` de wallpaper in het voorbeeld. Eerst de plek, dan één klik op een wallpaper: die komt alleen op die plek. Elke `PlaceButton` toont een plaatje van zijn wallpaper, zodat je ziet wat je verandert. De tab Wallpaper verandert alleen die kopie; `save()` zet hem in `VideoStore` (via `takeWallpaper(from:)`) en `cancel()` gooit hem weg. Alle plekken worden samen bewaard, dus je kunt ze na elkaar kiezen. Wisselt de wallpaper intussen vanzelf, dan blijft staan waar je mee bezig bent.
 - Settings werkt direct, zonder Save.
 - **Een nieuwe optie toevoegen**: zet een veld in `VideoItem` of `WallpaperSettings`, voeg in `WallpaperTab` één regel toe (`Form.slider`, `Form.toggle` of `Form.menu`) en neem een veld van `WallpaperSettings` ook op in `takeWallpaper` en `hasSameWallpaper`. Voorbeeld, Save en Cancel werken dan vanzelf mee.
 - **Thema**: Standard, Blur, Frost & Snow, Space, Aurora, Sunset, Midnight, Blue en Green, elk licht en donker. Sneeuw en sterren staan stil als je het venster niet ziet.
@@ -65,7 +65,8 @@ Twee dingen die makkelijk weer stuk gaan:
 
 - **De film moet twee tijdlagen hebben** (`SystemMovieFormat`, `kVTCompressionPropertyKey_BaseLayerFrameRate`). Bij ontwaken en na de screensaver laat Apple's speler de film uitlopen, en daarvoor slaat hij beelden over waar geen ander beeld van afhangt. Zonder die lagen (tot en met 1.0.0) geeft de speler bij de eerste keer stoppen `VideoSampleReadingErrors Code=4` en speelt daarna nooit meer: een stilstaand of zwart lockscreen. Controle: in het bestand staat `tscl`.
 - **Lange video's worden ingekort** (`LoopFinder`): duurt een video langer dan 60 seconden, dan zoekt de app tussen 15 en 90 seconden waar het beeld weer op het begin lijkt en knipt daar. Zonder herhaling wordt de film 59 seconden. De naad is altijd een overvloei van 1 seconde. Dit geldt alleen voor lockscreen en screensaver; het bureaublad speelt de hele video.
-- **Nooit wisselen achter het vergrendelscherm**: daarvoor moet `WallpaperAgent` opnieuw starten. De app wacht tot je ontgrendeld hebt, en kijkt na 4 seconden of macOS de keuze heeft bewaard.
+- **Eerst kort, dan heel**: een hele film maken duurt 10 tot 20 seconden. Daarom maakt de app eerst een korte (8 seconden video, 4 seconden getekend), zet die neer en vervangt hem daarna door de hele. Gemaakte films blijven in `system-videos` (de 6 nieuwste); teruggaan naar een eerdere wallpaper is daardoor meteen klaar.
+- **Nooit wisselen achter het vergrendelscherm of de screensaver**: daarvoor moet `WallpaperAgent` opnieuw starten. De app wacht tot je ontgrendeld hebt, en kijkt na 4 seconden of macOS de keuze heeft bewaard.
 
 ## Bouwen en starten
 
@@ -108,7 +109,7 @@ De app is nagekeken op onnodig CPU-, geheugen- en schijfgebruik:
 - **Video speelt niet af**: de app probeert het nog één keer en toont daarna een geanimeerde wallpaper, zodat je geen zwart scherm krijgt.
 - **Twee keer achter elkaar gestopt vlak na het starten**: de app start veilig met het sjabloon Space. Bewegend lockscreen en screensaver gaan dan uit; je videolijst blijft staan.
 - **Terug uit sluimer, vergrendeling of screensaver**: de app kijkt na 1,5 seconde of elke video echt loopt en start hem anders opnieuw (`DesktopWindowController.recover`). Wat tijdens de sluimer misging, telt niet mee als "video speelt niet af".
-- **Snel wisselen**: alleen de laatste keuze telt. De film voor lockscreen en screensaver wordt pas gemaakt als je 0,8 seconde niets anders kiest, en plekken van films die niet meer nodig zijn komen meteen vrij.
+- **Snel wisselen**: alleen de laatste keuze telt. De film voor lockscreen en screensaver wordt pas gemaakt als je 0,6 seconde niets anders kiest, en een plek van Apple wordt pas bezet als de film klaar is.
 - **Lockscreen of screensaver lukt niet**: de app probeert het nog twee keer en daarna opnieuw als het scherm terugkomt. Zolang het niet lukt staat dat onderin het venster; wat er stond blijft staan.
 - **Crash**: macOS start de app opnieuw als die via "Open when I log in" is gestart.
 - **Slaapstand**: na het ontwaken speelt de wallpaper weer verder.
