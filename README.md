@@ -20,10 +20,18 @@ macOS 13 or newer · Apple Silicon and Intel · free
 
 1. Download and open **Velieko.dmg**.
 2. Drag **Velieko** to **Applications**.
-3. Open Velieko. macOS shows a warning the first time; click **Done**.
-4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Velieko.
+3. Open Velieko. macOS says it *could not verify* that Velieko is free of malware. Click **Done** (not *Move to Trash*).
+4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Velieko. Confirm with your password or Touch ID.
 
-You do step 4 once per download. The warning appears because Apple has not checked Velieko yet; that needs a paid developer account. All source code is here, so you can also check or build the app yourself.
+You only do this once. Updates from inside the app don't show the warning again.
+
+**Why the warning?** Apple only trusts apps from developers who pay for a developer account and send every version to Apple to be checked. Velieko is a free hobby project without that account. The warning does not mean something is wrong: all the source code is here, so anyone can check it or build the app themselves.
+
+**Prefer Terminal?** After step 2 this does the same as step 3 and 4:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Velieko.app
+```
 
 ## What can it do?
 

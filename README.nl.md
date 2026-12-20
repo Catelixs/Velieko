@@ -20,10 +20,18 @@ macOS 13 of nieuwer · Apple Silicon en Intel · gratis
 
 1. Download en open **Velieko.dmg**.
 2. Sleep **Velieko** naar **Applications** (dat is je map Programma's).
-3. Open Velieko. macOS laat de eerste keer een waarschuwing zien; klik op **Gereed**.
-4. Ga naar **Systeeminstellingen → Privacy en beveiliging**, scroll naar beneden en klik bij Velieko op **Open toch**.
+3. Open Velieko. macOS zegt dat het *niet kon verifiëren* dat Velieko vrij is van malware. Klik op **Gereed** (niet op *Verplaats naar prullenmand*).
+4. Ga naar **Systeeminstellingen → Privacy en beveiliging**, scrol naar beneden en klik bij Velieko op **Open toch**. Bevestig met je wachtwoord of Touch ID.
 
-Stap 4 is eenmalig per download. De waarschuwing verschijnt omdat Velieko nog niet door Apple is gecontroleerd; daar is een betaald ontwikkelaarsaccount voor nodig. De volledige broncode staat hier, dus je kunt de app ook zelf nakijken of bouwen.
+Dit doe je maar één keer. Updates vanuit de app geven de waarschuwing niet opnieuw.
+
+**Waarom die waarschuwing?** Apple vertrouwt alleen apps van ontwikkelaars die betalen voor een ontwikkelaarsaccount en elke versie naar Apple sturen om te laten controleren. Velieko is een gratis hobbyproject zonder dat account. De waarschuwing betekent niet dat er iets mis is: alle broncode staat hier, dus iedereen kan hem nakijken of de app zelf bouwen.
+
+**Liever Terminal?** Na stap 2 doet dit hetzelfde als stap 3 en 4:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Velieko.app
+```
 
 ## Wat kan het?
 
