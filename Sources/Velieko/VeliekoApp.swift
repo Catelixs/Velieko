@@ -1,0 +1,655 @@
+import AppKit
+
+@main
+struct VeliekoApp {
+    static func main() {
+        Migration.run() // before anything reads its files
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.regular) // visible in Dock with a real window
+        app.run()
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var windowController: DesktopWindowController!
+    private var settingsWindow: SettingsWindowController!
+    private let systemVideo = SystemVideoController()
+    private lazy var systemWallpaper = SystemWallpaperController(systemVideo: systemVideo)
+    private var appearanceObserver: NSKeyValueObservation?
+    private var stillRequest = 0
+    private var statusItem: NSStatusItem?
+    private var rotationTimer: Timer?
+    private var dayTimer: Timer?
+    private var diagnosticsTimer: Timer?
+    private var pendingOpenURLs: [URL] = []
+    private var newVersion: Updater.Release?
+    private var isUpdating = false
+    private var mayQuit = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let safeStart = Recovery.begin()
+        VideoStore.shared.saveBackup()
+        LaunchAtLogin.updateIfNeeded()
+        Translations.use(VideoStore.shared.settings.language)
+        // Apply the saved UI appearance before any window is built.
+        NSApp.appearance = VideoStore.shared.settings.uiAppearance.nsAppearance
+        // Hidden test hook: `--ui-theme standard|blur|frost|space|aurora|…`.
+        if let i = CommandLine.arguments.firstIndex(of: "--ui-theme"), i + 1 < CommandLine.arguments.count,
+           let theme = UITheme(rawValue: CommandLine.arguments[i + 1]) {
+            VideoStore.shared.update { $0.uiTheme = theme }
+        }
+
+        windowController = DesktopWindowController()
+        settingsWindow = SettingsWindowController(onRefresh: { [weak self] in self?.applySettings() })
+        settingsWindow.onWallpaperChosen = { [weak self] in self?.windowController.unhide() }
+        settingsWindow.onListening = { [weak self] in self?.windowController.isPreviewAudible = $0 }
+        settingsWindow.onLanguageChanged = { [weak self] in self?.setupMenus() }
+        VideoOptimizer.shared.onReady = { [weak self] in self?.windowController.refresh() }
+        VideoOptimizer.shared.onStatus = { [weak self] text in self?.settingsWindow.setStatus(text) }
+        systemVideo.onStatus = { [weak self] text in self?.settingsWindow.setStatus(text) }
+        // Themes follow the Mac when "System" is selected.
+        appearanceObserver = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.settingsWindow.applyTheme() }
+        }
+        settingsWindow.autoConfirmShares = CommandLine.arguments.contains("--auto-confirm")
+        windowController.setStatusHandler { [weak self] text in
+            self?.settingsWindow.setStatus(text)
+        }
+
+        // Smart pause: freeze/resume the wallpaper views when the state changes.
+        PauseController.shared.onChange = { [weak self] paused, _ in
+            // Also takes over "muted"; nothing is rebuilt when only that changed.
+            self?.windowController.refresh()
+            self?.windowController.setPaused(paused)
+            self?.updateStatusMenuItem()
+        }
+        PauseController.shared.start()
+
+        // Global hotkeys.
+        HotKeyCenter.shared.onAction = { [weak self] action in
+            switch action {
+            case HotKeyCenter.togglePause: self?.togglePause()
+            case HotKeyCenter.nextVideo: self?.stepVideo(forward: true)
+            case HotKeyCenter.previousVideo: self?.stepVideo(forward: false)
+            default: break
+            }
+        }
+        HotKeyCenter.shared.register()
+
+        setupMenus()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(screensChanged),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+        // The time can jump: after sleep, or when the clock is changed.
+        for (center, name) in [(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification),
+                               (.default, .NSSystemClockDidChange), (.default, .NSSystemTimeZoneDidChange)] {
+            center.addObserver(self, selector: #selector(checkTime), name: name, object: nil)
+        }
+        applySettings()
+        if safeStart {
+            settingsWindow.setStatus(L("Velieko stopped unexpectedly a few times, so it started with a simple wallpaper. Choose yours again."))
+        } else if VideoStore.shared.restoredFromBackup {
+            settingsWindow.setStatus(L("Your settings were damaged and have been restored from a backup."))
+        }
+
+        Updater.checkDaily { [weak self] in self?.showUpdate($0) }
+        // The app often stays open for weeks.
+        let updates = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+            Updater.checkDaily { self?.showUpdate($0) }
+        }
+        updates.tolerance = 600
+
+        // Hidden testing hooks: import videos and/or write diagnostics to a file.
+        if let i = CommandLine.arguments.firstIndex(of: "--import-video"), i + 1 < CommandLine.arguments.count {
+            settingsWindow.importVideos([URL(fileURLWithPath: CommandLine.arguments[i + 1])])
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--diagnostics"),
+           i + 1 < CommandLine.arguments.count {
+            let path = CommandLine.arguments[i + 1]
+            writeDiagnostics(to: path)
+            diagnosticsTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+                self?.writeDiagnostics(to: path)
+            }
+        }
+
+        // Hidden test hook: render the selected template's still frame (the
+        // same renderer used for lock-screen frames) to a PNG and exit.
+        if let i = CommandLine.arguments.firstIndex(of: "--snapshot-wallpaper"),
+           i + 1 < CommandLine.arguments.count {
+            var size = NSSize(width: 1920, height: 1080)
+            if let si = CommandLine.arguments.firstIndex(of: "--snapshot-size"),
+               si + 1 < CommandLine.arguments.count {
+                let parts = CommandLine.arguments[si + 1].lowercased().split(separator: "x")
+                if parts.count == 2, let w = Double(parts[0]), let h = Double(parts[1]), w > 0, h > 0 {
+                    size = NSSize(width: w, height: h)
+                }
+            }
+            let view = WallpaperView(
+                frame: NSRect(origin: .zero, size: size),
+                template: VideoStore.shared.settings.mainContent.drawn
+            )
+            if let i = CommandLine.arguments.firstIndex(of: "--snapshot-minute"), i + 1 < CommandLine.arguments.count { view.show(minute: Double(CommandLine.arguments[i + 1])) }
+            if let image = view.snapshotImage(size: size),
+               let tiff = image.tiffRepresentation,
+               let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+            }
+            NSApp.terminate(nil)
+            return
+        }
+
+        // Test hooks for sharing: export, import packages and import share texts.
+        runShareHooks()
+
+        // Files / URLs the app was launched with (double-clicked .lwp, velieko:// link).
+        if !pendingOpenURLs.isEmpty {
+            let urls = pendingOpenURLs
+            pendingOpenURLs.removeAll()
+            processOpenURLs(urls)
+        }
+
+        // Test hook: simulate the pause hotkey N seconds after launch (may repeat).
+        var argIndex = 0
+        let arguments = CommandLine.arguments
+        while argIndex < arguments.count {
+            if arguments[argIndex] == "--toggle-pause-after",
+               argIndex + 1 < arguments.count,
+               let delay = Double(arguments[argIndex + 1]) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    self?.togglePause()
+                }
+                argIndex += 2
+            } else {
+                argIndex += 1
+            }
+        }
+
+        // Open the window when the user starts the app, so it is obvious that it
+        // opened. `--background` is used at login; `--tab 1` or `2` is a test hook.
+        if !CommandLine.arguments.contains("--background") {
+            let tab = CommandLine.arguments.firstIndex(of: "--tab").flatMap { Int(CommandLine.arguments[min($0 + 1, CommandLine.arguments.count - 1)]) }
+            settingsWindow.show(tab.flatMap(SettingsWindowController.Tab.init) ?? .wallpaper)
+            if AppInfo.isRunningFromDownload {
+                settingsWindow.setStatus(L("Tip: drag Velieko to Applications so everything keeps working."))
+            }
+        }
+
+        #if DEBUG
+        if CommandLine.arguments.contains("--update-now") {
+            Updater.check { [weak self] in if case let .newer(release) = $0 { self?.install(release) } }
+        }
+        if CommandLine.arguments.contains("--smallest"), let window = settingsWindow.window { window.setContentSize(window.contentMinSize) }
+        // For pictures of the lower part of a tab.
+        if CommandLine.arguments.contains("--scroll-down") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.settingsWindow.window?.contentView?.all(NSScrollView.self).filter { !$0.isHiddenOrHasHiddenAncestor }.forEach {
+                    $0.documentView?.scroll(NSPoint(x: 0, y: 100_000))
+                }
+            }
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--self-test"), i + 1 < CommandLine.arguments.count {
+            let path = CommandLine.arguments[i + 1]
+            // A timer, not the main queue: the app has to keep processing that queue.
+            Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
+                guard let self else { return }
+                SelfTest(self.settingsWindow).run(report: path)
+            }
+        }
+        #endif
+    }
+
+    /// Quitting from the menu first asks about unsaved changes.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !mayQuit, settingsWindow?.hasChanges == true, settingsWindow.window?.isVisible == true else { return .terminateNow }
+        settingsWindow.show()
+        settingsWindow.confirmChanges { [weak self] in
+            self?.mayQuit = true
+            NSApp.terminate(nil)
+        }
+        return .terminateCancel
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        settingsWindow.show()
+        return true
+    }
+
+    /// Handles `.lwp` files, videos and `velieko://` URLs opened from
+    /// Finder, Dock, a browser, Mail, AirDrop or the `open` command.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard settingsWindow != nil else {
+            pendingOpenURLs.append(contentsOf: urls)
+            return
+        }
+        processOpenURLs(urls)
+    }
+
+    private func processOpenURLs(_ urls: [URL]) {
+        for url in urls {
+            if url.isFileURL {
+                if DropView.isPackage(url) {
+                    settingsWindow.importPackage(at: url)
+                } else if DropView.isVideo(url) || DropView.isPhoto(url) {
+                    settingsWindow.importVideos([url])
+                }
+            } else {
+                settingsWindow.handleShareText(url.absoluteString)
+            }
+        }
+    }
+
+    /// Hidden test hooks: `--export-share <dir> [--share-video-url <url>]`,
+    /// `--import-package <file.lwp>` and `--import-share <text>`.
+    private func runShareHooks() {
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--export-share"), i + 1 < args.count {
+            var remoteVideo: String?
+            if let j = args.firstIndex(of: "--share-video-url"), j + 1 < args.count {
+                remoteVideo = args[j + 1]
+            }
+            settingsWindow.exportShare(
+                to: URL(fileURLWithPath: args[i + 1], isDirectory: true),
+                remoteVideoURL: remoteVideo
+            )
+        }
+        for (index, arg) in args.enumerated() where arg == "--import-package" && index + 1 < args.count {
+            settingsWindow.importPackage(at: URL(fileURLWithPath: args[index + 1]))
+        }
+        for (index, arg) in args.enumerated() where arg == "--import-share" && index + 1 < args.count {
+            settingsWindow.handleShareText(args[index + 1])
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        Recovery.markHealthy()
+        VideoStore.shared.save()
+        rotationTimer?.invalidate()
+        diagnosticsTimer?.invalidate()
+    }
+
+    // MARK: - Menus
+
+    /// Made again when the language changes.
+    private func setupMenus() {
+        NSApp.mainMenu = mainMenu()
+        let item = statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = Self.waveTemplateIcon()
+        item.button?.image?.isTemplate = true
+        item.button?.toolTip = AppInfo.name
+        item.menu = statusMenu()
+        statusItem = item
+        updateStatusMenuItem()
+    }
+
+    private func item(_ title: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        return item
+    }
+
+    private func playbackItems() -> [NSMenuItem] {
+        [
+            item(L("Pause or resume (%@)", HotKeyCenter.pauseShortcut), #selector(togglePause)),
+            item(L("Next video (%@)", HotKeyCenter.nextShortcut), #selector(nextVideoAction)),
+            item(L("Previous video (%@)", HotKeyCenter.previousShortcut), #selector(previousVideoAction)),
+            item(L("Show or hide wallpaper"), #selector(toggleWallpaper))
+        ]
+    }
+
+    private func mainMenu() -> NSMenu {
+        let app = NSMenu(title: AppInfo.name)
+        app.items = [item(L("Settings…"), #selector(openSettings), ","), item(L("Check for updates…"), #selector(checkForUpdates)), .separator()]
+            + playbackItems() + [.separator(), item(L("Quit Velieko"), #selector(quit), "q")]
+
+        // Without a target these go to the text field that is being used.
+        let edit = NSMenu(title: L("Edit"))
+        edit.items = [
+            NSMenuItem(title: L("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"),
+            NSMenuItem(title: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
+            NSMenuItem(title: L("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"),
+            NSMenuItem(title: L("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        ]
+        let window = NSMenu(title: L("Window"))
+        window.items = [
+            NSMenuItem(title: L("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"),
+            NSMenuItem(title: L("Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        ]
+
+        let menu = NSMenu()
+        for submenu in [app, edit, window] {
+            let holder = NSMenuItem()
+            holder.submenu = submenu
+            menu.addItem(holder)
+        }
+        return menu
+    }
+
+    private func statusMenu() -> NSMenu {
+        let status = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        status.isEnabled = false
+        status.tag = 9001
+        let mute = item(L("Mute sound"), #selector(toggleMute))
+        mute.tag = 9003
+        let update = item(newVersion.map { L("Update to %@…", $0.version) } ?? L("Check for updates…"), #selector(checkForUpdates))
+        update.tag = 9002
+        let menu = NSMenu()
+        menu.items = [status, .separator(), item(L("Open Velieko…"), #selector(openWindow)), item(L("Settings…"), #selector(openSettings)), .separator()]
+            + playbackItems() + [mute, .separator(), update, item(L("Quit Velieko"), #selector(quit))]
+        return menu
+    }
+
+    // MARK: - Updates
+
+    @objc private func checkForUpdates() {
+        guard !isUpdating else { return }
+        Updater.check { [weak self] result in
+            guard let self else { return }
+            let alert = NSAlert()
+            var run: () -> Void = {}
+            switch result {
+            case let .newer(release):
+                self.showUpdate(release)
+                alert.messageText = L("Velieko %@ is available", release.version)
+                if Updater.canInstall {
+                    alert.informativeText = L("You have version %@. Velieko restarts for a moment; your wallpapers and settings are kept.", AppInfo.version)
+                    alert.addButton(withTitle: L("Update now"))
+                    run = { [weak self] in self?.settingsWindow.confirmChanges { self?.install(release) } }
+                } else {
+                    alert.informativeText = L("You have version %@. Download the new one and drag it to Applications; your settings are kept.", AppInfo.version)
+                    alert.addButton(withTitle: L("Go to download"))
+                    run = { NSWorkspace.shared.open(AppInfo.releasesPage) }
+                }
+                alert.addButton(withTitle: L("Later"))
+            case .upToDate:
+                alert.messageText = L("You have the latest version")
+                alert.informativeText = "Velieko \(AppInfo.version)"
+            case .failed:
+                alert.messageText = L("Could not check for updates")
+                alert.informativeText = L("Check your internet connection and try again later.")
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn { run() }
+        }
+    }
+
+    private func install(_ release: Updater.Release) {
+        guard !isUpdating else { return }
+        isUpdating = true
+        settingsWindow.setStatus(L("Downloading the new version…"))
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var worked = true
+            do { try await Updater.install(release) } catch {
+                NSLog("Update failed: %@", "\(error)")
+                worked = false
+            }
+            await self?.installed(worked)
+        }
+    }
+
+    @MainActor private func installed(_ worked: Bool) {
+        isUpdating = false
+        guard worked else {
+            settingsWindow.setStatus(L("The update did not work; you can download it yourself."))
+            NSWorkspace.shared.open(AppInfo.releasesPage)
+            return
+        }
+        Updater.reopenAfterQuit(inBackground: settingsWindow.window?.isVisible != true)
+        mayQuit = true
+        NSApp.terminate(nil)
+    }
+
+    /// Quiet notice in the menu bar and the settings window, no pop-up.
+    private func showUpdate(_ release: Updater.Release) {
+        newVersion = release
+        statusItem?.menu?.item(withTag: 9002)?.title = L("Update to %@…", release.version)
+        settingsWindow.setStatus(L("Velieko %@ is available", release.version))
+    }
+
+    private func updateStatusMenuItem() {
+        let pause = PauseController.shared
+        let paused = pause.reason.isEmpty ? L("Paused") : L("Paused: %@", pause.reason)
+        statusItem?.menu?.item(withTag: 9001)?.title = pause.isPaused ? paused : L("Playing")
+        statusItem?.menu?.item(withTag: 9003)?.state = VideoStore.shared.settings.muted ? .on : .off
+        settingsWindow.setPaused(pause.isPaused ? paused : "")
+    }
+
+    /// Three flowing waves drawn as a template image for the menu bar.
+    private static func waveTemplateIcon() -> NSImage {
+        let side: CGFloat = 18
+        let image = NSImage(size: NSSize(width: side, height: side))
+        image.lockFocus()
+        defer { image.unlockFocus() }
+
+        NSColor.black.setStroke()
+        let bases: [CGFloat] = [12.2, 9.0, 5.8]
+        let phases: [CGFloat] = [0.0, 1.6, 3.2]
+        for (index, baseY) in bases.enumerated() {
+            let path = NSBezierPath()
+            path.lineWidth = 1.7
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            let phase = phases[index]
+            var x: CGFloat = 1.4
+            var first = true
+            while x <= side - 1.4 {
+                let y = baseY + sin((x / side) * .pi * 2 + phase) * 1.5
+                let point = NSPoint(x: x, y: y)
+                if first {
+                    path.move(to: point)
+                    first = false
+                } else {
+                    path.line(to: point)
+                }
+                x += 0.5
+            }
+            path.stroke()
+        }
+        return image
+    }
+
+    // MARK: - Applying settings
+
+    private func applySettings() {
+        let s = VideoStore.shared.settings
+        followTime(s)
+        windowController.refresh()
+
+        applyLockScreen(s)
+
+        restartRotationTimer()
+        PauseController.shared.refresh()
+        VideoOptimizer.shared.cleanUp(videos: s.playlist.filter { !$0.isPhoto } + WallpaperTemplates.all.compactMap(\.video), qualities: [s.quality, PauseController.shared.quality, Quality.Profile.battery.quality])
+        settingsWindow.reloadFromStore()
+        updateStatusMenuItem()
+    }
+
+    /// On the lock screen and screen saver, Mountain Day is a picture or movie
+    /// that has to be made again for each part of the day.
+    private func followTime(_ s: WallpaperSettings) {
+        dayTimer?.invalidate()
+        dayTimer = nil
+        let shown = (s.onLock ? [s.lockContent] : []) + (s.useAsScreenSaver ? [s.saverContent] : [])
+        guard shown.contains(where: { $0.video == nil && $0.drawn.livesThroughDay }) else { return }
+        let timer = Timer(fire: DayPart.nextChange(after: Date()).addingTimeInterval(1), interval: 0, repeats: false) { [weak self] _ in self?.applySettings() }
+        RunLoop.main.add(timer, forMode: .common)
+        dayTimer = timer
+    }
+
+    @objc private func checkTime() {
+        guard dayTimer != nil else { return }
+        DispatchQueue.main.async { [weak self] in self?.applySettings() }
+    }
+
+    /// Lock screen and screen saver. Only the newest request counts, so quickly
+    /// switching between wallpapers always ends on the last one picked.
+    private func applyLockScreen(_ s: WallpaperSettings) {
+        stillRequest += 1
+        let request = stillRequest
+        let live = s.liveLockScreen && s.onLock && systemVideo.isSupported
+        if !s.onLock {
+            systemWallpaper.restore()
+        } else if live {
+            systemWallpaper.suspend()
+        }
+        systemVideo.apply(settings: s)
+        if s.onLock && !live {
+            StaticWallpaperRenderer.render(settings: s) { [weak self] url in
+                guard let self, request == self.stillRequest else { return }
+                guard let url else {
+                    self.settingsWindow.setStatus(L("Could not make the lock screen picture"))
+                    return
+                }
+                self.systemWallpaper.show(url)
+                StaticWallpaperRenderer.removeOldPictures(keeping: url)
+            }
+        }
+        systemVideo.discardBackupIfUnused(desktopInUse: systemWallpaper.isInUse)
+    }
+
+    private func restartRotationTimer() {
+        rotationTimer?.invalidate()
+        rotationTimer = nil
+        let s = VideoStore.shared.settings
+        guard s.rotationEnabled, s.mode == .video, s.playlist.count > 1 else { return }
+        let interval = max(0.1, s.rotationIntervalMinutes) * 60
+        let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            self?.rotate(forward: true, automatic: true)
+        }
+        timer.tolerance = min(5, interval * 0.1)
+        rotationTimer = timer
+    }
+
+    // MARK: - Playlist rotation
+
+    private func stepVideo(forward: Bool) {
+        let s = VideoStore.shared.settings
+        guard s.mode == .video else {
+            settingsWindow.setStatus(L("Choose a video first to switch between videos"))
+            return
+        }
+        guard s.playlist.count > 1 else {
+            settingsWindow.setStatus(L("Add more videos to switch between them"))
+            return
+        }
+        rotate(forward: forward, automatic: false)
+    }
+
+    private func rotate(forward: Bool, automatic: Bool) {
+        let s = VideoStore.shared.settings
+        guard s.mode == .video, s.playlist.count > 1 else { return }
+        let currentIndex = s.playlist.firstIndex { $0.id == s.selectedVideo?.id } ?? 0
+        var nextIndex: Int
+        if automatic && s.rotationShuffle {
+            repeat {
+                nextIndex = Int.random(in: 0..<s.playlist.count)
+            } while nextIndex == currentIndex
+        } else {
+            let step = forward ? 1 : -1
+            nextIndex = (currentIndex + step + s.playlist.count) % s.playlist.count
+        }
+        let next = s.playlist[nextIndex]
+        VideoStore.shared.update { $0.selectedVideoID = next.id }
+        applySettings()
+        settingsWindow.setStatus(L("Now playing: %@", next.title))
+    }
+
+    // MARK: - Diagnostics (hidden test hook: --diagnostics <path>)
+
+    private func writeDiagnostics(to path: String) {
+        let s = VideoStore.shared.settings
+        let pause = PauseController.shared
+        let info: [String: Any] = [
+            "mode": s.mode.rawValue,
+            "target": s.target.rawValue,
+            "selectedVideoID": s.selectedVideo?.id.uuidString ?? "",
+            "selectedName": s.selectedVideo?.name ?? "",
+            "playlist": s.playlist.map { item -> [String: Any] in
+                [
+                    "id": item.id.uuidString,
+                    "name": item.name,
+                    "path": item.path,
+                    "trimStart": item.trimStart,
+                    "trimEnd": item.trimEnd,
+                    "volume": item.volume,
+                    "speed": item.speed
+                ]
+            },
+            "perDisplay": s.perDisplay,
+            "screenAssignments": s.screenAssignments,
+            "rotationEnabled": s.rotationEnabled,
+            "rotationIntervalMinutes": s.rotationIntervalMinutes,
+            "rotationShuffle": s.rotationShuffle,
+            "rotationTimerActive": rotationTimer != nil,
+            "templateID": s.templateID,
+            "muted": s.muted,
+            "language": s.language.rawValue,
+            "window": settingsWindow.diagnostics,
+            "uiAppearance": s.uiAppearance.rawValue,
+            "uiTheme": s.uiTheme.rawValue,
+            "uiThemeAppearance": UIThemeStyle.style(for: s.uiTheme, appearance: s.uiAppearance).appearanceName,
+            "effect": s.mainContent.movie == nil ? s.mainContent.drawn.effectName : "video",
+            "appRules": s.appRules.map { "\($0.app)|\($0.action.rawValue)" },
+            "systemVideo": systemVideo.diagnostics,
+            "paused": pause.isPaused,
+            "pauseReason": pause.reason,
+            "mutedByRule": pause.isMuted,
+            "savingBattery": pause.isSaving,
+            "quality": [pause.quality.height, pause.quality.fps],
+            "optimizer": VideoOptimizer.shared.diagnostics,
+            "reactions": Dictionary(uniqueKeysWithValues: Situation.allCases.map { ($0.rawValue, s[$0].rawValue) }),
+            "userPaused": pause.isUserPaused,
+            "launchAtLogin": LaunchAtLogin.isEnabled,
+            "hotKeysRegistered": HotKeyCenter.shared.registeredCount,
+            "screens": windowController.diagnostics()
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        }
+    }
+
+    // MARK: - Actions
+
+    @objc private func openWindow() { settingsWindow.show() }
+
+    @objc private func openSettings() { settingsWindow.show(.settings) }
+
+    @objc private func toggleMute() {
+        VideoStore.shared.update { $0.muted.toggle() }
+        applySettings()
+    }
+
+    @objc private func toggleWallpaper() {
+        windowController.toggle()
+    }
+
+    @objc private func nextVideoAction() {
+        stepVideo(forward: true)
+    }
+
+    @objc private func previousVideoAction() {
+        stepVideo(forward: false)
+    }
+
+    @objc private func screensChanged() {
+        applySettings()
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+
+    @objc private func togglePause() {
+        PauseController.shared.toggleUserPause()
+        updateStatusMenuItem()
+    }
+}

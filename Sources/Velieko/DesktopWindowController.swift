@@ -1,0 +1,214 @@
+import AppKit
+import AVFoundation
+
+/// Borderless windows pinned to the desktop level, one per screen.
+/// Respects per-display assignments, templates, day/night colours and smart pause.
+final class DesktopWindowController {
+    private var windows: [NSWindow] = []
+    private var isVisible = true
+    private var lastSignature: String?
+    private var onStatus: ((String) -> Void)?
+    /// Videos that stopped working: tried once more, then replaced by the
+    /// animated wallpaper until another choice is made.
+    /// The preview in the window is making sound: keep the desktop quiet meanwhile.
+    var isPreviewAudible = false {
+        didSet { if isPreviewAudible != oldValue { refresh() } }
+    }
+    private var isSilent: Bool { VideoStore.shared.settings.muted || isPreviewAudible || PauseController.shared.isMuted }
+    private var failures: [String: Int] = [:]
+
+    func setStatusHandler(_ handler: @escaping (String) -> Void) {
+        onStatus = handler
+    }
+
+    func show() {
+        if lastSignature == nil {
+            rebuild()
+        }
+        isVisible = true
+        guard VideoStore.shared.settings.onDesktop else { return }
+        for window in windows {
+            window.orderFrontRegardless()
+        }
+    }
+
+    func hide() {
+        for window in windows {
+            window.orderOut(nil)
+        }
+        isVisible = false
+    }
+
+    /// Picking a wallpaper always makes it visible again after "verberg".
+    func unhide() { isVisible = true }
+
+    func toggle() {
+        if isVisible {
+            hide()
+        } else {
+            show()
+        }
+    }
+
+    /// Applies the smart-pause state to every wallpaper view.
+    func setPaused(_ paused: Bool) {
+        for window in windows {
+            (window.contentView as? PausableWallpaper)?.setPaused(paused)
+        }
+    }
+
+    /// Called after settings change so the wallpaper reflects them immediately.
+    /// When nothing that affects the wallpaper changed (for example only a
+    /// pause rule or an unrelated setting) the existing windows and players
+    /// are kept alive, which avoids needless restarts and CPU/GPU work.
+    func refresh() {
+        let settings = VideoStore.shared.settings
+        let signature = Self.signature(for: settings)
+        if signature == lastSignature {
+            var heard = Set<UUID>()
+            for (window, screen) in zip(windows, Self.screens(settings)) {
+                guard let item = settings.content(for: screen).movie else { continue }
+                (window.contentView as? VideoWallpaperView)?.update(muted: !heard.insert(item.id).inserted || isSilent, volume: item.volume, speed: item.speed)
+            }
+            setPaused(PauseController.shared.isPaused)
+            return
+        }
+        failures.removeAll()
+        rebuild()
+    }
+
+    /// Diagnostic snapshot of each wallpaper window (used by `--diagnostics`).
+    func diagnostics() -> [[String: Any]] {
+        windows.map { window in
+            var info: [String: Any] = [
+                "windowVisible": window.isVisible,
+                "windowFrame": NSStringFromRect(window.frame)
+            ]
+            if let view = window.contentView as? VideoWallpaperView {
+                info.merge(view.diagnosticState()) { _, new in new }
+            } else if let view = window.contentView as? WallpaperView {
+                info.merge(view.diagnosticState()) { _, new in new }
+            } else {
+                info["kind"] = "unknown"
+            }
+            return info
+        }
+    }
+
+    private func videoFailed(_ item: VideoItem) {
+        failures[item.path, default: 0] += 1
+        NSLog("Video could not be played (%d): %@", failures[item.path] ?? 0, item.name)
+        let signature = lastSignature
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.lastSignature == signature else { return }
+            self.rebuild()
+        }
+    }
+
+    // MARK: - Building windows
+
+    private func rebuild() {
+        let settings = VideoStore.shared.settings
+        let wasVisible = isVisible
+        let old = windows
+        windows.removeAll()
+        lastSignature = Self.signature(for: settings)
+        createWindows()
+        // Lock-screen-only mode: no desktop overlay; the static picture is set separately.
+        if wasVisible && settings.onDesktop {
+            show()
+            // Let the new wallpaper draw its first frame before the old one
+            // disappears, so switching does not flash.
+            old.forEach { ($0.contentView as? PausableWallpaper)?.setPaused(true) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { old.forEach { $0.orderOut(nil) } }
+        } else {
+            old.forEach { $0.orderOut(nil) }
+        }
+    }
+
+    private static func screens(_ settings: WallpaperSettings) -> [WallpaperScreen] { WallpaperScreen.all.filter(settings.shows) }
+
+    /// Compact fingerprint of everything that determines the desktop windows.
+    private static func signature(for settings: WallpaperSettings) -> String {
+        var parts: [String] = [
+            "target=\(settings.target.rawValue)",
+            "effects=\(PauseController.shared.quality.effectRate)"
+        ]
+        for screen in screens(settings) {
+            let frame = screen.frame
+            var line = "screen=\(screen.key):\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))"
+            let resolved = settings.content(for: screen)
+            if let item = resolved.movie {
+                line += "|video=\(item.id.uuidString)|\(VideoOptimizer.shared.file(for: item, quality: PauseController.shared.quality).path)|\(item.trimStart)|\(item.trimEnd)"
+            } else {
+                line += "|animated|\(Self.key(of: resolved.drawn))"
+            }
+            parts.append(line)
+        }
+        return parts.joined(separator: "\n")
+    }
+
+    private static func key(of drawn: WallpaperTemplate) -> String { "\(drawn.id)|\(drawn.animation.rawValue)|\(drawn.amount)|\(drawn.zooms)" }
+
+    private func createWindows() {
+        let settings = VideoStore.shared.settings
+        let paused = PauseController.shared.isPaused
+        // The same video on two screens is heard once.
+        var heard = Set<UUID>()
+
+        for screen in Self.screens(settings) {
+            let frame = screen.frame
+            let window = NSWindow(
+                contentRect: frame,
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+
+            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+            window.isOpaque = true
+            window.hasShadow = false
+            window.ignoresMouseEvents = true
+            window.backgroundColor = .black
+            window.isReleasedWhenClosed = false
+            window.setFrame(frame, display: true)
+
+            let contentFrame = NSRect(origin: .zero, size: frame.size)
+            let resolved = settings.content(for: screen)
+
+            if let item = resolved.movie, failures[item.path, default: 0] < 2 {
+                let url = VideoOptimizer.shared.file(for: item, quality: PauseController.shared.quality)
+                let videoView = VideoWallpaperView(
+                    fileURL: url,
+                    trimStart: item.trimStart,
+                    trimEnd: item.trimEnd,
+                    muted: !heard.insert(item.id).inserted || isSilent,
+                    volume: item.volume,
+                    speed: item.speed,
+                    frame: contentFrame
+                )
+                videoView.autoresizingMask = [.width, .height]
+                videoView.onStatus = { [weak self] text in self?.onStatus?(text) }
+                videoView.onFailed = { [weak self] in self?.videoFailed(item) }
+                videoView.setPaused(paused)
+                window.contentView = videoView
+            } else {
+                let animatedView = WallpaperView(
+                    frame: contentFrame,
+                    template: resolved.drawn
+                )
+                animatedView.autoresizingMask = [.width, .height]
+                animatedView.setPaused(paused)
+                window.contentView = animatedView
+                if let item = resolved.video, !(item.isPhoto && item.fileExists) {
+                    onStatus?(failures[item.path] == nil
+                        ? L("File not found: %@", item.title)
+                        : L("This video doesn't play, so you see a template for now: %@", item.title))
+                }
+            }
+
+            windows.append(window)
+        }
+    }
+}

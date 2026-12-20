@@ -1,0 +1,676 @@
+import Foundation
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+
+enum WallpaperTarget: String, Codable {
+    case desktop
+    case lockScreen
+    case both
+    case none
+}
+
+/// Appearance of the app's own windows.
+enum UIAppearance: String, Codable, CaseIterable {
+    case system
+    case light
+    case dark
+
+    var label: String {
+        switch self {
+        case .system: return L("System")
+        case .light: return L("Light")
+        case .dark: return L("Dark")
+        }
+    }
+
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+
+    var index: Int {
+        switch self {
+        case .system: return 0
+        case .light: return 1
+        case .dark: return 2
+        }
+    }
+
+    static func from(index: Int) -> UIAppearance {
+        switch index {
+        case 1: return .light
+        case 2: return .dark
+        default: return .system
+        }
+    }
+}
+
+/// Theme for the app's own windows (on top of the light/dark appearance).
+/// `standard` keeps the system look; the others give the settings window a
+/// recognisable colour mood.
+enum UITheme: String, Codable, CaseIterable {
+    case standard
+    case blur
+    case frost
+    case space
+    case aurora
+    case sunset
+    case midnight
+    case blue
+    case green
+
+    var label: String {
+        switch self {
+        case .standard: return L("Standard")
+        case .blur: return L("Blur")
+        case .frost: return L("Frost & Snow")
+        case .space: return L("Space")
+        case .aurora: return L("Aurora")
+        case .sunset: return L("Sunset")
+        case .midnight: return L("Midnight")
+        case .blue: return L("Blue")
+        case .green: return L("Green")
+        }
+    }
+
+    var blurb: String {
+        switch self {
+        case .standard: return L("Like macOS")
+        case .blur: return L("See-through")
+        case .frost: return L("Ice and snow")
+        case .space: return L("Stars and clouds")
+        case .aurora: return L("Northern lights")
+        case .sunset: return L("Warm evening sky")
+        case .midnight: return L("Calm and almost black")
+        case .blue, .green: return L("One colour")
+        }
+    }
+
+    var index: Int {
+        Self.allCases.firstIndex(of: self) ?? 0
+    }
+
+    static func from(index: Int) -> UITheme {
+        let all = Self.allCases
+        return all.indices.contains(index) ? all[index] : .standard
+    }
+}
+
+/// Moments in which the wallpaper can step back, most common first.
+enum Situation: String, CaseIterable {
+    case otherApp, otherSound, fullScreen, battery, locked, away
+
+    var label: String {
+        switch self {
+        case .otherApp: return L("When I use another app")
+        case .otherSound: return L("When another app plays sound")
+        case .fullScreen: return L("When an app fills the screen")
+        case .battery: return L("On battery")
+        case .locked: return L("When the screen is locked")
+        case .away: return L("When I'm away for 10 minutes")
+        }
+    }
+
+    /// Shown in the menu bar while this pauses the wallpaper.
+    var reason: String {
+        switch self {
+        case .otherApp: return L("other app in use")
+        case .otherSound: return L("other app plays sound")
+        case .fullScreen: return L("app fills the screen")
+        case .battery: return L("on battery")
+        case .locked: return L("screen locked")
+        case .away: return L("away")
+        }
+    }
+
+    var standard: Reaction {
+        switch self {
+        case .otherApp, .otherSound: return .mute
+        case .battery: return .save
+        case .fullScreen, .locked: return .pause
+        case .away: return .keep
+        }
+    }
+
+    /// The lighter profile only makes sense on battery.
+    var choices: [Reaction] { self == .battery ? Reaction.allCases : [.keep, .mute, .pause] }
+}
+
+enum Reaction: String, Codable, CaseIterable {
+    case keep, save, mute, pause
+
+    var label: String {
+        switch self {
+        case .keep: return L("Keep playing")
+        case .save: return L("Save battery")
+        case .mute: return L("Mute")
+        case .pause: return L("Pause")
+        }
+    }
+}
+
+/// One video in the wallpaper library.
+struct VideoItem: Codable, Identifiable, Equatable {
+    var id: UUID = UUID()
+    var path: String
+    var name: String
+    var trimStart: Double = 0
+    var trimEnd: Double = 0
+    /// 0...1; 0 is silent. New videos start silent, so nothing suddenly makes noise.
+    var volume: Double = 0
+    var speed: Double = 1
+    // Only for photos
+    var effect = TemplateAnimation.none
+    var amount: Double = 1
+    var zooms = true
+
+    /// Photos are kept as JPEG, see `importPhoto`.
+    var isPhoto: Bool { path.lowercased().hasSuffix(".jpg") }
+    var fileExists: Bool { FileManager.default.fileExists(atPath: path) }
+
+    /// Marks a value that an older version did not store per video.
+    fileprivate static let missing = -1.0
+}
+
+extension VideoItem {
+    var title: String { (name as NSString).deletingPathExtension }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        path = try c.decode(String.self, forKey: .path)
+        name = try c.decode(String.self, forKey: .name)
+        trimStart = try c.decodeIfPresent(Double.self, forKey: .trimStart) ?? 0
+        trimEnd = try c.decodeIfPresent(Double.self, forKey: .trimEnd) ?? 0
+        volume = (try c.decodeIfPresent(Double.self, forKey: .volume)).map { min(max($0, 0), 1) } ?? Self.missing
+        speed = (try c.decodeIfPresent(Double.self, forKey: .speed)).map { min(max($0, 0.25), 2) } ?? Self.missing
+        effect = (try? c.decode(TemplateAnimation.self, forKey: .effect)) ?? .none
+        amount = min(max((try? c.decode(Double.self, forKey: .amount)) ?? 1, 0.2), 2)
+        zooms = (try? c.decode(Bool.self, forKey: .zooms)) ?? true
+    }
+}
+
+/// What to do with the wallpaper for one particular app.
+struct AppRule: Codable, Equatable {
+    enum Action: String, Codable, CaseIterable {
+        case pauseInUse, muteInUse, keepInUse, pauseOpen, muteOpen
+
+        var label: String {
+            switch self {
+            case .pauseInUse: return L("Pause while I use it")
+            case .muteInUse: return L("Mute while I use it")
+            case .keepInUse: return L("Keep playing while I use it")
+            case .pauseOpen: return L("Pause while it is open")
+            case .muteOpen: return L("Mute while it is open")
+            }
+        }
+
+        var isInUse: Bool { self != .pauseOpen && self != .muteOpen }
+        var reaction: Reaction {
+            switch self {
+            case .pauseInUse, .pauseOpen: return .pause
+            case .muteInUse, .muteOpen: return .mute
+            case .keepInUse: return .keep
+            }
+        }
+    }
+
+    /// Bundle identifier, or the place of the app when it has none (some games).
+    var app: String
+    var name: String
+    var action = Action.pauseInUse
+
+    static func id(_ app: NSRunningApplication) -> String? { app.bundleIdentifier ?? (app.bundleURL ?? app.executableURL)?.path }
+}
+
+struct WallpaperSettings: Codable {
+    enum Mode: String, Codable {
+        case animated
+        case video
+    }
+
+    var mode: Mode = .animated
+    var target: WallpaperTarget = .desktop
+
+    // Video library / playlist
+    var playlist: [VideoItem] = []
+    var selectedVideoID: UUID?
+
+    // Per-display assignment: displayID -> "animated" or video UUID string.
+    var perDisplay: Bool = false
+    var screenAssignments: [String: String] = [:]
+
+    // Own wallpaper for the lock screen and screen saver (a `Choice`);
+    // `nil` follows the desktop.
+    var lockWallpaper: String?
+    var saverWallpaper: String?
+
+    // Playlist rotation
+    var rotationEnabled: Bool = false
+    var rotationIntervalMinutes: Double = 10
+    var rotationShuffle: Bool = false
+
+    // Playback
+    /// Silences every video; the volume of each video is kept.
+    var muted: Bool = false
+
+    /// What to do in each `Situation`; a missing one gets its standard reaction.
+    var reactions: [String: Reaction] = [:]
+
+    /// These go before the situations that are about other apps.
+    var appRules: [AppRule] = []
+
+    /// Sharpness and smoothness; see `activeQuality` for what is used now.
+    var quality = Quality()
+
+    subscript(situation: Situation) -> Reaction {
+        get { reactions[situation.rawValue] ?? situation.standard }
+        set { reactions[situation.rawValue] = newValue }
+    }
+
+    // Animated visuals: built-in template (palette + animation speed)
+    var templateID: String = WallpaperTemplates.defaultID
+
+    // macOS itself plays the wallpaper (lock screen / screen saver)
+    var liveLockScreen: Bool = false
+    var useAsScreenSaver: Bool = false
+
+    var checkForUpdates: Bool = true
+
+    // Settings window: how much UI to show and which appearance/theme to use
+    var language: AppLanguage = .english
+    var uiAppearance: UIAppearance = .system
+    var uiTheme: UITheme = .standard
+
+    init() {}
+
+    var selectedVideo: VideoItem? {
+        if let id = selectedVideoID, let item = playlist.first(where: { $0.id == id }) {
+            return item
+        }
+        return playlist.first
+    }
+
+    /// What one place shows: a video, or something drawn by the app.
+    struct Content {
+        /// One of your videos or photos, or the loop of a template.
+        var video: VideoItem?
+        var templateID: String
+
+        /// The video to play, if there is one and it can be found.
+        var movie: VideoItem? { video.flatMap { !$0.isPhoto && $0.fileExists ? $0 : nil } }
+        /// What is drawn when there is no video to play.
+        var drawn: WallpaperTemplate {
+            if let video, video.isPhoto, video.fileExists { return WallpaperTemplates.photo(video) }
+            return WallpaperTemplates.template(id: templateID)
+        }
+    }
+
+    /// How a choice for one place is stored: a video's id or `template:<id>`.
+    /// Older versions stored `animated`: the template chosen at that moment.
+    enum Choice {
+        static func template(_ id: String) -> String { "template:\(id)" }
+        /// A screen without a wallpaper.
+        static let off = "off"
+    }
+
+    private func content(_ item: VideoItem) -> Content { Content(video: item, templateID: templateID) }
+    private func content(template id: String) -> Content { Content(video: WallpaperTemplates.template(id: id).video, templateID: id) }
+
+    /// What is shown when no screen has its own choice.
+    var mainContent: Content { (mode == .video ? selectedVideo : nil).map(content) ?? content(template: templateID) }
+    var mainChoice: String { (mode == .video ? selectedVideo : nil)?.id.uuidString ?? Choice.template(templateID) }
+
+    /// Makes this the main wallpaper; nothing happens when it no longer exists.
+    mutating func choose(_ choice: String) {
+        guard content(of: choice) != nil else { return }
+        if let item = playlist.first(where: { $0.id.uuidString == choice }) {
+            mode = .video
+            selectedVideoID = item.id
+        } else {
+            mode = .animated
+            templateID = WallpaperTemplates.template(id: String(choice.dropFirst(9))).id
+        }
+    }
+
+    var onDesktop: Bool {
+        get { target == .desktop || target == .both }
+        set { setTarget(desktop: newValue, lock: onLock) }
+    }
+    var onLock: Bool {
+        get { target == .lockScreen || target == .both }
+        set { setTarget(desktop: onDesktop, lock: newValue) }
+    }
+    private mutating func setTarget(desktop: Bool, lock: Bool) {
+        target = desktop ? (lock ? .both : .desktop) : (lock ? .lockScreen : .none)
+    }
+    func shows(on screen: WallpaperScreen) -> Bool { onDesktop && choice(for: screen) != Choice.off }
+
+    /// `nil` when the choice does not exist (any more).
+    func content(of choice: String?) -> Content? {
+        guard let choice else { return nil }
+        if let item = playlist.first(where: { $0.id.uuidString == choice }) { return content(item) }
+        let id = choice == "animated" ? templateID : choice.hasPrefix("template:") ? String(choice.dropFirst(9)) : ""
+        guard WallpaperTemplates.exists(id) else { return nil }
+        return content(template: WallpaperTemplates.template(id: id).id)
+    }
+
+    func choice(for screen: WallpaperScreen) -> String? {
+        guard perDisplay else { return nil }
+        return screenAssignments[screen.key] ?? screenAssignments[screen.oldKey]
+    }
+
+    mutating func setChoice(_ choice: String?, for screen: WallpaperScreen) {
+        screenAssignments[screen.oldKey] = nil
+        screenAssignments[screen.key] = choice
+        perDisplay = !screenAssignments.isEmpty
+    }
+
+    /// A removed video: its places follow the desktop again.
+    mutating func forget(_ item: VideoItem) {
+        let id = item.id.uuidString
+        screenAssignments = screenAssignments.filter { $0.value != id }
+        perDisplay = !screenAssignments.isEmpty
+        if lockWallpaper == id { lockWallpaper = nil }
+        if saverWallpaper == id { saverWallpaper = nil }
+    }
+
+    func content(for screen: WallpaperScreen) -> Content { content(of: choice(for: screen)) ?? mainContent }
+
+    /// Without its own choice, the lock screen and screen saver show the same
+    /// as the main screen.
+    private var mainScreenContent: Content { WallpaperScreen.all.first.map(content(for:)) ?? mainContent }
+    var lockContent: Content { content(of: lockWallpaper) ?? mainScreenContent }
+    var saverContent: Content { content(of: saverWallpaper) ?? mainScreenContent }
+
+    // MARK: - Preview first, then save
+
+    /// Copies everything that is chosen with a preview and the Save button.
+    /// Videos added or removed in the meantime stay added or removed.
+    mutating func takeWallpaper(from other: WallpaperSettings) {
+        for index in playlist.indices {
+            if let edited = other.playlist.first(where: { $0.id == playlist[index].id }) { playlist[index] = edited }
+        }
+        let videoExists = other.mode == .animated || playlist.contains { $0.id == other.selectedVideo?.id }
+        if videoExists {
+            mode = other.mode
+            selectedVideoID = other.selectedVideoID
+            templateID = other.templateID
+        }
+        rotationEnabled = other.rotationEnabled
+        rotationIntervalMinutes = other.rotationIntervalMinutes
+        rotationShuffle = other.rotationShuffle
+        perDisplay = other.perDisplay
+        screenAssignments = other.screenAssignments.filter { $0.value == Choice.off || content(of: $0.value) != nil }
+        lockWallpaper = content(of: other.lockWallpaper) == nil ? nil : other.lockWallpaper
+        saverWallpaper = content(of: other.saverWallpaper) == nil ? nil : other.saverWallpaper
+        target = other.target
+        useAsScreenSaver = other.useAsScreenSaver
+    }
+
+    /// True when saving `other` would change something you can see or hear.
+    func hasSameWallpaper(as other: WallpaperSettings) -> Bool {
+        let places = Place.all
+        func shown(_ s: WallpaperSettings) -> [String?] {
+            // Switching by itself only does something with a video.
+            [s.mode == .video ? "\(s.rotationEnabled)|\(s.rotationIntervalMinutes)|\(s.rotationShuffle)" : nil] + places.map(s.choice)
+        }
+        guard shown(self) == shown(other) else { return false }
+        return playlist.allSatisfy { item in
+            other.playlist.first { $0.id == item.id }.map { $0 == item } ?? true
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case mode, target, playlist, selectedVideoID, perDisplay, screenAssignments
+        case lockWallpaper, saverWallpaper
+        case appRules
+        case rotationEnabled, rotationIntervalMinutes, rotationShuffle
+        case muted
+        case reactions, quality
+        // Until 0.7 there was only pause or no pause
+        case pauseOnBattery, pauseOnFullscreen, pauseOnLock, pauseWhenIdle
+        case liveLockScreen, useAsScreenSaver, checkForUpdates
+        case templateID, language, uiAppearance, uiTheme
+        // Legacy single-video keys
+        case videoPath, trimStart, trimEnd
+        // Until 0.6 these were the same for all videos
+        case volume, speed
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(mode, forKey: .mode)
+        try c.encode(target, forKey: .target)
+        try c.encode(playlist, forKey: .playlist)
+        try c.encodeIfPresent(selectedVideoID, forKey: .selectedVideoID)
+        try c.encode(perDisplay, forKey: .perDisplay)
+        try c.encode(screenAssignments, forKey: .screenAssignments)
+        try c.encodeIfPresent(lockWallpaper, forKey: .lockWallpaper)
+        try c.encodeIfPresent(saverWallpaper, forKey: .saverWallpaper)
+        try c.encode(appRules, forKey: .appRules)
+        try c.encode(rotationEnabled, forKey: .rotationEnabled)
+        try c.encode(rotationIntervalMinutes, forKey: .rotationIntervalMinutes)
+        try c.encode(rotationShuffle, forKey: .rotationShuffle)
+        try c.encode(muted, forKey: .muted)
+        try c.encode(reactions, forKey: .reactions)
+        try c.encode(quality, forKey: .quality)
+        try c.encode(liveLockScreen, forKey: .liveLockScreen)
+        try c.encode(useAsScreenSaver, forKey: .useAsScreenSaver)
+        try c.encode(checkForUpdates, forKey: .checkForUpdates)
+        try c.encode(templateID, forKey: .templateID)
+        try c.encode(language, forKey: .language)
+        try c.encode(uiAppearance, forKey: .uiAppearance)
+        try c.encode(uiTheme, forKey: .uiTheme)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+
+        mode = try c.decodeIfPresent(Mode.self, forKey: .mode) ?? .animated
+        target = (try? c.decode(WallpaperTarget.self, forKey: .target)) ?? .desktop
+
+        if let list = try c.decodeIfPresent([VideoItem].self, forKey: .playlist) {
+            playlist = list
+        } else if let oldPath = try c.decodeIfPresent(String.self, forKey: .videoPath) {
+            let name = (oldPath as NSString).lastPathComponent
+            let start = try c.decodeIfPresent(Double.self, forKey: .trimStart) ?? 0
+            let end = try c.decodeIfPresent(Double.self, forKey: .trimEnd) ?? 0
+            playlist = [VideoItem(path: oldPath, name: name, trimStart: start, trimEnd: end)]
+        }
+        selectedVideoID = try c.decodeIfPresent(UUID.self, forKey: .selectedVideoID)
+        if selectedVideoID == nil { selectedVideoID = playlist.first?.id }
+
+        perDisplay = try c.decodeIfPresent(Bool.self, forKey: .perDisplay) ?? false
+        screenAssignments = try c.decodeIfPresent([String: String].self, forKey: .screenAssignments) ?? [:]
+        lockWallpaper = try c.decodeIfPresent(String.self, forKey: .lockWallpaper)
+        saverWallpaper = try c.decodeIfPresent(String.self, forKey: .saverWallpaper)
+
+        appRules = (try? c.decode([AppRule].self, forKey: .appRules)) ?? []
+
+        rotationEnabled = try c.decodeIfPresent(Bool.self, forKey: .rotationEnabled) ?? false
+        rotationIntervalMinutes = try c.decodeIfPresent(Double.self, forKey: .rotationIntervalMinutes) ?? 10
+        rotationShuffle = try c.decodeIfPresent(Bool.self, forKey: .rotationShuffle) ?? false
+
+        muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
+        let oldSpeed = try c.decodeIfPresent(Double.self, forKey: .speed)
+        let oldVolume = try c.decodeIfPresent(Double.self, forKey: .volume)
+        for index in playlist.indices {
+            if playlist[index].volume == VideoItem.missing { playlist[index].volume = muted ? 0 : min(max(oldVolume ?? 1, 0), 1) }
+            if playlist[index].speed == VideoItem.missing { playlist[index].speed = min(max(((oldSpeed ?? 1) * 20).rounded() / 20, 0.25), 2) }
+        }
+        // "Muted" used to be the normal state; now every video has its own volume.
+        if oldSpeed != nil { muted = false }
+
+        quality = (try? c.decodeIfPresent(Quality.self, forKey: .quality)) ?? Quality()
+        let stored = try c.decodeIfPresent([String: String].self, forKey: .reactions) ?? [:]
+        reactions = stored.compactMapValues(Reaction.init)
+        for (key, situation) in [(CodingKeys.pauseOnBattery, Situation.battery), (.pauseOnFullscreen, .fullScreen),
+                                 (.pauseOnLock, .locked), (.pauseWhenIdle, .away)] {
+            if reactions[situation.rawValue] == nil, let pause = try c.decodeIfPresent(Bool.self, forKey: key) {
+                self[situation] = pause ? .pause : .keep
+            }
+        }
+
+        liveLockScreen = try c.decodeIfPresent(Bool.self, forKey: .liveLockScreen) ?? false
+        useAsScreenSaver = try c.decodeIfPresent(Bool.self, forKey: .useAsScreenSaver) ?? false
+        checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? true
+
+        let storedTemplate = try c.decodeIfPresent(String.self, forKey: .templateID) ?? WallpaperTemplates.defaultID
+        templateID = WallpaperTemplates.template(id: storedTemplate).id
+        language = AppLanguage(rawValue: try c.decodeIfPresent(String.self, forKey: .language) ?? "") ?? .english
+        uiAppearance = try c.decodeIfPresent(UIAppearance.self, forKey: .uiAppearance) ?? .system
+        // Renamed themes; unknown values fall back to Standard without
+        // discarding the rest of the saved settings.
+        let storedTheme = try c.decodeIfPresent(String.self, forKey: .uiTheme) ?? ""
+        uiTheme = UITheme(rawValue: ["glass": "blur", "ocean": "blue", "forest": "green"][storedTheme] ?? storedTheme) ?? .standard
+    }
+}
+
+/// Stable identifier for an NSScreen (its CGDirectDisplayID).
+func displayID(for screen: NSScreen) -> String {
+    let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+    return String(id ?? 0)
+}
+
+/// One connected screen. `key` stays the same when the screen is unplugged or
+/// the Mac restarts; `oldKey` is what versions before 0.8 stored.
+struct WallpaperScreen {
+    let key: String
+    let oldKey: String
+    let name: String
+    let frame: NSRect
+
+    /// The main screen first.
+    static var all: [WallpaperScreen] {
+        let screens = NSScreen.screens.map { screen -> WallpaperScreen in
+            let number = displayID(for: screen)
+            let uuid = CGDisplayCreateUUIDFromDisplayID(CGDirectDisplayID(number) ?? 0)
+                .flatMap { CFUUIDCreateString(nil, $0.takeRetainedValue()) as String? }
+            return WallpaperScreen(key: uuid ?? number, oldKey: number, name: screen.localizedName, frame: screen.frame)
+        }
+        #if DEBUG
+        // Test hook: act as if the screen is two screens next to each other.
+        if CommandLine.arguments.contains("--two-screens"), let one = screens.first {
+            let (left, right) = one.frame.divided(atDistance: one.frame.width / 2, from: .minXEdge)
+            return [WallpaperScreen(key: one.key, oldKey: one.oldKey, name: one.name, frame: left),
+                    WallpaperScreen(key: "second", oldKey: "2", name: "Test screen", frame: right)]
+        }
+        #endif
+        return screens
+    }
+}
+
+final class VideoStore: NSObject {
+    static let shared = VideoStore()
+
+    private static let supportDirectory: URL = {
+        let dir = AppInfo.supportDirectory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    private static let fileURL = supportDirectory.appendingPathComponent("settings.json")
+    /// Second copy, used when the first one turns out to be damaged.
+    private static let backupURL = supportDirectory.appendingPathComponent("settings-backup.json")
+
+    /// True when the settings file was damaged and the second copy was used.
+    private(set) var restoredFromBackup = false
+
+    private(set) var settings: WallpaperSettings
+
+    private override init() {
+        let stored = Self.load(Self.fileURL)
+        let backup = stored == nil ? Self.load(Self.backupURL) : nil
+        settings = stored ?? backup ?? WallpaperSettings()
+        super.init()
+        guard stored == nil, FileManager.default.fileExists(atPath: Self.fileURL.path) || backup != nil else { return }
+        // Keep a damaged file for inspection instead of overwriting it.
+        let damaged = Self.supportDirectory.appendingPathComponent("settings-damaged.json")
+        if FileManager.default.fileExists(atPath: Self.fileURL.path) {
+            try? FileManager.default.removeItem(at: damaged)
+            try? FileManager.default.moveItem(at: Self.fileURL, to: damaged)
+        }
+        if backup != nil {
+            restoredFromBackup = true
+            save()
+        }
+    }
+
+    private static func load(_ url: URL) -> WallpaperSettings? {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }
+    }
+
+    /// Makes sure there is a second copy, also when nothing is changed.
+    func saveBackup() {
+        if let data = try? JSONEncoder().encode(settings) { try? data.write(to: Self.backupURL, options: .atomic) }
+    }
+
+    /// `save: false` is for values that change many times a second (a slider
+    /// being dragged); call `save()` when that is over.
+    func update(save: Bool = true, _ mutate: (inout WallpaperSettings) -> Void) {
+        mutate(&settings)
+        if save { self.save() }
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(settings) {
+            try? data.write(to: Self.fileURL, options: .atomic)
+            try? data.write(to: Self.backupURL, options: .atomic)
+        }
+    }
+
+    func importedVideosDirectory() -> URL {
+        let dir = AppInfo.videosDirectory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// Copies a user video into the app's library folder and returns an item.
+    /// `preferredName` lets an imported share keep its original display name.
+    func importVideo(from url: URL, preferredName: String? = nil, isReady: Bool = false) -> VideoItem? {
+        let photo = DropView.isPhoto(url)
+        let dir = importedVideosDirectory()
+        let ext = photo ? "jpg" : url.pathExtension
+        var baseName = url.deletingPathExtension().lastPathComponent
+        if let preferred = preferredName?.trimmingCharacters(in: .whitespacesAndNewlines), !preferred.isEmpty {
+            let safe = WallpaperSharing.sanitizeFileName(preferred)
+            let stem = (safe as NSString).deletingPathExtension
+            if !stem.isEmpty { baseName = stem }
+        }
+        var dest = dir.appendingPathComponent(ext.isEmpty ? baseName : "\(baseName).\(ext)")
+        var counter = 1
+        while FileManager.default.fileExists(atPath: dest.path) {
+            dest = dir.appendingPathComponent("\(baseName) \(counter).\(ext)")
+            counter += 1
+        }
+        if photo, !isReady {
+            guard Self.writePhoto(url, to: dest) else { return nil }
+        } else if (try? FileManager.default.copyItem(at: url, to: dest)) == nil {
+            return nil
+        }
+        return VideoItem(path: dest.path, name: dest.lastPathComponent)
+    }
+
+    /// Keeps a copy that is no larger than a screen needs. Hidden details, such as
+    /// where the photo was taken, are left out, because wallpapers can be shared.
+    static func writePhoto(_ url: URL, to file: URL) -> Bool {
+        guard let image = TemplateImages.picture(url, pixels: 3840),
+              let output = CGImageDestinationCreateWithURL(file as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
+        CGImageDestinationAddImage(output, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        return CGImageDestinationFinalize(output)
+    }
+
+    /// Deletes a library file if it lives inside the app's video folder.
+    func removeFile(for item: VideoItem) {
+        let dir = importedVideosDirectory().standardizedFileURL.path
+        let path = URL(fileURLWithPath: item.path).standardizedFileURL.path
+        if path.hasPrefix(dir) {
+            try? FileManager.default.removeItem(atPath: path)
+        }
+    }
+}

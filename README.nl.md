@@ -1,0 +1,82 @@
+<div align="center">
+
+<img src="docs/images/icoon.png" width="128" alt="Velieko-icoon">
+
+# Velieko
+
+**Laat je bureaublad bewegen.** Live wallpapers voor je Mac: eigen video's en foto's, of rustige, bewegende landschappen.
+
+[English](README.md) · **Nederlands**
+
+### [⬇︎ Download Velieko](https://github.com/catelixs/Velieko/releases/latest/download/Velieko.dmg)
+
+macOS 13 of nieuwer · Apple Silicon en Intel · gratis
+
+<img src="docs/images/venster-nl.png" width="640" alt="Het venster van Velieko">
+
+</div>
+
+## Installeren
+
+1. Download en open **Velieko.dmg**.
+2. Sleep **Velieko** naar **Applications** (dat is je map Programma's).
+3. Open Velieko. macOS laat de eerste keer een waarschuwing zien; klik op **Gereed**.
+4. Ga naar **Systeeminstellingen → Privacy en beveiliging**, scroll naar beneden en klik bij Velieko op **Open toch**.
+
+Stap 4 is eenmalig per download. De waarschuwing verschijnt omdat Velieko nog niet door Apple is gecontroleerd; daar is een betaald ontwikkelaarsaccount voor nodig. De volledige broncode staat hier, dus je kunt de app ook zelf nakijken of bouwen.
+
+## Wat kan het?
+
+- **Eerst zien, dan bewaren**: klik op een wallpaper, kies waar hij komt (bureaublad, lockscreen, screensaver) en klik op **Bewaar**. Daarvoor verandert er niets.
+- **Eigen video's** als wallpaper: sleep ze in het venster en stel per video het volume, de snelheid, het begin en het einde in. Ze kunnen ook automatisch wisselen. Weghalen doe je met het prullenbakje op het plaatje.
+- **Eigen foto's** met sneeuw, regen, lichtstralen, zwevend stof, mist of fonkelende sterren.
+- **Acht live sjablonen**, vrij te gebruiken: Bosweg, Bergdag (volgt je klok, van zonsopkomst tot sterrennacht), Poollicht, Blauwe planeet, Bergmeer, Waterval, Grand Canyon en Space.
+- **Bureaublad, lockscreen en screensaver**: dezelfde wallpaper of overal een andere. Een klein symbool laat zien welke wallpaper waar staat (bewegend lockscreen is experimenteel).
+- **Meerdere schermen**, elk met een eigen wallpaper.
+- **Kwaliteit of batterij**: kies Batterij, Gebalanceerd of Kwaliteit, of stel zelf de scherpte en het aantal beelden per seconde in.
+- **Jouw regels**: dempen of pauzeren als je een andere app gebruikt, een andere app geluid maakt, een app het scherm vult, je op batterij werkt, het scherm vergrendeld is of je weg bent. Je kunt ook een regel maken voor één bepaalde app, zoals een game.
+- **Thema's** voor het venster zelf: Blur, Frost & Snow, Space, Poollicht, Zonsondergang, Middernacht, Blauw en Groen, licht en donker.
+- **Delen** met een code, link of bestand.
+- **Bijwerken met één klik**, vanuit de menubalk.
+- **Engels en Nederlands**, te kiezen bij Instellingen.
+
+<img src="docs/images/sjablonen-nl.jpg" alt="De sjablonen">
+
+## Privacy
+
+Geen account, geen advertenties, geen tracking. Je video's en foto's blijven op je Mac; de plek waar een foto is gemaakt, gaat niet mee in de kopie die Velieko bewaart. Velieko kijkt één keer per dag op GitHub of er een nieuwe versie is; dat kun je uitzetten. Hij installeert die alleen als je op **Nu bijwerken** klikt. Verder gaat de app alleen online als jij een gedeelde link opent.
+
+## Verwijderen
+
+Klik in Velieko op de wallpaper met het slotje, zet **Lockscreen** uit en klik op **Bewaar**; doe hetzelfde met **Screensaver** (het maantje). Zet daarna bij **Instellingen** **Open als ik inlog** uit. Je eigen achtergrond en screensaver komen dan terug. Stop de app en sleep hem naar de prullenmand. Je video's en foto's staan in `~/Library/Videos/Velieko`, de instellingen in `~/Library/Application Support/Velieko`.
+
+## Zelf bouwen
+
+Xcode is niet nodig, alleen de Command Line Tools (`xcode-select --install`):
+
+```bash
+git clone https://github.com/catelixs/Velieko.git
+cd Velieko
+./Scripts/build-app.sh
+open Velieko.app
+```
+
+Meer techniek staat in [docs/ONTWIKKELING.md](docs/ONTWIKKELING.md).
+
+## Licentie
+
+De code valt onder de [MIT-licentie](LICENSE): gebruik, verander en deel hem zoals je wilt, zolang de licentietekst erbij blijft.
+
+De meegeleverde wallpapers vallen daar niet onder:
+
+| Sjabloon | Maker | Licentie |
+| --- | --- | --- |
+| Bosweg | John Towner | [Unsplash-licentie](https://unsplash.com/license) |
+| Poollicht, Blauwe planeet | [NASA, Expedition 67-68](https://images.nasa.gov/details/jsc2023m000111_Earth_in_4K_Space_Station_Expedition_67_68_Edition) | [NASA-media, geen auteursrecht](https://www.nasa.gov/nasa-brand-center/images-and-media/) |
+| Bergmeer | [Glacier National Park (NPS)](https://commons.wikimedia.org/wiki/File:Sunrise_at_Swiftcurrent_Lake_%2826145798446%29.webm) | Publiek domein |
+| Waterval | [Leonhard Lenz](https://commons.wikimedia.org/wiki/File:Geroldsauer_Wasserfall_2020-03-13.webm) | CC0 |
+| Grand Canyon | [Grand Canyon National Park (NPS)](https://commons.wikimedia.org/wiki/File:B-roll_Video_-_Time-lapse_of_Clouds_over_the_Canyon_-_November_20,_2025_%2855087231001%29.webm) | Publiek domein |
+
+Bergdag en Space worden door Velieko zelf getekend en horen bij de code.
+
+De video's zijn bijgesneden, lichter gemaakt en tot naadloze lussen verwerkt. NASA en de National Park Service hebben niets met Velieko te maken en bevelen het niet aan.

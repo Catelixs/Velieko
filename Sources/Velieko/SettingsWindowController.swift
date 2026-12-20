@@ -1,0 +1,546 @@
+import AppKit
+import UniformTypeIdentifiers
+
+/// The app's window: two tabs and one Save button.
+///
+/// Everything about the wallpaper is changed in `draft` first and shown in the
+/// preview. Only `save()` copies it to the store, which changes the desktop.
+final class SettingsWindowController: NSWindowController, NSWindowDelegate {
+    enum Tab: Int, CaseIterable {
+        case wallpaper, settings
+
+        var title: String {
+            switch self {
+            case .wallpaper: return L("Wallpaper")
+            case .settings: return L("Settings")
+            }
+        }
+    }
+
+    let store = VideoStore.shared
+    private(set) var draft = VideoStore.shared.settings
+    /// What `draft` started from; a difference means there is something to save.
+    private var base = VideoStore.shared.settings
+    var hasChanges: Bool { !base.hasSameWallpaper(as: draft) }
+
+    /// The wallpaper in the preview, as in `WallpaperSettings.Choice`.
+    private(set) var picked = VideoStore.shared.settings.firstChoice
+    var pickedVideo: VideoItem? { draft.playlist.first { $0.id.uuidString == picked } }
+    /// Where the picked wallpaper goes after Save.
+    var places: Set<Place> { draft.places(of: picked) }
+    /// What every place shows without the picked wallpaper. Looking at another
+    /// wallpaper starts from here, unless the places were chosen by hand.
+    private var placement = VideoStore.shared.settings
+    private var choseLastPlaces = false
+
+    /// The preview plays its sound; the desktop is quiet meanwhile.
+    var isListening = false {
+        didSet {
+            guard isListening != oldValue else { return }
+            onListening?(isListening)
+            wallpaperTab?.refreshPreview()
+        }
+    }
+
+    /// Hidden test hook (`--auto-confirm`): no questions, save right away.
+    var autoConfirmShares = false
+    /// A wallpaper was saved, so a hidden wallpaper reappears.
+    var onWallpaperChosen: (() -> Void)?
+    var onListening: ((Bool) -> Void)?
+    var onLanguageChanged: (() -> Void)?
+    private let onRefresh: () -> Void
+
+    private(set) var tab = Tab.wallpaper
+    private var tabs: NSSegmentedControl!
+    private var wallpaperTab: WallpaperTab!
+    private var settingsTab: SettingsTab!
+    private var tabViews: [NSView] { [wallpaperTab, settingsTab] }
+    private var statusLabel: NSTextField!
+    private var changedLabel: NSTextField!
+    private var cancelButton: NSButton!
+    private var saveButton: NSButton!
+    private let background = ThemedDocumentView()
+    private let snowView = SnowfallView()
+    private var starView: StarfieldView!
+    private var page: NSView?
+    private var refreshScheduled = false
+    private var statusTimer: Timer?
+    private var pauseText = ""
+
+    init(onRefresh: @escaping () -> Void) {
+        self.onRefresh = onRefresh
+        let room = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1280, height: 800)
+        let size = NSSize(width: min(960, room.width - 40), height: min(740, room.height - 60))
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
+        )
+        window.title = AppInfo.name
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.contentMinSize = NSSize(width: 880, height: 620)
+        window.center()
+        window.isReleasedWhenClosed = false
+        super.init(window: window)
+        window.delegate = self
+
+        let drop = DropView(frame: NSRect(origin: .zero, size: size))
+        drop.autoresizingMask = [.width, .height]
+        drop.onDrop = { [weak self] in self?.handleDroppedFiles($0) }
+        window.contentView = drop
+        background.translatesAutoresizingMaskIntoConstraints = false
+        background.isTransparent = true
+        [background, snowView].forEach { drop.addSubview($0); $0.pin(to: drop) }
+        starView = StarfieldView.install(in: drop, below: snowView)
+        buildPage()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func show(_ tab: Tab? = nil) {
+        if let tab { select(tab) }
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        applyTheme()
+        refreshActivity()
+    }
+
+    // MARK: - Building
+
+    /// Made again when the language changes.
+    private func buildPage() {
+        guard let content = window?.contentView else { return }
+        page?.removeFromSuperview()
+        isListening = false
+
+        tabs = NSSegmentedControl(labels: Tab.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
+        tabs.segmentStyle = .automatic
+        tabs.controlSize = .large
+        tabs.selectedSegment = tab.rawValue
+        tabs.onUse("tabs") { [weak self] control in
+            self?.select(Tab(rawValue: (control as! NSSegmentedControl).selectedSegment) ?? .wallpaper)
+        }
+
+        statusLabel = Form.text("", size: 12, secondary: true)
+        changedLabel = Form.text(L("Not saved yet"), size: 12, weight: .medium)
+        changedLabel.textColor = .systemOrange
+        changedLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        cancelButton = Form.button("cancel", L("Cancel")) { [weak self] _ in self?.cancel() }
+        cancelButton.keyEquivalent = "\u{1b}"
+        saveButton = Form.button("save", L("Save")) { [weak self] _ in self?.save() }
+        saveButton.keyEquivalent = "\r"
+        [cancelButton, saveButton].forEach {
+            $0.controlSize = .large
+            $0.widthAnchor.constraint(greaterThanOrEqualToConstant: 92).isActive = true
+        }
+        let footer = Form.row([statusLabel, Form.spacer(), changedLabel, cancelButton, saveButton])
+        footer.heightAnchor.constraint(equalToConstant: 32).isActive = true
+
+        wallpaperTab = WallpaperTab(host: self)
+        settingsTab = SettingsTab(host: self)
+
+        let page = NSView()
+        page.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(page, positioned: .below, relativeTo: snowView)
+        page.pin(to: content)
+        self.page = page
+        tabs.translatesAutoresizingMaskIntoConstraints = false
+        footer.translatesAutoresizingMaskIntoConstraints = false
+        page.addSubview(tabs)
+        page.addSubview(footer)
+        NSLayoutConstraint.activate([
+            tabs.topAnchor.constraint(equalTo: page.topAnchor, constant: 4),
+            tabs.centerXAnchor.constraint(equalTo: page.centerXAnchor),
+            footer.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 20),
+            footer.trailingAnchor.constraint(equalTo: page.trailingAnchor, constant: -20),
+            footer.bottomAnchor.constraint(equalTo: page.bottomAnchor, constant: -14)
+        ])
+        for view in tabViews {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            page.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 16),
+                view.leadingAnchor.constraint(equalTo: page.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: page.trailingAnchor),
+                view.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -12)
+            ])
+        }
+        select(tab)
+        applyTheme()
+    }
+
+    private func select(_ tab: Tab) {
+        self.tab = tab
+        tabs.selectedSegment = tab.rawValue
+        for (index, view) in tabViews.enumerated() { view.isHidden = index != tab.rawValue }
+        refresh()
+        refreshActivity()
+    }
+
+    /// Only the visible tab is kept up to date.
+    private func refresh() {
+        switch tab {
+        case .wallpaper: wallpaperTab.refresh()
+        case .settings: settingsTab.refresh()
+        }
+        refreshFooter()
+    }
+
+    private func refreshFooter() {
+        let changed = hasChanges
+        changedLabel.isHidden = !changed
+        cancelButton.isHidden = !changed
+        saveButton.isEnabled = changed
+        saveButton.isHidden = !changed && tab == .settings
+    }
+
+    func languageChanged() {
+        Translations.use(store.settings.language)
+        buildPage()
+        onLanguageChanged?()
+    }
+
+    // MARK: - Draft, Save and Cancel
+
+    /// Changes the draft. `refresh` also rebuilds the options on screen; leave
+    /// it out for a control that already shows its new value.
+    func change(refresh: Bool = false, _ edit: (inout WallpaperSettings) -> Void) {
+        edit(&draft)
+        if refresh {
+            // After the click: rebuilding during it would remove the clicked control.
+            DispatchQueue.main.async { [weak self] in self?.refresh() }
+        } else {
+            wallpaperTab.valuesChanged()
+        }
+        refreshFooter()
+    }
+
+    /// Puts a wallpaper in the preview.
+    func choose(_ choice: String) {
+        guard draft.content(of: choice) != nil else { return }
+        isListening = false
+        if choseLastPlaces { placement = draft }
+        choseLastPlaces = false
+        picked = choice
+        place(in: placement.suggestedPlaces(for: choice))
+        refresh()
+    }
+
+    /// Switches one place on or off for the wallpaper in the preview.
+    func show(_ isOn: Bool, at place: Place) {
+        var places = places
+        if isOn { places.insert(place) } else { places.remove(place) }
+        choseLastPlaces = true
+        self.place(in: places)
+        wallpaperTab.valuesChanged()
+        refreshFooter()
+    }
+
+    private func place(in places: Set<Place>) {
+        var new = placement
+        new.playlist = draft.playlist
+        new.rotationEnabled = draft.rotationEnabled
+        new.rotationIntervalMinutes = draft.rotationIntervalMinutes
+        new.rotationShuffle = draft.rotationShuffle
+        new.show(picked, in: places)
+        draft = new
+    }
+
+    func save() {
+        guard hasChanges else { return }
+        isListening = false
+        store.update { $0.takeWallpaper(from: draft) }
+        let newSaver = draft.useAsScreenSaver && !base.useAsScreenSaver
+        discardDraft()
+        onWallpaperChosen?()
+        setStatus(newSaver && ScreenSaverSettings.idleSeconds == 0
+            ? L("Saved. Your Mac never starts the screen saver; choose a time under Settings.") : L("Saved"))
+        scheduleRefresh()
+    }
+
+    func cancel() {
+        guard hasChanges else { return }
+        discardDraft()
+        setStatus(L("Changes undone"))
+    }
+
+    private func discardDraft() {
+        isListening = false
+        base = store.settings
+        startAgain()
+        refresh()
+    }
+
+    private func startAgain() {
+        draft = base
+        placement = base
+        choseLastPlaces = false
+        if base.places(of: picked).isEmpty { picked = base.firstChoice }
+    }
+
+    /// The store changed outside this window (rotation, shortcut, added video).
+    func reloadFromStore() {
+        let saved = store.settings
+        // The preview follows when it shows what is on the desktop.
+        let followed = picked == base.firstChoice
+        if hasChanges {
+            // Keep what is being edited, only follow added and removed videos and
+            // a switch to the next wallpaper.
+            func follow(_ settings: inout WallpaperSettings) {
+                let follows = settings.mainChoice == base.mainChoice
+                settings.playlist = saved.playlist.map { item in settings.playlist.first { $0.id == item.id } ?? item }
+                if settings.mode == .video, settings.selectedVideo == nil { settings.mode = .animated }
+                if follows { settings.choose(saved.mainChoice) }
+            }
+            follow(&draft)
+            follow(&placement)
+        } else {
+            draft = saved
+            placement = saved
+            choseLastPlaces = false
+            if followed { picked = saved.firstChoice }
+        }
+        base = saved
+        if draft.content(of: picked) == nil { picked = draft.firstChoice }
+        refresh()
+    }
+
+    /// Runs `action` after asking what to do with unsaved changes.
+    func confirmChanges(then action: @escaping () -> Void) {
+        guard hasChanges, let window, window.isVisible, window.attachedSheet == nil else { return action() }
+        let alert = NSAlert()
+        alert.messageText = L("Save your changes?")
+        alert.informativeText = L("Your wallpaper stays as it is if you don't save.")
+        [L("Save"), L("Don't Save"), L("Cancel")].forEach { alert.addButton(withTitle: $0) }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            switch response {
+            case .alertFirstButtonReturn: self?.save()
+            case .alertSecondButtonReturn: self?.discardDraft()
+            default: return
+            }
+            DispatchQueue.main.async(execute: action)
+        }
+    }
+
+    /// Applies the store after the current click has been handled.
+    func scheduleRefresh() {
+        guard !refreshScheduled else { return }
+        refreshScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshScheduled = false
+            self?.onRefresh()
+        }
+    }
+
+    // MARK: - Videos
+
+    /// Videos and photos. Large photos take a moment, so they are made ready in
+    /// the background first.
+    func importVideos(_ urls: [URL]) {
+        let photos = urls.filter(DropView.isPhoto)
+        guard !photos.isEmpty else { return addFiles(urls.map { ($0, $0) }) }
+        setStatus(L("Adding…"))
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let ready = urls.map { url -> (URL, URL) in
+                guard photos.contains(url) else { return (url, url) }
+                let file = WallpaperSharing.temporaryFile(named: WallpaperSharing.sanitizeFileName(url.deletingPathExtension().lastPathComponent) + ".jpg")
+                return (url, VideoStore.writePhoto(url, to: file) ? file : url)
+            }
+            DispatchQueue.main.async {
+                self?.addFiles(ready)
+                for (url, file) in ready where url != file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            }
+        }
+    }
+
+    private func addFiles(_ files: [(url: URL, ready: URL)]) {
+        let library = store.importedVideosDirectory().standardizedFileURL.path
+        var chosen: UUID?
+        for (url, ready) in files where DropView.isVideo(url) || DropView.isPhoto(url) {
+            let path = url.standardizedFileURL.path
+            if let known = store.settings.playlist.first(where: { $0.path == path }) {
+                chosen = chosen ?? known.id
+            } else if let item = path.hasPrefix(library + "/") && url == ready ? VideoItem(path: path, name: url.lastPathComponent) : store.importVideo(from: ready, isReady: url != ready) {
+                addToLibrary(item)
+                chosen = chosen ?? item.id
+            } else {
+                setStatus(L("Could not add %@", url.lastPathComponent))
+            }
+        }
+        guard let chosen else {
+            if !files.contains(where: { DropView.isVideo($0.url) || DropView.isPhoto($0.url) }) { setStatus(L("No supported video or photo found")) }
+            return
+        }
+        present(chosen.uuidString)
+    }
+
+    /// The library changes right away; what is on the desktop does not.
+    func addToLibrary(_ item: VideoItem) {
+        store.update { settings in
+            // Keep the selection explicit: "the first video" may be another one now.
+            settings.selectedVideoID = settings.selectedVideo?.id ?? item.id
+            settings.playlist.append(item)
+        }
+        reloadFromStore()
+    }
+
+    /// Shows something new in the preview, ready to be saved.
+    func present(_ choice: String, edited: VideoItem? = nil) {
+        if let edited, let index = draft.playlist.firstIndex(where: { $0.id == edited.id }) { draft.playlist[index] = edited }
+        choose(choice)
+        select(.wallpaper)
+        if autoConfirmShares { return save() }
+        if hasChanges { setStatus(L("Added. Click Save to use it.")) }
+    }
+
+    func handleDroppedFiles(_ urls: [URL]) {
+        let videos = urls.filter { DropView.isVideo($0) || DropView.isPhoto($0) }
+        if !videos.isEmpty { importVideos(videos) }
+        urls.filter(DropView.isPackage).forEach(importPackage)
+    }
+
+    func showAddMenu(from view: NSView) {
+        popUpMenu([
+            (L("Video or photo…"), { [weak self] in self?.chooseFiles() }),
+            (L("Link or share code…"), { [weak self] in self?.askForShareText() }),
+            (L("Velieko file (.lwp)…"), { [weak self] in self?.choosePackage() })
+        ], from: view)
+    }
+
+    private func chooseFiles() {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.message = L("Choose one or more videos or photos")
+        panel.allowedContentTypes = [.movie, .video, .image]
+        panel.allowsMultipleSelection = true
+        panel.beginSheetModal(for: window) { [weak self] in if $0 == .OK { self?.importVideos(panel.urls) } }
+    }
+
+    func askToRemove(_ item: VideoItem) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = L("Remove “%@”?", item.title)
+        alert.informativeText = L("The copy in Velieko is deleted. Your original file stays where it is.")
+        alert.addButton(withTitle: L("Remove")).hasDestructiveAction = true
+        alert.addButton(withTitle: L("Cancel"))
+        alert.beginSheetModal(for: window) { [weak self] in if $0 == .alertFirstButtonReturn { self?.remove(item) } }
+    }
+
+    func remove(_ item: VideoItem) {
+        isListening = false
+        if hasChanges {
+            for settings in [\SettingsWindowController.draft, \.placement] {
+                self[keyPath: settings].forget(item)
+                if self[keyPath: settings].selectedVideoID == item.id { self[keyPath: settings].selectedVideoID = store.settings.playlist.first { $0.id != item.id }?.id }
+            }
+        }
+        store.update { settings in
+            let wasSelected = settings.selectedVideo?.id == item.id
+            settings.playlist.removeAll { $0.id == item.id }
+            settings.forget(item)
+            if wasSelected { settings.selectedVideoID = settings.playlist.first?.id }
+            if settings.playlist.isEmpty { settings.mode = .animated }
+        }
+        reloadFromStore()
+        store.removeFile(for: item)
+        scheduleRefresh()
+        setStatus(L("Removed"))
+    }
+
+    // MARK: - Status
+
+    /// Short message at the bottom of the window.
+    func setStatus(_ text: String) {
+        statusLabel.stringValue = text
+        statusLabel.toolTip = text
+        statusTimer?.invalidate()
+        statusTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.statusLabel.stringValue = self.pauseText
+            self.statusLabel.toolTip = nil
+        }
+    }
+
+    func setPaused(_ text: String) {
+        pauseText = text
+        statusTimer?.invalidate()
+        statusLabel.stringValue = text
+    }
+
+    // MARK: - Look
+
+    /// Called when the theme or light/dark was changed.
+    func lookChanged() {
+        NSApp.appearance = store.settings.uiAppearance.nsAppearance
+        applyTheme()
+    }
+
+    private var style: UIThemeStyle { .style(for: store.settings.uiTheme, appearance: store.settings.uiAppearance) }
+
+    func applyTheme() {
+        guard let window, let page else { return }
+        let style = style
+        style.applyWindow(to: window, appearance: store.settings.uiAppearance, background: background)
+        applySectionStyle(in: page)
+        page.all(WallpaperCardView.self).forEach { $0.refreshAppearance() }
+        page.all(UIThemeCardView.self).forEach { $0.refreshAppearance() }
+        snowView.isHidden = !style.showsSnow
+        starView.isHidden = !style.showsStars
+        refreshActivity()
+    }
+
+    func applySectionStyle(in view: NSView) {
+        let style = style
+        view.all(NSBox.self).filter { $0.identifier == Form.sectionID }.forEach { style.apply(to: $0) }
+    }
+
+    /// The preview, snow and stars only move while the window can be seen.
+    private func refreshActivity() {
+        guard let window else { return }
+        let visible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+        wallpaperTab.preview.isActive = visible && tab == .wallpaper
+        if !visible || tab != .wallpaper { isListening = false }
+        snowView.isAnimating = visible && !snowView.isHidden
+        starView.isAnimating = visible && !starView.isHidden
+    }
+
+    var diagnostics: [String: Any] {
+        ["tab": "\(tab)", "hasChanges": hasChanges, "listening": isListening, "title": tabs.label(forSegment: 1) ?? "",
+         "draftMode": draft.mode.rawValue, "draftTemplate": draft.templateID, "draftVideo": draft.selectedVideo?.name ?? "", "picked": picked, "places": places.map(\.label).sorted(),
+         "previewActive": wallpaperTab.preview.isActive, "status": statusLabel.stringValue]
+    }
+
+    // MARK: - NSWindowDelegate
+
+    func windowDidChangeOcclusionState(_ notification: Notification) { refreshActivity() }
+    func windowDidMiniaturize(_ notification: Notification) { refreshActivity() }
+    func windowDidDeminiaturize(_ notification: Notification) { refreshActivity() }
+    func windowWillClose(_ notification: Notification) { DispatchQueue.main.async { [weak self] in self?.refreshActivity() } }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard hasChanges else { return true }
+        confirmChanges { [weak self] in self?.window?.close() }
+        return false
+    }
+}
+
+private final class MenuItemWithAction: NSMenuItem {
+    private var run: () -> Void = {}
+
+    convenience init(_ title: String, _ run: @escaping () -> Void) {
+        self.init(title: title, action: #selector(fire), keyEquivalent: "")
+        self.run = run
+        target = self
+    }
+
+    @objc private func fire() { run() }
+}
+
+extension SettingsWindowController {
+    func popUpMenu(_ items: [(String, () -> Void)], from view: NSView) {
+        let menu = NSMenu()
+        items.forEach { menu.addItem(MenuItemWithAction($0.0, $0.1)) }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.maxY + 4 : -4), in: view)
+    }
+}

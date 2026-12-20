@@ -1,0 +1,433 @@
+import AppKit
+import QuartzCore
+
+/// Animated gradient "live wallpaper" rendered with Core Animation.
+/// Colours come from the selected built-in template. All geometry and motion scale with the view
+/// size, so the look is the same on any display resolution.
+final class WallpaperView: NSView, PausableWallpaper {
+    struct Palette {
+        let a: [NSColor]
+        let b: [NSColor]
+        let blobA: NSColor
+        let blobB: NSColor
+    }
+
+    private let gradientLayer = CAGradientLayer()
+    private let blobLayerA = CAGradientLayer()
+    private let blobLayerB = CAGradientLayer()
+    private var paletteA: [CGColor] = []
+    private var paletteB: [CGColor] = []
+    let template: WallpaperTemplate
+    private let waitsForPicture: Bool
+    private var dayTimer: Timer?
+    private var hasStartedAnimations = false
+
+    private let starfield = StarfieldLayer()
+
+    // Free image templates: illustration layer + Ken Burns + animated overlay.
+    private let imageLayer = CALayer()
+    private var weather: ParticleLayer?
+    private let landscape = LandscapeLayer()
+    /// Minutes after midnight; `nil` is now.
+    private var minute: Double?
+    private var isImageBackdrop = false
+
+    override init(frame frameRect: NSRect) {
+        template = WallpaperTemplates.template(id: nil)
+        waitsForPicture = false
+        super.init(frame: frameRect)
+        commonSetup()
+    }
+
+    /// `waitsForPicture` is for stills and movies. On screen a photo starts as a
+    /// small version, so choosing it never holds up the window.
+    init(frame frameRect: NSRect, template: WallpaperTemplate, waitsForPicture: Bool = false) {
+        self.waitsForPicture = waitsForPicture
+        self.template = template
+        super.init(frame: frameRect)
+        commonSetup()
+    }
+
+    required init?(coder: NSCoder) {
+        template = WallpaperTemplates.template(id: nil)
+        waitsForPicture = false
+        super.init(coder: coder)
+        commonSetup()
+    }
+
+    deinit {
+        dayTimer?.invalidate()
+    }
+
+    private func commonSetup() {
+        wantsLayer = true
+        layer?.masksToBounds = true
+        setupLayers()
+        applyPalette(force: true)
+        startDayTimerIfNeeded()
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradientLayer.frame = bounds
+        if isImageBackdrop {
+            layoutImageBackdrop()
+        } else {
+            // Sizes are relative to the longest side so the composition looks the
+            // same on a laptop screen, a 4K/5K monitor or an ultrawide display.
+            let longest = max(bounds.width, bounds.height, 1)
+            let sizeA = max(320, longest * 0.46)
+            let sizeB = max(280, longest * 0.40)
+            layoutBlob(blobLayerA, center: CGPoint(x: bounds.midX * 0.6, y: bounds.midY * 1.1), size: sizeA)
+            layoutBlob(blobLayerB, center: CGPoint(x: bounds.midX * 1.4, y: bounds.midY * 0.7), size: sizeB)
+            switch template.effect {
+            case .space: starfield.resize(to: bounds)
+            case .landscape:
+                landscape.resize(to: bounds)
+                landscape.show(phase: phase)
+            case .blobs: break
+            }
+        }
+        CATransaction.commit()
+
+        if !hasStartedAnimations, bounds.width > 0, bounds.height > 0 {
+            hasStartedAnimations = true
+            startAnimations()
+        }
+    }
+
+    /// Freezes or resumes the Core Animation animations.
+    func setPaused(_ paused: Bool) {
+        layer?.speed = paused ? 0 : 1
+    }
+
+    /// Stops timers and animations (used for throwaway snapshot views).
+    func stop() {
+        dayTimer?.invalidate()
+        dayTimer = nil
+        gradientLayer.removeAllAnimations()
+        blobLayerA.removeAllAnimations()
+        blobLayerB.removeAllAnimations()
+        starfield.stop()
+        landscape.stop()
+        imageLayer.removeAllAnimations()
+        weather?.stop()
+        layer?.removeAllAnimations()
+    }
+
+    /// Diagnostic snapshot (used by `--diagnostics`).
+    func diagnosticState() -> [String: Any] {
+        var state: [String: Any] = [
+            "kind": "animated",
+            "pausedFlag": (layer?.speed ?? 1) == 0,
+            "layerSpeed": Double(layer?.speed ?? 1),
+            "template": template.id,
+            "effect": template.effectName,
+            "image": template.photo?.lastPathComponent ?? template.imageName ?? "",
+            "imageLoaded": isImageBackdrop,
+            "animation": template.animation.animationName
+        ]
+        if let first = paletteA.first, let color = NSColor(cgColor: first)?.usingColorSpace(.sRGB) {
+            state["firstColor"] = [
+                "r": Double(color.redComponent),
+                "g": Double(color.greenComponent),
+                "b": Double(color.blueComponent)
+            ]
+        }
+        return state
+    }
+
+    /// 1 = normal template speed; higher template speeds mean shorter durations.
+    private var speedScale: CFTimeInterval {
+        1.0 / max(0.25, min(3.0, template.speed))
+    }
+
+    private func setupLayers() {
+        guard let root = layer else { return }
+
+        gradientLayer.startPoint = CGPoint(x: 0, y: 0)
+        gradientLayer.endPoint = CGPoint(x: 1, y: 1)
+        gradientLayer.frame = bounds
+        root.addSublayer(gradientLayer)
+
+        // Free templates show a bundled illustration with slow Ken Burns
+        // motion and an animated overlay. If the artwork is missing we fall
+        // back to the classic animated gradient blobs.
+        let side = max(bounds.width, bounds.height)
+        let pixels = side > 0 ? Int(min(3840, max(1600, side * 2 * 1.1))) : 3840
+        if template.hasPicture, let image = template.picture(pixels: waitsForPicture ? pixels : 480) {
+            setupImageBackdrop(image)
+            if !waitsForPicture {
+                DispatchQueue.global(qos: .userInitiated).async { [weak self, template] in
+                    guard let sharp = template.picture(pixels: pixels) else { return }
+                    DispatchQueue.main.async {
+                        CATransaction.begin()
+                        CATransaction.setDisableActions(true)
+                        self?.imageLayer.contents = sharp
+                        CATransaction.commit()
+                    }
+                }
+            }
+            return
+        }
+        if template.effect == .landscape {
+            root.addSublayer(landscape)
+            return
+        }
+
+        blobLayerA.type = .radial
+        blobLayerA.startPoint = CGPoint(x: 0.5, y: 0.5)
+        blobLayerA.endPoint = CGPoint(x: 1, y: 1)
+        blobLayerA.locations = [0.0, 1.0]
+        root.addSublayer(blobLayerA)
+
+        blobLayerB.type = .radial
+        blobLayerB.startPoint = CGPoint(x: 0.5, y: 0.5)
+        blobLayerB.endPoint = CGPoint(x: 1, y: 1)
+        blobLayerB.locations = [0.0, 1.0]
+        root.addSublayer(blobLayerB)
+
+        switch template.effect {
+        case .space: root.addSublayer(starfield)
+        case .blobs, .landscape: break
+        }
+    }
+
+    // MARK: - Photo templates
+
+    private func setupImageBackdrop(_ image: CGImage) {
+        guard let root = layer else { return }
+        isImageBackdrop = true
+
+        imageLayer.contents = image
+        imageLayer.contentsGravity = .resizeAspectFill
+        imageLayer.masksToBounds = true
+        imageLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
+        imageLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        root.addSublayer(imageLayer)
+
+        switch template.animation {
+        case .snow: weather = FallingSnowLayer()
+        case .rain: weather = RainLayer()
+        case .mist: weather = MistLayer()
+        case .stars:
+            let stars = StarfieldLayer()
+            stars.isOverlay = true
+            weather = stars
+        case .underwater: weather = LightDriftLayer(look: .underwater)
+        case .forestLight: weather = LightDriftLayer(look: .forest)
+        case .rays: weather = LightDriftLayer(look: .rays)
+        case .dust: weather = LightDriftLayer(look: .dust)
+        case .none: break
+        }
+        if let weather {
+            weather.amount = CGFloat(template.amount)
+            root.addSublayer(weather)
+        }
+    }
+
+    private func layoutImageBackdrop() {
+        let w = bounds.width
+        let h = bounds.height
+        guard w > 0, h > 0 else { return }
+        imageLayer.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        imageLayer.position = CGPoint(x: w / 2, y: h / 2)
+        weather?.resize(to: bounds)
+    }
+
+    private func startImageAnimations(scale: CFTimeInterval) {
+        weather?.start()
+        guard template.zooms else { return }
+        let w = max(bounds.width, 1)
+        let h = max(bounds.height, 1)
+
+        // Slow Ken Burns pan/zoom over the illustration.
+        let zoom = CABasicAnimation(keyPath: "transform.scale")
+        zoom.fromValue = 1.05
+        zoom.toValue = 1.14
+        zoom.duration = 24 * scale
+        zoom.autoreverses = true
+        zoom.repeatCount = .infinity
+        zoom.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        imageLayer.addCalm(zoom, forKey: "kenBurnsZoom")
+
+        let panX = CABasicAnimation(keyPath: "transform.translation.x")
+        panX.fromValue = -w * 0.014
+        panX.toValue = w * 0.014
+        panX.duration = 28 * scale
+        panX.autoreverses = true
+        panX.repeatCount = .infinity
+        panX.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        imageLayer.addCalm(panX, forKey: "kenBurnsPanX")
+
+        let panY = CABasicAnimation(keyPath: "transform.translation.y")
+        panY.fromValue = -h * 0.010
+        panY.toValue = h * 0.010
+        panY.duration = 33 * scale
+        panY.autoreverses = true
+        panY.repeatCount = .infinity
+        panY.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        imageLayer.addCalm(panY, forKey: "kenBurnsPanY")
+    }
+
+    private func layoutBlob(_ blob: CAGradientLayer, center: CGPoint, size: CGFloat) {
+        blob.frame = CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size)
+        blob.cornerRadius = size / 2
+    }
+
+    private func startAnimations() {
+        let scale = speedScale
+        if isImageBackdrop {
+            startImageAnimations(scale: scale)
+            return
+        }
+        if template.effect == .landscape { return landscape.start() }
+        let longest = max(bounds.width, bounds.height)
+
+        // Animate the base gradient's direction.
+        let start = CABasicAnimation(keyPath: "startPoint")
+        start.fromValue = CGPoint(x: 0.0, y: 0.0)
+        start.toValue = CGPoint(x: 1.0, y: 0.5)
+        start.duration = 12 * scale
+        start.autoreverses = true
+        start.repeatCount = .infinity
+        start.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        gradientLayer.addCalm(start, forKey: "startPoint")
+
+        let end = CABasicAnimation(keyPath: "endPoint")
+        end.fromValue = CGPoint(x: 1.0, y: 1.0)
+        end.toValue = CGPoint(x: 0.0, y: 0.5)
+        end.duration = 14 * scale
+        end.autoreverses = true
+        end.repeatCount = .infinity
+        end.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        gradientLayer.addCalm(end, forKey: "endPoint")
+
+        // Drift the blobs around their laid-out positions (offsets relative to
+        // the screen size, so the motion feels the same on every display).
+        animateBlob(blobLayerA, dx: longest * 0.14, dy: longest * 0.10, duration: 16 * scale)
+        animateBlob(blobLayerB, dx: -longest * 0.12, dy: -longest * 0.13, duration: 20 * scale)
+
+        switch template.effect {
+        case .space: starfield.start()
+        case .blobs, .landscape: break
+        }
+    }
+
+    private func animateBlob(_ blob: CAGradientLayer, dx: CGFloat, dy: CGFloat, duration: CFTimeInterval) {
+        // Translation animations compose with the model position and scale,
+        // so they stay correct regardless of when layout happens.
+        let moveX = CABasicAnimation(keyPath: "transform.translation.x")
+        moveX.fromValue = -dx / 2
+        moveX.toValue = dx / 2
+        moveX.duration = duration
+        moveX.autoreverses = true
+        moveX.repeatCount = .infinity
+        moveX.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        blob.addCalm(moveX, forKey: "driftX")
+
+        let moveY = CABasicAnimation(keyPath: "transform.translation.y")
+        moveY.fromValue = -dy / 2
+        moveY.toValue = dy / 2
+        moveY.duration = duration * 1.13
+        moveY.autoreverses = true
+        moveY.repeatCount = .infinity
+        moveY.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        blob.addCalm(moveY, forKey: "driftY")
+
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = 0.9
+        scale.toValue = 1.15
+        scale.duration = duration * 0.7
+        scale.autoreverses = true
+        scale.repeatCount = .infinity
+        scale.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        blob.addCalm(scale, forKey: "scale")
+    }
+
+    // MARK: - Day / night palette
+
+    private var phase: Double { DayPart.phase(at: minute ?? DayPart.minute(of: Date())) }
+
+    func show(minute: Double?) {
+        guard minute != self.minute else { return }
+        self.minute = minute
+        applyPalette()
+    }
+
+    private func applyPalette(force: Bool = false) {
+        if template.effect == .landscape {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            landscape.show(phase: phase)
+            CATransaction.commit()
+            return
+        }
+        guard !isImageBackdrop else { return }
+        // These colours never change, so once is enough.
+        if !force && !paletteA.isEmpty { return }
+        let palette = template.colors
+        paletteA = palette.a.map { $0.cgColor }
+        paletteB = palette.b.map { $0.cgColor }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradientLayer.colors = paletteA
+        blobLayerA.colors = [palette.blobA.cgColor, palette.blobA.withAlphaComponent(0).cgColor]
+        blobLayerB.colors = [palette.blobB.cgColor, palette.blobB.withAlphaComponent(0).cgColor]
+        CATransaction.commit()
+
+        // Gently shift colors on the base gradient between palette A and B.
+        let colors = CABasicAnimation(keyPath: "colors")
+        colors.fromValue = paletteA
+        colors.toValue = paletteB
+        colors.duration = 18 * speedScale
+        colors.autoreverses = true
+        colors.repeatCount = .infinity
+        colors.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        gradientLayer.addCalm(colors, forKey: "colors")
+    }
+
+    private func startDayTimerIfNeeded() {
+        guard template.livesThroughDay, dayTimer == nil else { return }
+        let t = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            self?.applyPalette()
+        }
+        t.tolerance = 20
+        dayTimer = t
+    }
+
+    /// Renders a still frame of the animated wallpaper, used for the lock
+    /// screen / static desktop picture (and for the lock-screen preview).
+    func snapshotImage(size: CGSize) -> NSImage? {
+        let view = WallpaperView(
+            frame: NSRect(origin: .zero, size: size),
+            template: template, waitsForPicture: true
+        )
+        view.show(minute: minute)
+        // The throwaway view must not keep a repeating timer or animations alive.
+        defer { view.stop() }
+        view.layout()
+        view.layoutSubtreeIfNeeded()
+        view.layer?.layoutIfNeeded()
+        guard let layer = view.layer else { return nil }
+
+        let width = Int(size.width)
+        let height = Int(size.height)
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        layer.render(in: ctx)
+        guard let cgImage = ctx.makeImage() else { return nil }
+        return NSImage(cgImage: cgImage, size: size)
+    }
+}

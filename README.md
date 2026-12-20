@@ -1,0 +1,82 @@
+<div align="center">
+
+<img src="docs/images/icoon.png" width="128" alt="Velieko icon">
+
+# Velieko
+
+**Bring your desktop to life.** Live wallpapers for your Mac: your own videos and photos, or calm, moving landscapes.
+
+**English** · [Nederlands](README.nl.md)
+
+### [⬇︎ Download Velieko](https://github.com/catelixs/Velieko/releases/latest/download/Velieko.dmg)
+
+macOS 13 or newer · Apple Silicon and Intel · free
+
+<img src="docs/images/venster.png" width="640" alt="The Velieko window">
+
+</div>
+
+## Install
+
+1. Download and open **Velieko.dmg**.
+2. Drag **Velieko** to **Applications**.
+3. Open Velieko. macOS shows a warning the first time; click **Done**.
+4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Velieko.
+
+You do step 4 once per download. The warning appears because Apple has not checked Velieko yet; that needs a paid developer account. All source code is here, so you can also check or build the app yourself.
+
+## What can it do?
+
+- **See it first, then save**: click a wallpaper, choose where it goes (desktop, lock screen, screen saver) and click **Save**. Nothing changes before that.
+- **Your own videos** as wallpaper: drag them into the window and set the volume, speed, start and end for each video. They can also switch automatically. Remove one with the bin on its picture.
+- **Your own photos** with snow, rain, light rays, floating dust, mist or twinkling stars.
+- **Eight live templates**, free to use: Forest Road, Mountain Day (follows your clock, from sunrise to starry night), Aurora, Blue Planet, Sunrise Lake, Waterfall, Grand Canyon and Space.
+- **Desktop, lock screen and screen saver**: the same wallpaper or a different one for each. A small symbol shows which wallpaper is used where (the moving lock screen is experimental).
+- **Several screens**, each with its own wallpaper.
+- **Quality or battery**: choose Battery, Balanced or Quality, or set the sharpness and frames per second yourself.
+- **Your rules**: mute or pause when you use another app, another app plays sound, an app fills the screen, you are on battery, the screen is locked or you are away. You can also set a rule for one particular app, such as a game.
+- **Themes** for the window itself: Blur, Frost & Snow, Space, Aurora, Sunset, Midnight, Blue and Green, light and dark.
+- **Share** with a code, link or file.
+- **Updates with one click**, from the menu bar.
+- **English and Dutch**, to choose under Settings.
+
+<img src="docs/images/sjablonen.jpg" alt="The templates">
+
+## Privacy
+
+No account, no ads, no tracking. Your videos and photos stay on your Mac; the place where a photo was taken is left out of the copy Velieko keeps. Once a day Velieko checks GitHub for a new version; you can turn that off. It only installs one when you click **Update now**. Otherwise the app only goes online when you open a shared link.
+
+## Remove
+
+In Velieko, click the wallpaper with the lock symbol, turn off **Lock screen** and click **Save**; do the same for **Screen saver** (the moon symbol). Then turn off **Open when I log in** under **Settings**. Your own background and screen saver come back. Quit the app and drag it to the Trash. Your videos and photos are in `~/Library/Videos/Velieko`, the settings in `~/Library/Application Support/Velieko`.
+
+## Build it yourself
+
+You don't need Xcode, only the Command Line Tools (`xcode-select --install`):
+
+```bash
+git clone https://github.com/catelixs/Velieko.git
+cd Velieko
+./Scripts/build-app.sh
+open Velieko.app
+```
+
+More technical details (in Dutch) are in [docs/ONTWIKKELING.md](docs/ONTWIKKELING.md).
+
+## Licence
+
+The code is available under the [MIT licence](LICENSE): use, change and share it as you like, as long as you include the licence text.
+
+The wallpapers that come with Velieko are not covered by that licence:
+
+| Template | Maker | Licence |
+| --- | --- | --- |
+| Forest Road | John Towner | [Unsplash licence](https://unsplash.com/license) |
+| Aurora, Blue Planet | [NASA, Expedition 67-68](https://images.nasa.gov/details/jsc2023m000111_Earth_in_4K_Space_Station_Expedition_67_68_Edition) | [NASA media, not copyrighted](https://www.nasa.gov/nasa-brand-center/images-and-media/) |
+| Sunrise Lake | [Glacier National Park (NPS)](https://commons.wikimedia.org/wiki/File:Sunrise_at_Swiftcurrent_Lake_%2826145798446%29.webm) | Public domain |
+| Waterfall | [Leonhard Lenz](https://commons.wikimedia.org/wiki/File:Geroldsauer_Wasserfall_2020-03-13.webm) | CC0 |
+| Grand Canyon | [Grand Canyon National Park (NPS)](https://commons.wikimedia.org/wiki/File:B-roll_Video_-_Time-lapse_of_Clouds_over_the_Canyon_-_November_20,_2025_%2855087231001%29.webm) | Public domain |
+
+Mountain Day and Space are drawn by Velieko itself and are part of the code.
+
+The videos were cropped, made lighter and turned into seamless loops. NASA and the National Park Service have nothing to do with Velieko and do not endorse it.

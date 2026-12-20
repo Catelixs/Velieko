@@ -1,0 +1,13 @@
+.DS_Store
+.build/
+dist/
+*.app/
+
+# Grote originelen en oude ontwerpen: blijven alleen op deze Mac
+FOTO'S/
+Resources/Oude sjablonen/
+
+# Oude schermafbeeldingen, kunnen namen van eigen video's tonen
+Resources/ThemePreviews/
+Resources/UI-preview.png
+Resources/UI-settings-preview.png

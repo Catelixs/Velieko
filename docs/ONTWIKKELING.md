@@ -1,0 +1,185 @@
+# Velieko: techniek en ontwikkeling
+
+Een macOS-app die een geanimeerde achtergrond of je eigen video's als live wallpaper toont. De app draait met een venster in het Dock én een golf-icoon in de menubalk.
+
+## Wat zit erin
+
+- **Eerst zien, dan bewaren**: wat je kiest, zie (en hoor) je eerst in het voorbeeld. Pas bij **Save** verandert het bureaublad. Het voorbeeld staat stil als je het niet ziet.
+- **Sjablonen**: acht live wallpapers. Vijf naadloze videolussen zonder geluid in `Resources/LiveVideos/` (hooguit 1440p, 30 beelden per seconde, HEVC), de bewegende foto `Bosweg` en de getekende `Space` en `Mountain Day` (`LandscapeLayer`). Bronnen en licenties staan in de README. **Let op**: Pexels, Pixabay en Coverr verbieden losse wallpapers, dus gebruik die niet; CC0, publiek domein en NASA mogen wel.
+- Vervallen sjablonen staan in `Resources/Oude sjablonen/`; instellingen en deelcodes die ze gebruiken, krijgen automatisch het best passende nieuwe sjabloon (`replacements` in `Templates.swift`).
+- **Geanimeerde visuals**: vloeiende Core Animation-gradiëntachtergrond, geschaald naar elk schermformaat.
+- **Videobibliotheek / playlist**: voeg meerdere video's toe (via de knop of door ze gewoon in het venster te **slepen**), kies de actieve video en verwijder ze weer. De app kopieert je video's naar `~/Library/Videos/Velieko`.
+- **Trimmen per video**: start- en eindslider met tijdlabels (m:ss), onthouden per video.
+- **Volume per video**: 0% is stil. Tijdens het schuiven hoor je het voorbeeld en is het bureaublad even stil. Nieuwe video's beginnen stil. Alles dempen kan in de menubalk en bij Settings.
+- **Snelheid per video**: 0,25×–2×.
+- **Automatisch wisselen**: laat de playlist elke 1/5/10/15/30/60 minuten wisselen, optioneel in willekeurige volgorde.
+- **Per plek** (`Places.swift`): elk scherm, het lockscreen en de screensaver tonen elk één wallpaper of niets van Velieko (`WallpaperSettings.choice(at:)` en `show(_:in:)`). Zonder eigen keuze volgen lockscreen en screensaver het hoofdscherm. Schermen worden onthouden op hun vaste UUID.
+- **Regels**: per situatie (andere app in gebruik, andere app maakt geluid, app vult het scherm, batterij, vergrendeld, 10 minuten weg) kies je doorspelen, dempen of pauzeren, en op batterij ook sparen. Handmatig pauzeren/hervatten kan altijd.
+- **Regels per app** (`AppRule`): pauzeren, dempen of doorspelen als je een app gebruikt of zolang hij open is. De regel voor de app op de voorgrond gaat voor de algemene regels over andere apps; batterij, vergrendeld en afwezig blijven gelden.
+- **Kwaliteit**: drie profielen (Batterij 1080p/24, Gebalanceerd 1440p/30, Kwaliteit origineel) of eigen waarden. Van een zwaardere video maakt `VideoOptimizer` één keer een lichtere kopie in `~/Library/Caches/Velieko/Lighter videos`; het origineel speelt tot die klaar is en verandert nooit.
+- **Mountain Day** (`DayCycle.swift`) volgt de klok met vaste dagdelen (6, 12, 18 en 22 uur). Het beeld of de film voor lockscreen en screensaver wordt per dagdeel opnieuw gemaakt (`followTime`). Het dagplan en het daglicht over andere wallpapers uit 0.9 zijn vervallen; die code staat in `Resources/Oude sjablonen/dagplan-0.9`.
+- **Eigen foto's**: een `VideoItem` met een `.jpg`, dus kiezen, wisselen, delen en per plek instellen werkt hetzelfde als bij video's. Een toegevoegde foto wordt verkleind tot hooguit 3840 pixels en zonder GPS en andere verborgen gegevens bewaard. De effecten staan in `ParticleLayers.swift`.
+- **Opstarten bij inloggen**: schakelaar in de app (schrijft `~/Library/LaunchAgents/io.github.catelixs.velieko.plist`, start met `--background`).
+- **Globale sneltoetsen** (werken overal, zonder extra rechten):
+  - `⌃⌥⌘P` — pauzeren / hervatten
+  - `⌃⌥⌘→` — volgende video
+  - `⌃⌥⌘←` — vorige video
+- **Show on**: knoppen naast het voorbeeld voor bureaublad (of elk scherm), lockscreen en screensaver. Het lockscreen is standaard een stilstaand beeld; bewegend kan ook (bij Settings, experimenteel, zie hieronder).
+- **Screensaver**: bij Settings kies je na hoeveel minuten hij start en probeer je hem met **Try it now**.
+- **Multi-monitor**: één wallpaper-venster per scherm.
+- **Delen en importeren**: deel een wallpaper als code, link of `.lwp`-pakket en importeer dat bij een ander (ook offline via AirDrop, mail of USB).
+- **Eigen icoon**: een beeldscherm waar een felgekleurde "live" golf/ribbon doorheen stroomt (Finder) en drie golven in de menubalk.
+
+## Het venster
+
+Twee tabs: **Wallpaper** (voorbeeld, opties, plekken en alle wallpapers) en **Settings** (de app zelf; de minder gebruikte opties zitten achter **More options**).
+
+- `SettingsWindowController.draft` is een kopie van de instellingen en `picked` de wallpaper in het voorbeeld. De tab Wallpaper verandert alleen die kopie; `save()` zet hem in `VideoStore` (via `takeWallpaper(from:)`) en `cancel()` gooit hem weg. Een andere wallpaper bekijken begint weer bij wat bewaard is, tenzij je de plekken zelf hebt gekozen. Wisselt de wallpaper intussen vanzelf, dan blijft staan waar je mee bezig bent.
+- Settings werkt direct, zonder Save.
+- **Een nieuwe optie toevoegen**: zet een veld in `VideoItem` of `WallpaperSettings`, voeg in `WallpaperTab` één regel toe (`Form.slider`, `Form.toggle` of `Form.menu`) en neem een veld van `WallpaperSettings` ook op in `takeWallpaper` en `hasSameWallpaper`. Voorbeeld, Save en Cancel werken dan vanzelf mee.
+- **Thema**: Standard, Blur, Frost & Snow, Space, Aurora, Sunset, Midnight, Blue en Green, elk licht en donker. Sneeuw en sterren staan stil als je het venster niet ziet.
+
+## Talen
+
+Engels is de standaard; bij Settings kies je English, Nederlands of de taal van je Mac. Teksten staan in de code als `L("English text")`. De vertalingen staan in `Localization.swift`, met de Engelse tekst als sleutel. Een taal erbij: een regel in `AppLanguage` en een tabel in `Translations`.
+
+## Delen en importeren
+
+Een gedeelde wallpaper bevat alleen wat de wallpaper zelf beschrijft: sjabloon of video (naam, trimbereik, volume, eventueel een video-URL) en snelheid. Je eigen schermindeling, pauzeregels, opstartinstellingen en UI-instellingen blijven bij het importeren ongewijzigd.
+
+- **Deelcode** `LW1:<base64url>` — klein genoeg voor chat of mail.
+- **Deellink** `velieko://share?d=…` — opent de app direct (ook via `open`).
+- **`.lwp`-pakket** — zip met `manifest.json` en optioneel `video/<naam>`; te bewaren via de knop, te openen via dubbelklik, slepen of `Open .lwp…`.
+- **Remote links** — `velieko://import?url=…` of een gewone `http(s)`-link naar een `.lwp`-pakket of videobestand; de app downloadt na bevestiging (max. 1 GB).
+- **Slim importeren** — bij een lokaal pakket of een download wordt de video in je bibliotheek gezet en geselecteerd. Zonder videobestand zoekt de app een bestaande video met dezelfde naam. Alles komt eerst in het voorbeeld; je bureaublad verandert pas na Save.
+
+Beveiliging: alleen `http(s)`, downloadlimiet van 1 GB, bestandsnamen worden opgeschoond, en `.lwp`-pakketten worden gevalideerd (alleen `manifest.json` en `video/…`, geen absolute paden of `..`, maximaal 50 entries) voordat er iets wordt uitgepakt of toegepast. Er wordt niets uitgevoerd.
+
+## Over lockscreen en screensaver
+
+Is **Lock screen** aan, dan zet de app een stilstaand beeld van je wallpaper als systeemachtergrond; het vergrendelscherm toont datzelfde beeld. macOS bewaart de achtergrond per Space, dus andere Spaces volgen zodra je ze opent. Je eigen achtergrond wordt onthouden en teruggezet als je **Lock screen** uitzet.
+
+**Bewegend lockscreen** en **Screensaver** (allebei standaard uit) gaan een stap verder. Een app mag zelf niets over het vergrendelscherm tekenen. Daarom maakt de app een korte video van je wallpaper en laat macOS die zelf afspelen, op de plek van een Apple-video die je niet hebt gedownload. Er wordt niets van Apple overschreven. De app zet op de video het label `SourceURL` dat macOS bij die plek verwacht; zonder dat label haalt macOS zijn eigen video op en vervangt het de onze (zo bleef het lockscreen tot en met 0.7 donker). Een eigen label laat zien dat het bestand nog van ons is; zo niet, dan wordt het opnieuw gemaakt. Bij uitschakelen verdwijnt de video en komt je eigen keuze terug. Apple documenteert dit niet, dus een macOS-update kan het laten stoppen.
+
+## Bouwen en starten
+
+Je hebt geen volledige Xcode nodig; de Command Line Tools zijn genoeg.
+
+```bash
+cd Velieko
+./Scripts/build-app.sh
+open Velieko.app
+```
+
+Of tijdens ontwikkeling: `swift run`.
+
+`Scripts/build-app.sh` bouwt standaard een **universal binary** (Apple Silicon `arm64` + Intel `x86_64`) zodat dezelfde `.app` op elke Mac werkt. Lukt cross-compileren met de plaatselijke toolchain niet, dan valt het script terug op de architectuur van deze Mac. Het script zet de app ad-hoc in elkaar, inclusief icoon, URL-scheme `velieko`, het `.lwp`-bestandstype en `xattr -cr` + codesign.
+
+## Delen met andere Macs
+
+- **Architectuur**: de `.app` is universeel (`arm64` + `x86_64`); controleer met `lipo -archs Velieko.app/Contents/MacOS/Velieko`.
+- **Minimale macOS-versie**: macOS 13 (Ventura) of nieuwer; getest op macOS 27.
+- **Geen vaste paden of scherm-ID's**: paden worden afgeleid van je thuismap; bij een andere Mac (of andere schermindeling) worden onbekende scherm-ID's en ontbrekende videobestanden zonder fout overgeslagen (video's zonder bestand vallen terug op animated visuals).
+- **Installatiebestand**: `./Scripts/make-dmg.sh` maakt `dist/Velieko.dmg`. Zonder Apple Developer-account waarschuwt macOS bij het openen; zie de README. Met een account zet je `SIGN_IDENTITY` en `NOTARY_PROFILE`, dan wordt de app ondertekend en door Apple gecontroleerd.
+- **Opstarten bij inloggen** schrijft het pad van de huidige app-locatie in de LaunchAgent; zet je de app op een andere Mac of map, schakel de schakelaar dan daar één keer opnieuw in.
+
+## Zuinig met middelen
+
+De app is nagekeken op onnodig CPU-, geheugen- en schijfgebruik:
+
+- **Pauzeren** pollt alleen wanneer minstens één automatische pauzeregel aanstaat, met een interval van 3 s en tolerantie; de batterijstatus wordt 10 s gecachet en regels worden alleen gecontroleerd als ze aanstaan.
+- **Animated visuals** bouwen hun timer/animaties op in `layout()` (werken op elk formaat) en stoppen alles netjes bij afsluiten; Mountain Day wordt één keer per minuut bijgewerkt.
+- **Video's** gebruiken geen periodieke tijdwaarnemer meer; trimmen/loopen gebeurt op basis van einde-van-item-meldingen, en bij afsluiten wordt de speler netjes vrijgegeven.
+- **Instellingenwijzigingen** bouwen alleen een nieuw wallpaper-venster/player als iets relevant verandert; een wijziging in bijv. pauzeregels of UI-instellingen raakt het wallpaper niet aan.
+- **Voorbeeld** pauzeert de previewspeler en animaties zodra het instellingenvenster verborgen, geminimaliseerd of bedekt is.
+- **Sneeuw, sterren en lichtdeeltjes** zijn kleine plaatjes die macOS zelf beweegt, op hooguit 30 beelden per seconde. Ze stoppen als het venster verborgen, geminimaliseerd of bedekt is.
+- **Lockscreen-beeld en -video** worden alleen opnieuw gemaakt als de wallpaper echt verandert. Het rekenwerk voor het beeld gebeurt op de achtergrond; de app bewaart enkele recente beelden.
+
+## Als er iets misgaat
+
+- **Beschadigde instellingen**: de app gebruikt de reservekopie `settings-backup.json` en bewaart het kapotte bestand als `settings-damaged.json`.
+- **Video speelt niet af**: de app probeert het nog één keer en toont daarna een geanimeerde wallpaper, zodat je geen zwart scherm krijgt.
+- **Twee keer achter elkaar gestopt vlak na het starten**: de app start veilig met het sjabloon Space. Bewegend lockscreen en screensaver gaan dan uit; je videolijst blijft staan.
+- **Crash**: macOS start de app opnieuw als die via "Open when I log in" is gestart.
+- **Slaapstand**: na het ontwaken speelt de wallpaper weer verder.
+
+## Bediening
+
+- Dubbelklik op **Velieko.app**: de app start met een zichtbaar instellingenvenster en een Dock-icoon.
+- Daarnaast staat er een golf-icoon in de **menubalk** (ook als je het venster sluit).
+- **Open Velieko…** (menubalk) opent het venster, **Settings…** (⌘,) meteen de tab Settings. Het Dock-icoon werkt ook.
+- **Show or hide wallpaper** schakelt de wallpaper even uit/aan.
+- **Pause or resume**, **Next video**, **Previous video** en **Mute sound** staan ook in het menubalk-menu.
+- **Quit Velieko** (⌘Q) sluit de app.
+- Opstarten op de achtergrond (bijv. via de schakelaar "Open when I log in"): start met argument `--background`.
+- Een `.lwp`-bestand of `velieko://`-link openen vanuit Finder of een browser opent de app en toont de wallpaper in het voorbeeld. Voor een download vraagt de app eerst toestemming.
+
+## Bestanden en instellingen
+
+- Instellingen: `~/Library/Application Support/Velieko/settings.json` (oudere versies met één video worden automatisch gemigreerd; nieuwe velden zoals `templateID`, `uiAppearance` en `uiTheme` krijgen nette standaardwaarden; het oude algemene volume en de snelheid gaan naar elke video).
+- Videobibliotheek: `~/Library/Videos/Velieko`.
+- Stilstaande lockscreen-beelden: `~/Library/Application Support/Velieko/lockscreen-*.png`.
+- Bewegend lockscreen/screensaver: `system-video.json` en `wallpaper-index-backup.plist` (je eigen keuze van vóór het inschakelen) in dezelfde map; de video zelf staat in `~/Library/Application Support/com.apple.wallpaper/aerials/videos`.
+- Onthouden originele systeemachtergrond: `~/Library/Application Support/Velieko/original-wallpapers.json` (verwijderd zodra de originelen zijn teruggezet).
+- Opstarten bij inloggen: `~/Library/LaunchAgents/io.github.catelixs.velieko.plist`.
+
+## Aanpassen
+
+- Kleuren en animatie: `Sources/Velieko/WallpaperView.swift`
+- Sjablonen: `Sources/Velieko/Templates.swift`
+- Video-afspeelledger (trim/loop/snelheid/pauze): `Sources/Velieko/VideoWallpaperView.swift`
+- Venster, concept en Save: `Sources/Velieko/SettingsWindowController.swift`
+- Tabs: `WallpaperTab.swift` en `OptionTabs.swift`; bouwstenen: `FormControls.swift`; kaarten: `Gallery.swift`
+- Teksten en talen: `Sources/Velieko/Localization.swift`
+- UI-thema's, gradienten en themakaarten: `Sources/Velieko/UITheme.swift`
+- Delen/importeren (codes, links, `.lwp`, downloads): `Sources/Velieko/Sharing.swift` en `SharingActions.swift`
+- Regels voor dempen en pauzeren: `Sources/Velieko/PauseController.swift`
+- Kwaliteit en lichtere kopieën: `Sources/Velieko/Quality.swift`
+- Sneltoetsen & opstarten bij inloggen: `Sources/Velieko/HotKeys.swift`
+- Datamodel & opslag: `Sources/Velieko/VideoStore.swift`
+- Icoon: `Scripts/build-icon.swift` + `Scripts/make-icon.sh`
+- Bouwen/app-bundel: `Scripts/build-app.sh`
+- Stilstaand lockscreen-beeld: `Sources/Velieko/SystemWallpaperController.swift`
+- Bewegend lockscreen en screensaver: `Sources/Velieko/SystemVideo.swift`
+- Updates: `Sources/Velieko/Updater.swift`
+- Herstel na crashes: `Sources/Velieko/Recovery.swift`
+- Sneeuw, sterren en lichtdeeltjes: `Sources/Velieko/ParticleLayers.swift`
+- Zelftest: `Sources/Velieko/SelfTest.swift`
+
+## Verborgen test- en diagnose-opties
+
+Nuttig voor ontwikkelaars en geautomatiseerd testen:
+
+- `--background` — starten zonder het instellingenvenster te tonen (zoals bij inloggen).
+- `--tab 0|1` — het venster op een bepaalde tab openen.
+- `--snapshot-wallpaper <png>` — stilstaand frame van het gekozen sjabloon opslaan (zelfde renderer als het lockscreen-beeld); optioneel `--snapshot-size 1920x1080`.
+- `--diagnostics <json>` — elke seconde een JSON-bestand met de actieve wallpaperstatus schrijven (incl. sjablonen, UI-thema, UI-zichtbaarheid, pauzereden en scherminfo).
+- `--import-video <pad>` — video importeren bij het starten.
+- `--ui-theme standard|blur|frost|space|aurora|sunset|midnight|blue|green` — UI-thema forceren.
+- `--toggle-pause-after <seconden>` — pauze/hervat na N seconden simuleren (mag herhaald worden).
+- `--export-share <map>` — deelbestanden (`share.json`, code, link en `share.lwp`) wegschrijven; optioneel `--share-video-url <url>`.
+- `--import-share <tekst>` — deelcode of link importeren; `--import-package <pad>` — `.lwp` importeren.
+- `--auto-confirm` — vragen overslaan en een import meteen bewaren (alleen voor tests).
+- `--two-screens` — doen alsof er twee schermen zijn (alleen in debug-builds).
+- `--self-test <rapport>` — klikt alle knoppen, sjablonen, video's en thema's langs en schrijft per onderdeel OK of FAIL (alleen in debug-builds). `SELFTEST=volume` draait één onderdeel. **Let op**: dit wijzigt instellingen en de bureaubladachtergrond; gebruik een aparte testmap via `CFFIXED_USER_HOME`.
+
+## Beperkingen
+
+- macOS staat niet toe dat een app de systeemachtergrond zelf vervangt; de live wallpaper is een venster op desktop-niveau onder je normale vensters.
+- Een bewegend lockscreen en de screensaver gebruiken ongedocumenteerde onderdelen van macOS (zie hierboven); hetzelfde geldt voor het Blur-thema, dat anders terugvalt op de gewone macOS-blur. Daardoor is de app niet geschikt voor de App Store.
+- Op het vergrendelscherm stopt een gewone live wallpaper altijd: macOS dekt het bureaublad dan af. De optie "pauzeer bij vergrendeld scherm" bespaart alleen energie.
+- De app is ad-hoc gesigned; voor distributie aan anderen heb je een Apple Developer-account en `codesign`/notarisatie nodig.
+- De app is niet gesandbox; daardoor kan hij zonder extra rechten je videobestanden kopiëren, de systeemachtergrond wisselen en een LaunchAgent plaatsen.
+- Op een Mac zonder Apple Silicon draait de universele app via de `x86_64`-slice (macOS 13+); de app gebruikt geen onderdelen die alleen op één architectuur bestaan.
+
+## Een nieuwe versie uitbrengen
+
+1. Verhoog het versienummer in `Scripts/build-app.sh` (twee plekken: `CFBundleShortVersionString` en `CFBundleVersion`).
+2. Voer `./Scripts/make-dmg.sh` uit.
+3. Maak op GitHub een release met het versienummer als tag, bijvoorbeeld `v1.0.0`, en voeg `dist/Velieko.dmg` toe. Houd die bestandsnaam aan: de downloadknop en de updatemelding gebruiken de nieuwste release.
+
+De app haalt een nieuwe versie zelf op (`Updater.swift`): hij downloadt `Velieko.dmg` uit de nieuwste release, vergelijkt de SHA-256 die GitHub erbij geeft, controleert handtekening, app-ID en versienummer en zet de app pas daarna op zijn plek. De tag moet dus gelijk zijn aan het versienummer (`v1.0.1` bij `1.0.1`). Lukt het niet, dan opent de downloadpagina.
+
+## Vroegere naam
+
+De app heette tot versie 0.5 LiveWallpaper. Bij de eerste start verhuizen instellingen, video's en het opstartitem vanzelf (`Sources/Velieko/AppInfo.swift`). Oude `livewallpaper://`-links blijven werken.
