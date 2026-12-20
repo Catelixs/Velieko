@@ -2,13 +2,15 @@
 
 <img src="docs/images/icoon.png" width="128" alt="Velieko icon">
 
-# Velieko
+# Velieko <sup>beta</sup>
 
 **Bring your desktop to life.** Live wallpapers for your Mac: your own videos and photos, or calm, moving landscapes.
 
 **English** · [Nederlands](README.nl.md)
 
 ### [⬇︎ Download Velieko](https://github.com/catelixs/Velieko/releases/latest/download/Velieko.dmg)
+
+**Velieko is in beta.** We are still working hard on it, so some things may change or not work perfectly yet. Something wrong? [Let us know](https://github.com/catelixs/Velieko/issues).
 
 macOS 13 or newer · Apple Silicon and Intel · free
 

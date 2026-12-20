@@ -2,13 +2,15 @@
 
 <img src="docs/images/icoon.png" width="128" alt="Velieko-icoon">
 
-# Velieko
+# Velieko <sup>beta</sup>
 
 **Laat je bureaublad bewegen.** Live wallpapers voor je Mac: eigen video's en foto's, of rustige, bewegende landschappen.
 
 [English](README.md) · **Nederlands**
 
 ### [⬇︎ Download Velieko](https://github.com/catelixs/Velieko/releases/latest/download/Velieko.dmg)
+
+**Velieko is nog in bèta.** We werken er nog hard aan, dus sommige dingen kunnen nog veranderen of werken nog niet perfect. Gaat er iets mis? [Laat het ons weten](https://github.com/catelixs/Velieko/issues).
 
 macOS 13 of nieuwer · Apple Silicon en Intel · gratis
 

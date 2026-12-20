@@ -77,7 +77,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
         )
-        window.title = AppInfo.name
+        window.title = AppInfo.name + " Beta" // still being worked on
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
         window.contentMinSize = NSSize(width: 880, height: 620)
