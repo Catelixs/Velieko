@@ -7,18 +7,20 @@ final class DesktopWindowController {
     private var windows: [NSWindow] = []
     private var isVisible = true
     private var lastSignature: String?
-    private var onStatus: ((String) -> Void)?
-    /// Videos that stopped working: tried once more, then replaced by the
-    /// animated wallpaper until another choice is made.
+    private var onProblem: ((String?) -> Void)?
     /// The preview in the window is making sound: keep the desktop quiet meanwhile.
     var isPreviewAudible = false {
         didSet { if isPreviewAudible != oldValue { refresh() } }
     }
     private var isSilent: Bool { VideoStore.shared.settings.muted || isPreviewAudible || PauseController.shared.isMuted }
+    /// Videos that stopped working: tried once more, then replaced by the
+    /// animated wallpaper until another choice is made or the Mac wakes.
     private var failures: [String: Int] = [:]
+    private var check: DispatchWorkItem?
+    private(set) var recoveries = 0
 
-    func setStatusHandler(_ handler: @escaping (String) -> Void) {
-        onStatus = handler
+    func setProblemHandler(_ handler: @escaping (String?) -> Void) {
+        onProblem = handler
     }
 
     func show() {
@@ -30,6 +32,7 @@ final class DesktopWindowController {
         for window in windows {
             window.orderFrontRegardless()
         }
+        setPaused(PauseController.shared.isPaused)
     }
 
     func hide() {
@@ -37,6 +40,8 @@ final class DesktopWindowController {
             window.orderOut(nil)
         }
         isVisible = false
+        // Out of sight is also out of earshot, and costs nothing.
+        setPaused(true)
     }
 
     /// Picking a wallpaper always makes it visible again after "verberg".
@@ -52,6 +57,7 @@ final class DesktopWindowController {
 
     /// Applies the smart-pause state to every wallpaper view.
     func setPaused(_ paused: Bool) {
+        let paused = paused || !isVisible
         for window in windows {
             (window.contentView as? PausableWallpaper)?.setPaused(paused)
         }
@@ -75,6 +81,50 @@ final class DesktopWindowController {
         }
         failures.removeAll()
         rebuild()
+    }
+
+    /// The screen is back after sleep, the lock screen or the screen saver: makes
+    /// sure the videos really move again, and starts them anew when they do not.
+    func recover() {
+        // What went wrong while the Mac slept says nothing about the video.
+        if !failures.isEmpty {
+            failures.removeAll()
+            rebuild()
+        }
+        checkPlaying(triesLeft: 3)
+    }
+
+    private func checkPlaying(triesLeft: Int) {
+        check?.cancel()
+        guard triesLeft > 0 else { return }
+        after(1.5) { [weak self] in
+            guard let self else { return }
+            let before = self.windows.map { ($0.contentView as? VideoWallpaperView)?.position }
+            let built = self.windows
+            self.after(1) { [weak self] in
+                // Built again or paused meanwhile: that is already a fresh start.
+                guard let self, self.windows == built else { return }
+                let stuck = zip(built, before).contains { window, position in
+                    guard let position, let view = window.contentView as? VideoWallpaperView else { return false }
+                    return view.isStuck(since: position)
+                }
+                guard stuck else { return }
+                NSLog("The wallpaper stood still after the screen came back; starting it again")
+                self.recoveries += 1
+                self.rebuild()
+                self.checkPlaying(triesLeft: triesLeft - 1)
+            }
+        }
+    }
+
+    private func after(_ seconds: Double, _ body: @escaping () -> Void) {
+        let item = DispatchWorkItem { [weak self] in
+            // It holds on to the windows it looked at, and so to their videos.
+            self?.check = nil
+            body()
+        }
+        check = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
     }
 
     /// Diagnostic snapshot of each wallpaper window (used by `--diagnostics`).
@@ -122,6 +172,8 @@ final class DesktopWindowController {
             old.forEach { ($0.contentView as? PausableWallpaper)?.setPaused(true) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { old.forEach { $0.orderOut(nil) } }
         } else {
+            setPaused(PauseController.shared.isPaused)
+            old.forEach { ($0.contentView as? PausableWallpaper)?.setPaused(true) }
             old.forEach { $0.orderOut(nil) }
         }
     }
@@ -155,6 +207,7 @@ final class DesktopWindowController {
         let paused = PauseController.shared.isPaused
         // The same video on two screens is heard once.
         var heard = Set<UUID>()
+        var problem: String?
 
         for screen in Self.screens(settings) {
             let frame = screen.frame
@@ -189,7 +242,6 @@ final class DesktopWindowController {
                     frame: contentFrame
                 )
                 videoView.autoresizingMask = [.width, .height]
-                videoView.onStatus = { [weak self] text in self?.onStatus?(text) }
                 videoView.onFailed = { [weak self] in self?.videoFailed(item) }
                 videoView.setPaused(paused)
                 window.contentView = videoView
@@ -202,13 +254,14 @@ final class DesktopWindowController {
                 animatedView.setPaused(paused)
                 window.contentView = animatedView
                 if let item = resolved.video, !(item.isPhoto && item.fileExists) {
-                    onStatus?(failures[item.path] == nil
+                    problem = failures[item.path] == nil
                         ? L("File not found: %@", item.title)
-                        : L("This video doesn't play, so you see a template for now: %@", item.title))
+                        : L("This video doesn't play, so you see a template for now: %@", item.title)
                 }
             }
 
             windows.append(window)
         }
+        onProblem?(problem)
     }
 }

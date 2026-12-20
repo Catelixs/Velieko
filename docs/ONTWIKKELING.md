@@ -61,6 +61,12 @@ Is **Lock screen** aan, dan zet de app een stilstaand beeld van je wallpaper als
 
 **Bewegend lockscreen** en **Screensaver** (allebei standaard uit) gaan een stap verder. Een app mag zelf niets over het vergrendelscherm tekenen. Daarom maakt de app een korte video van je wallpaper en laat macOS die zelf afspelen, op de plek van een Apple-video die je niet hebt gedownload. Er wordt niets van Apple overschreven. De app zet op de video het label `SourceURL` dat macOS bij die plek verwacht; zonder dat label haalt macOS zijn eigen video op en vervangt het de onze (zo bleef het lockscreen tot en met 0.7 donker). Een eigen label laat zien dat het bestand nog van ons is; zo niet, dan wordt het opnieuw gemaakt. Bij uitschakelen verdwijnt de video en komt je eigen keuze terug. Apple documenteert dit niet, dus een macOS-update kan het laten stoppen.
 
+Twee dingen die makkelijk weer stuk gaan:
+
+- **De film moet twee tijdlagen hebben** (`SystemMovieFormat`, `kVTCompressionPropertyKey_BaseLayerFrameRate`). Bij ontwaken en na de screensaver laat Apple's speler de film uitlopen, en daarvoor slaat hij beelden over waar geen ander beeld van afhangt. Zonder die lagen (tot en met 1.0.0) geeft de speler bij de eerste keer stoppen `VideoSampleReadingErrors Code=4` en speelt daarna nooit meer: een stilstaand of zwart lockscreen. Controle: in het bestand staat `tscl`.
+- **Lange video's worden ingekort** (`LoopFinder`): duurt een video langer dan 60 seconden, dan zoekt de app tussen 15 en 90 seconden waar het beeld weer op het begin lijkt en knipt daar. Zonder herhaling wordt de film 59 seconden. De naad is altijd een overvloei van 1 seconde. Dit geldt alleen voor lockscreen en screensaver; het bureaublad speelt de hele video.
+- **Nooit wisselen achter het vergrendelscherm**: daarvoor moet `WallpaperAgent` opnieuw starten. De app wacht tot je ontgrendeld hebt, en kijkt na 4 seconden of macOS de keuze heeft bewaard.
+
 ## Bouwen en starten
 
 Je hebt geen volledige Xcode nodig; de Command Line Tools zijn genoeg.
@@ -93,6 +99,7 @@ De app is nagekeken op onnodig CPU-, geheugen- en schijfgebruik:
 - **Instellingenwijzigingen** bouwen alleen een nieuw wallpaper-venster/player als iets relevant verandert; een wijziging in bijv. pauzeregels of UI-instellingen raakt het wallpaper niet aan.
 - **Voorbeeld** pauzeert de previewspeler en animaties zodra het instellingenvenster verborgen, geminimaliseerd of bedekt is.
 - **Sneeuw, sterren en lichtdeeltjes** zijn kleine plaatjes die macOS zelf beweegt, op hooguit 30 beelden per seconde. Ze stoppen als het venster verborgen, geminimaliseerd of bedekt is.
+- **Geheugen**: zonder open venster gebruikt de app rond 48 MB (gemeten met een video van 1080p). Het venster wordt pas gevuld als je het opent en het voorbeeld laat zijn video los als je het sluit. Een verborgen wallpaper staat stil en maakt geen geluid.
 - **Lockscreen-beeld en -video** worden alleen opnieuw gemaakt als de wallpaper echt verandert. Het rekenwerk voor het beeld gebeurt op de achtergrond; de app bewaart enkele recente beelden.
 
 ## Als er iets misgaat
@@ -100,6 +107,9 @@ De app is nagekeken op onnodig CPU-, geheugen- en schijfgebruik:
 - **Beschadigde instellingen**: de app gebruikt de reservekopie `settings-backup.json` en bewaart het kapotte bestand als `settings-damaged.json`.
 - **Video speelt niet af**: de app probeert het nog één keer en toont daarna een geanimeerde wallpaper, zodat je geen zwart scherm krijgt.
 - **Twee keer achter elkaar gestopt vlak na het starten**: de app start veilig met het sjabloon Space. Bewegend lockscreen en screensaver gaan dan uit; je videolijst blijft staan.
+- **Terug uit sluimer, vergrendeling of screensaver**: de app kijkt na 1,5 seconde of elke video echt loopt en start hem anders opnieuw (`DesktopWindowController.recover`). Wat tijdens de sluimer misging, telt niet mee als "video speelt niet af".
+- **Snel wisselen**: alleen de laatste keuze telt. De film voor lockscreen en screensaver wordt pas gemaakt als je 0,8 seconde niets anders kiest, en plekken van films die niet meer nodig zijn komen meteen vrij.
+- **Lockscreen of screensaver lukt niet**: de app probeert het nog twee keer en daarna opnieuw als het scherm terugkomt. Zolang het niet lukt staat dat onderin het venster; wat er stond blijft staan.
 - **Crash**: macOS start de app opnieuw als die via "Open when I log in" is gestart.
 - **Slaapstand**: na het ontwaken speelt de wallpaper weer verder.
 

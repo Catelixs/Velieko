@@ -39,9 +39,12 @@ final class PauseController {
     /// Called whenever the paused state or the reason changes.
     var onChange: ((Bool, String) -> Void)?
 
+    /// Called when the screen is back: after sleep, the lock screen or the screen saver.
+    var onReturn: (() -> Void)?
+
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
-    private var screenLocked = false
+    private(set) var screenLocked = false
     private var lastNotified: String?
     private var batteryCache: (value: Bool, at: Date)?
 
@@ -51,6 +54,20 @@ final class PauseController {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         screenLocked = (session?["CGSSessionScreenIsLocked"] as? Bool) ?? false
 
+        #if DEBUG
+        // `--simulate-lock <file>`: behave as if the lock screen is showing until the file exists.
+        if let i = CommandLine.arguments.firstIndex(of: "--simulate-lock"), i + 1 < CommandLine.arguments.count {
+            let key = CommandLine.arguments[i + 1]
+            screenLocked = true
+            Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] timer in
+                guard FileManager.default.fileExists(atPath: key) else { return }
+                timer.invalidate()
+                self?.screenLocked = false
+                self?.refresh(force: true)
+                self?.onReturn?()
+            }
+        }
+        #endif
         let distributed = DistributedNotificationCenter.default()
         observers.append(distributed.addObserver(
             forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
@@ -63,6 +80,13 @@ final class PauseController {
         ) { [weak self] _ in
             self?.screenLocked = false
             self?.refresh(force: true)
+            self?.onReturn?()
+        })
+        observers.append(distributed.addObserver(
+            forName: NSNotification.Name("com.apple.screensaver.didstop"), object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.refresh(force: true)
+            self?.onReturn?()
         })
 
         let workspace = NSWorkspace.shared.notificationCenter
@@ -72,13 +96,16 @@ final class PauseController {
             NSWorkspace.didHideApplicationNotification,
             NSWorkspace.didLaunchApplicationNotification,
             NSWorkspace.didTerminateApplicationNotification,
-            // Makes sure the wallpaper plays again after sleep.
-            NSWorkspace.didWakeNotification,
-            NSWorkspace.screensDidWakeNotification,
             NSWorkspace.didUnhideApplicationNotification
         ] {
             observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.refresh(force: true)
+            })
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.refresh(force: true)
+                self?.onReturn?()
             })
         }
 

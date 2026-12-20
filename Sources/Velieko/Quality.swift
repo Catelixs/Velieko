@@ -156,22 +156,28 @@ final class LighterCopy: @unchecked Sendable {
     enum Outcome { case done, failed, cancelled }
 
     private let asset: AVAsset
-    private let track: AVAssetTrack
+    private let tracks: [AVAssetTrack]
     private let sound: (track: AVAssetTrack, format: CMFormatDescription)?
     private let composition: AVVideoComposition
     private let bitRate: Double
+    private let compression: [String: Any]
     private let lock = NSLock()
     private var stopped = false
 
     /// `nil` when there is no video to copy, or its sound cannot be taken over.
-    init?(of asset: AVAsset, quality: Quality, withSound: Bool) async {
-        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
-              let (natural, nominal, dataRate) = try? await track.load(.naturalSize, .nominalFrameRate, .estimatedDataRate),
+    /// `forSystem`: made for macOS' own player, see `SystemMovieFormat`.
+    /// `fade`: the last seconds turn into the second video track.
+    init?(of asset: AVAsset, quality: Quality, withSound: Bool, forSystem: Bool = false, fade: Double = 0) async {
+        guard let tracks = try? await asset.loadTracks(withMediaType: .video), let track = tracks.first,
+              let (natural, nominal, dataRate, turn) = try? await track.load(.naturalSize, .nominalFrameRate, .estimatedDataRate, .preferredTransform),
               let composition = try? await AVMutableVideoComposition.videoComposition(withPropertiesOf: asset) else { return nil }
         let height = Double(min(natural.width, natural.height)), fps = Double(nominal)
         guard height > 0 else { return nil }
         let shrink = quality.height > 0 ? min(1, Double(quality.height) / height) : 1
-        let full = composition.renderSize
+        // A phone video is stored on its side with a note to turn it. The size
+        // suggested for a cut video ignores that note.
+        let turned = CGRect(origin: .zero, size: natural).applying(turn).size
+        let full = CGSize(width: abs(turned.width), height: abs(turned.height))
         // Video needs even sizes.
         composition.renderSize = CGSize(width: (full.width * shrink / 2).rounded() * 2, height: (full.height * shrink / 2).rounded() * 2)
         if shrink < 1 {
@@ -184,6 +190,25 @@ final class LighterCopy: @unchecked Sendable {
                 }
             }
         }
+        if fade > 0, tracks.count > 1, let end = composition.instructions.last?.timeRange.end,
+           let first = (composition.instructions.first as? AVMutableVideoCompositionInstruction)?.layerInstructions.first {
+            var transform = CGAffineTransform.identity
+            _ = first.getTransformRamp(for: .zero, start: &transform, end: nil, timeRange: nil)
+            let length = CMTime(seconds: fade, preferredTimescale: 60_000), start = end - length
+            func layer(_ track: AVAssetTrack) -> AVMutableVideoCompositionLayerInstruction {
+                let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+                layer.setTransform(transform, at: .zero)
+                return layer
+            }
+            let alone = AVMutableVideoCompositionInstruction(), both = AVMutableVideoCompositionInstruction()
+            alone.timeRange = CMTimeRange(start: .zero, end: start)
+            alone.layerInstructions = [layer(track)]
+            both.timeRange = CMTimeRange(start: start, end: end)
+            let leaving = layer(track) // on top
+            leaving.setOpacityRamp(fromStartOpacity: 1, toEndOpacity: 0, timeRange: both.timeRange)
+            both.layerInstructions = [leaving, layer(tracks[1])]
+            composition.instructions = [alone, both]
+        }
         let rate = max(quality.fps > 0 && fps > 0 ? min(Double(quality.fps), fps) : fps, 1)
         // Otherwise the frames keep following the original video.
         composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
@@ -192,6 +217,7 @@ final class LighterCopy: @unchecked Sendable {
         let pixels = Double(composition.renderSize.width * composition.renderSize.height)
         let original = dataRate > 0 ? Double(dataRate) : .infinity
         bitRate = max(400_000, min(original, pixels * rate * 0.08))
+        compression = forSystem ? SystemMovieFormat.compression(size: composition.renderSize, framesPerSecond: rate) : [:]
 
         var sound: (track: AVAssetTrack, format: CMFormatDescription)?
         if withSound, let track = try? await asset.loadTracks(withMediaType: .audio).first {
@@ -199,7 +225,7 @@ final class LighterCopy: @unchecked Sendable {
             sound = (track, format)
         }
         self.asset = asset
-        self.track = track
+        self.tracks = fade > 0 ? tracks : [track]
         self.sound = sound
         self.composition = composition
     }
@@ -210,7 +236,7 @@ final class LighterCopy: @unchecked Sendable {
     func write(to file: URL, type: AVFileType) async -> Outcome {
         guard let reader = try? AVAssetReader(asset: asset), let writer = try? AVAssetWriter(outputURL: file, fileType: type) else { return .failed }
 
-        let picture = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
+        let picture = AVAssetReaderVideoCompositionOutput(videoTracks: tracks, videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         ])
         picture.videoComposition = composition
@@ -219,7 +245,7 @@ final class LighterCopy: @unchecked Sendable {
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: Int(composition.renderSize.width),
             AVVideoHeightKey: Int(composition.renderSize.height),
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: Int(bitRate)]
+            AVVideoCompressionPropertiesKey: compression.merging([AVVideoAverageBitRateKey: Int(bitRate)]) { _, new in new }
         ])
         pictureInput.expectsMediaDataInRealTime = false
         guard reader.canAdd(picture), writer.canAdd(pictureInput) else { return .failed }

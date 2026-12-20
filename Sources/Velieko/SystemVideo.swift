@@ -2,6 +2,26 @@ import AppKit
 import AVFoundation
 import Metal
 import QuartzCore
+import VideoToolbox
+
+/// What macOS' own wallpaper player needs from a movie.
+///
+/// When the screen wakes or the screen saver stops, that player slows the movie
+/// down to a stop, and for that it drops frames nothing else depends on. Only a
+/// movie stored in two layers tells it which frames those are. With any other
+/// movie the player gives up for good the first time it has to stop: the lock
+/// screen then stays frozen or black until the Mac restarts.
+enum SystemMovieFormat {
+    static func compression(size: CGSize, framesPerSecond: Double) -> [String: Any] {
+        let key = kVTCompressionPropertyKey_BaseLayerFrameRate as String
+        var supported: CFDictionary?
+        VTCopySupportedPropertyDictionaryForEncoder(width: Int32(size.width), height: Int32(size.height), codecType: kCMVideoCodecType_HEVC,
+                                                    encoderSpecification: nil, encoderIDOut: nil, supportedPropertiesOut: &supported)
+        // Asking an encoder for something it does not know ends the app.
+        guard let supported = supported as? [String: Any], supported[key] != nil else { return [:] }
+        return [key: framesPerSecond / 2, AVVideoExpectedSourceFrameRateKey: framesPerSecond]
+    }
+}
 
 /// Renders the current wallpaper to a short looping HEVC movie, so macOS itself
 /// can play it on the lock screen and as the screen saver.
@@ -39,18 +59,37 @@ final class WallpaperMovieExporter {
         let length = CMTimeGetSeconds(duration)
         let end = item.trimEnd > item.trimStart ? min(item.trimEnd, length) : length
         let start = min(max(item.trimStart, 0), max(end - 0.1, 0))
-        let range = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
-                                end: CMTime(seconds: end, preferredTimescale: 600))
+        func range(_ from: Double, _ to: Double) -> CMTimeRange {
+            CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 60_000), end: CMTime(seconds: to, preferredTimescale: 60_000))
+        }
+        let cut = await LoopFinder.cut(asset, track, from: start, to: end) { [weak self] in self?.cancelled ?? true }
+        guard !cancelled else { return false }
         let composition = AVMutableComposition()
-        guard let output = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
-              (try? output.insertTimeRange(range, of: track, at: .zero)) != nil else { return false }
-        output.preferredTransform = transform
-        if speed > 0, abs(speed - 1) > 0.02 {
-            output.scaleTimeRange(CMTimeRange(start: .zero, duration: range.duration),
-                                  toDuration: CMTimeMultiplyByFloat64(range.duration, multiplier: 1 / speed))
+        func add(_ range: CMTimeRange, at time: CMTime) -> Bool {
+            guard let output = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+                  (try? output.insertTimeRange(range, of: track, at: time)) != nil else { return false }
+            output.preferredTransform = transform
+            return true
+        }
+        let rate = speed > 0 ? speed : 1
+        var fade = 0.0
+        switch cut {
+        case .whole:
+            guard add(range(start, end), at: .zero) else { return false }
+        case let .after(seconds):
+            // Starts a second in. The last second turns into the one that was
+            // skipped, so the end runs straight on into the beginning.
+            let main = range(start + LoopFinder.fade, start + seconds + LoopFinder.fade)
+            let opening = range(start, start + LoopFinder.fade)
+            guard add(main, at: .zero), add(opening, at: main.duration - opening.duration) else { return false }
+            fade = LoopFinder.fade / rate
+        }
+        if abs(rate - 1) > 0.02 {
+            let all = CMTimeRange(start: .zero, duration: composition.duration)
+            composition.scaleTimeRange(all, toDuration: CMTimeMultiplyByFloat64(all.duration, multiplier: 1 / rate))
         }
         // Sound is left out on purpose: a lock screen must stay silent.
-        guard !cancelled, let copy = await LighterCopy(of: composition, quality: quality, withSound: false) else { return false }
+        guard !cancelled, let copy = await LighterCopy(of: composition, quality: quality, withSound: false, forSystem: true, fade: fade) else { return false }
         self.copy = copy
         if cancelled { return false }
         return await copy.write(to: url, type: .mov) == .done
@@ -71,7 +110,8 @@ final class WallpaperMovieExporter {
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 24_000_000]
+            AVVideoCompressionPropertiesKey: SystemMovieFormat.compression(size: Self.size, framesPerSecond: Double(Self.framesPerSecond))
+                .merging([AVVideoAverageBitRateKey: 24_000_000]) { _, new in new }
         ])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -161,11 +201,11 @@ enum SystemVideoSource {
     var key: String {
         switch self {
         case let .video(item, speed, quality):
-            return "video|2|\(item.path)|\(item.trimStart)|\(item.trimEnd)|\(String(format: "%.2f", speed))|\(quality.height)|\(quality.fps)"
+            return "video|4|\(item.path)|\(item.trimStart)|\(item.trimEnd)|\(String(format: "%.2f", speed))|\(quality.height)|\(quality.fps)"
         case let .drawn(template, part):
             let light = template.livesThroughDay ? part.rawValue : "off"
-            guard let photo = template.photo else { return "template|1|\(template.id)|\(light)" }
-            return "photo|1|\(photo.path)|\(template.animation.rawValue)|\(template.amount)|\(template.zooms)|\(light)"
+            guard let photo = template.photo else { return "template|2|\(template.id)|\(light)" }
+            return "photo|2|\(photo.path)|\(template.animation.rawValue)|\(template.amount)|\(template.zooms)|\(light)"
         }
     }
 }
@@ -357,23 +397,48 @@ final class SystemVideoController {
 
     private var state = State()
     private var exporter: WallpaperMovieExporter?
+    /// Starts after a short pause, or checks or repeats something later.
+    private var start: DispatchWorkItem?
+    private var check: DispatchWorkItem?
+    private var failures = 0
     /// What is being made now, for which set of places.
     private var pending: [String]?
     /// Movies that are ready but wait for the other one.
     private var made: [String: String] = [:]
+    /// Something was left undone: making it failed (often because the Mac went
+    /// to sleep), or it was ready while the lock screen was showing.
+    private(set) var isUnfinished = false
+    /// Keeps the Mac awake while a movie is being made.
+    private var activity: NSObjectProtocol?
+    /// macOS' wallpaper process starts again after a change. Doing that behind
+    /// the lock screen leaves it black.
+    var isLocked: () -> Bool = { false }
     var onStatus: ((String) -> Void)?
+    /// What keeps going wrong, or nil once it works.
+    var onProblem: ((String?) -> Void)?
 
     init() {
         if let data = try? Data(contentsOf: stateURL), let saved = try? JSONDecoder().decode(State.self, from: data) {
             state = saved
         }
+        #if DEBUG
+        Self.forTest = self
+        #endif
     }
+
+    #if DEBUG
+    static weak var forTest: SystemVideoController?
+    var lockKey: String? { state.lock?.key }
+    var saverKey: String? { state.saver?.key }
+    var madeKeys: [String] { Array(made.keys) }
+    var isBusy: Bool { pending != nil }
+    #endif
 
     var isSupported: Bool {
         FileManager.default.fileExists(atPath: videos.path) && WallpaperIndex.read() != nil
     }
     var diagnostics: [String: Any] {
-        ["lock": state.lock?.assetID ?? "", "saver": state.saver?.assetID ?? "", "rendering": pending != nil,
+        ["lock": state.lock?.assetID ?? "", "saver": state.saver?.assetID ?? "", "rendering": pending != nil, "unfinished": isUnfinished,
          "filesAreOurs": state.movies.allSatisfy { AssetFile.isOurs(file($0.assetID)) }]
     }
 
@@ -388,31 +453,57 @@ final class SystemVideoController {
     func apply(settings: WallpaperSettings) {
         let lock = settings.liveLockScreen && settings.onLock ? SystemVideoSource(settings.lockContent, settings: settings) : nil
         let saver = settings.useAsScreenSaver ? SystemVideoSource(settings.saverContent, settings: settings) : nil
+        isUnfinished = false
         guard lock != nil || saver != nil else {
             cancelExport()
+            onProblem?(nil)
             if !state.movies.isEmpty { commit(lock: nil, saver: nil) }
             return
         }
         guard isSupported else {
-            onStatus?(L("macOS has no moving wallpapers ready on this Mac yet"))
+            onProblem?(L("macOS has no moving wallpapers ready on this Mac yet"))
             return
         }
         let wanted = [lock?.key ?? "", saver?.key ?? ""]
         guard pending != wanted else { return }
         cancelExport()
-        make(lock: lock, saver: saver, wanted: wanted)
+        failures = 0
+        pending = wanted
+        // Someone trying out wallpapers: only the one they stop at is made.
+        after(0.8, &start) { [weak self] in self?.make(lock: lock, saver: saver, wanted: wanted) }
+    }
+
+    private func after(_ seconds: Double, _ slot: inout DispatchWorkItem?, _ body: @escaping () -> Void) {
+        slot?.cancel()
+        let item = DispatchWorkItem(block: body)
+        slot = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
+    }
+
+    /// Gives back the places of movies that are no longer wanted. Without this
+    /// the few places there are would run out when switching quickly.
+    private func forgetMovies(except wanted: [String]) {
+        for (key, id) in made where !wanted.contains(key) {
+            made[key] = nil
+            if !state.movies.contains(where: { $0.assetID == id }), AssetFile.isOurs(file(id)) { try? FileManager.default.removeItem(at: file(id)) }
+        }
     }
 
     /// Makes the movies that are missing one by one, then uses them together.
     private func make(lock: SystemVideoSource?, saver: SystemVideoSource?, wanted: [String]) {
+        forgetMovies(except: wanted)
         guard let source = [lock, saver].compactMap({ $0 }).first(where: { movie(for: $0.key) == nil }) else {
             pending = nil
             let new = (lock: lock.flatMap { movie(for: $0.key) }, saver: saver.flatMap { movie(for: $0.key) })
-            if new.lock != state.lock || new.saver != state.saver || !isStillSelected() { commit(lock: new.lock, saver: new.saver) }
+            endActivity()
+            onProblem?(nil)
+            guard new.lock != state.lock || new.saver != state.saver || !isStillSelected() else { return }
+            if isLocked() { isUnfinished = true } else { commit(lock: new.lock, saver: new.saver) }
             return
         }
         pending = wanted
         onStatus?(L("Preparing lock screen and screen saver…"))
+        if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Making the lock screen movie") }
         let exporter = WallpaperMovieExporter()
         self.exporter = exporter
         let temporary = support.appendingPathComponent("system-video-\(UUID().uuidString).mov")
@@ -420,25 +511,37 @@ final class SystemVideoController {
             guard let self else { return }
             defer { try? FileManager.default.removeItem(at: temporary) }
             self.exporter = nil
-            guard ok, let id = self.freeAssetID() else { return self.failed() }
+            guard ok, let id = self.freeAssetID() else { return self.failed(lock, saver, wanted) }
             AssetFile.mark(temporary, address: AssetFile.addresses()[id])
             do {
                 try? FileManager.default.removeItem(at: self.file(id)) // only ever our own, see `freeAssetID`
                 try FileManager.default.moveItem(at: temporary, to: self.file(id))
             } catch {
-                return self.failed()
+                return self.failed(lock, saver, wanted)
             }
             self.made[source.key] = id
             // Never try the same movie over and over.
-            guard self.movie(for: source.key) != nil else { return self.failed() }
+            guard self.movie(for: source.key) != nil else { return self.failed(lock, saver, wanted) }
             self.make(lock: lock, saver: saver, wanted: wanted)
-            if self.pending == nil { self.onStatus?(L("Lock screen and screen saver are ready")) }
+            if self.pending == nil, !self.isUnfinished { self.onStatus?(L("Lock screen and screen saver are ready")) }
         }
     }
 
-    private func failed() {
+    private func endActivity() {
+        activity.map(ProcessInfo.processInfo.endActivity)
+        activity = nil
+    }
+
+    /// Tries twice more by itself. What was on the lock screen stays there.
+    private func failed(_ lock: SystemVideoSource?, _ saver: SystemVideoSource?, _ wanted: [String]) {
+        failures += 1
+        if failures < 3 {
+            return after(5, &start) { [weak self] in self?.make(lock: lock, saver: saver, wanted: wanted) }
+        }
         pending = nil
-        onStatus?(L("Could not make the video for the lock screen or screen saver"))
+        isUnfinished = true
+        endActivity()
+        onProblem?(L("The lock screen or screen saver could not be changed. Velieko tries again later."))
     }
 
     /// The movie for this key, if it is still there and still ours.
@@ -448,9 +551,11 @@ final class SystemVideoController {
     }
 
     private func cancelExport() {
+        start?.cancel()
         exporter?.cancel()
         exporter = nil
         pending = nil
+        endActivity()
         // A cancelled export never reaches its clean-up.
         for file in (try? FileManager.default.contentsOfDirectory(atPath: support.path)) ?? []
         where file.hasPrefix("system-video-") && file.hasSuffix(".mov") {
@@ -490,8 +595,54 @@ final class SystemVideoController {
     }
 
     private func commit(lock: Movie?, saver: Movie?) {
-        guard let index = WallpaperIndex.read() else { return }
         backUpIfNeeded()
+        guard write(lock: lock, saver: saver) else {
+            isUnfinished = true
+            onProblem?(L("The macOS setting could not be changed"))
+            return
+        }
+        let before = state
+        let old = Set(state.movies.map(\.assetID) + made.values)
+        state = State()
+        state.lock = lock
+        state.saver = saver
+        made = [:]
+        if let data = try? JSONEncoder().encode(state) { try? data.write(to: stateURL, options: .atomic) }
+        let gone = old.subtracting(state.movies.map(\.assetID))
+        for id in gone { try? FileManager.default.removeItem(at: file(id)) }
+        confirm(before, gone, triesLeft: 2)
+    }
+
+    /// macOS' own process can save its older choice over ours just when it
+    /// stops, so look whether the change is still there a little later.
+    private func confirm(_ before: State, _ gone: Set<String>, triesLeft: Int) {
+        after(4, &check) { [weak self] in
+            guard let self, triesLeft > 0 else { return }
+            guard !self.isStillSelected() || self.isUsed(gone) else { return }
+            if self.isLocked() { return self.confirm(before, gone, triesLeft: triesLeft) }
+            let now = self.state
+            // What is left of the old choice is only recognised as it was then.
+            self.state = before
+            _ = self.write(lock: now.lock, saver: now.saver)
+            self.state = now
+            self.confirm(before, gone, triesLeft: triesLeft - 1)
+        }
+    }
+
+    private func isUsed(_ ids: Set<String>) -> Bool {
+        guard !ids.isEmpty, let index = WallpaperIndex.read() else { return false }
+        var found = false
+        _ = WallpaperIndex.mapEntries(index) { entry, _ in
+            for slot in [WallpaperIndex.Slot.desktop, .idle] {
+                if let id = WallpaperIndex.configuration(WallpaperIndex.content(entry, slot))?.values["assetID"] as? String, ids.contains(id) { found = true }
+            }
+            return entry
+        }
+        return found
+    }
+
+    private func write(lock: Movie?, saver: Movie?) -> Bool {
+        guard let index = WallpaperIndex.read() else { return false }
         let updated = WallpaperIndex.mapEntries(index) { entry, path in
             var entry = entry
             for (slot, movie) in [(WallpaperIndex.Slot.desktop, lock), (.idle, saver)] {
@@ -503,17 +654,14 @@ final class SystemVideoController {
             }
             return entry
         }
-        guard WallpaperIndex.write(updated) else {
-            onStatus?(L("The macOS setting could not be changed"))
-            return
-        }
-        let old = Set(state.movies.map(\.assetID) + made.values)
-        state = State()
-        state.lock = lock
-        state.saver = saver
-        made = [:]
-        if let data = try? JSONEncoder().encode(state) { try? data.write(to: stateURL, options: .atomic) }
-        for id in old.subtracting(state.movies.map(\.assetID)) { try? FileManager.default.removeItem(at: file(id)) }
+        return WallpaperIndex.write(updated)
+    }
+
+    /// False when the picture has been thrown away since: macOS shows nothing then.
+    private func hasPicture(_ content: WallpaperIndex.Node) -> Bool {
+        guard let address = (WallpaperIndex.configuration(content)?.values["url"] as? WallpaperIndex.Node)?["relative"] as? String,
+              let url = URL(string: address), url.isFileURL else { return true }
+        return FileManager.default.fileExists(atPath: url.path)
     }
 
     /// The user's own choice for this slot, from before the app changed it.
@@ -521,7 +669,7 @@ final class SystemVideoController {
         let backup = WallpaperIndex.read(backupURL)
         for candidate in [path, ["SystemDefault"], ["AllSpacesAndDisplays"]] {
             let entry = WallpaperIndex.entry(in: backup, at: candidate)
-            if let content = WallpaperIndex.content(entry, slot), !isOurs(entry, slot) { return content }
+            if let content = WallpaperIndex.content(entry, slot), !isOurs(entry, slot), hasPicture(content) { return content }
         }
         guard slot == .desktop else { return nil }
         // The backup may date from after the first still picture; the app also

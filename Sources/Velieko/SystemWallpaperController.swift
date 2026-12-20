@@ -47,18 +47,26 @@ final class SystemWallpaperController {
         try? FileManager.default.removeItem(at: originalsURL)
     }
 
-    private func setPicture() {
+    /// macOS sometimes forgets a picture that follows quickly on another, so it
+    /// looks a moment later whether it is there.
+    private func setPicture(triesLeft: Int = 3) {
         guard let imageURL else { return }
         let wait = 2 - Date().timeIntervalSince(WallpaperIndex.lastWrite)
         guard wait <= 0 else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.1) { [weak self] in self?.setPicture() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.1) { [weak self] in self?.setPicture(triesLeft: triesLeft) }
             return
         }
         let options: [NSWorkspace.DesktopImageOptionKey: Any] = [
             .imageScaling: NSNumber(value: NSImageScaling.scaleProportionallyUpOrDown.rawValue),
             .allowClipping: true
         ]
-        for screen in NSScreen.screens where NSWorkspace.shared.desktopImageURL(for: screen) != imageURL {
+        let screens = NSScreen.screens.filter { NSWorkspace.shared.desktopImageURL(for: $0) != imageURL }
+        if !screens.isEmpty, triesLeft > 1 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                if self?.imageURL == imageURL { self?.setPicture(triesLeft: triesLeft - 1) }
+            }
+        }
+        for screen in screens {
             do {
                 try NSWorkspace.shared.setDesktopImageURL(imageURL, for: screen, options: options)
             } catch {

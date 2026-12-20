@@ -48,14 +48,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow.onLanguageChanged = { [weak self] in self?.setupMenus() }
         VideoOptimizer.shared.onReady = { [weak self] in self?.windowController.refresh() }
         VideoOptimizer.shared.onStatus = { [weak self] text in self?.settingsWindow.setStatus(text) }
+        systemVideo.isLocked = { PauseController.shared.screenLocked }
+        systemVideo.onProblem = { [weak self] text in self?.settingsWindow.setProblem(text, about: "system") }
         systemVideo.onStatus = { [weak self] text in self?.settingsWindow.setStatus(text) }
         // Themes follow the Mac when "System" is selected.
         appearanceObserver = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
             DispatchQueue.main.async { self?.settingsWindow.applyTheme() }
         }
         settingsWindow.autoConfirmShares = CommandLine.arguments.contains("--auto-confirm")
-        windowController.setStatusHandler { [weak self] text in
-            self?.settingsWindow.setStatus(text)
+        windowController.setProblemHandler { [weak self] text in
+            self?.settingsWindow.setProblem(text, about: "desktop")
         }
 
         // Smart pause: freeze/resume the wallpaper views when the state changes.
@@ -65,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.windowController.setPaused(paused)
             self?.updateStatusMenuItem()
         }
+        PauseController.shared.onReturn = { [weak self] in self?.screenReturned() }
         PauseController.shared.start()
 
         // Global hotkeys.
@@ -483,6 +486,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let timer = Timer(fire: DayPart.nextChange(after: Date()).addingTimeInterval(1), interval: 0, repeats: false) { [weak self] _ in self?.applySettings() }
         RunLoop.main.add(timer, forMode: .common)
         dayTimer = timer
+    }
+
+    /// The screen is back after sleep, the lock screen or the screen saver.
+    private func screenReturned() {
+        windowController.recover()
+        if systemVideo.isUnfinished, !PauseController.shared.screenLocked { applyLockScreen(VideoStore.shared.settings) }
     }
 
     @objc private func checkTime() {

@@ -11,7 +11,6 @@ final class VideoWallpaperView: NSView, PausableWallpaper {
     private var hasStarted = false
     private var isPaused = false
 
-    var onStatus: ((String) -> Void)?
     /// Called once when the video cannot be played (any more).
     var onFailed: (() -> Void)?
     private var hasFailed = false
@@ -41,6 +40,9 @@ final class VideoWallpaperView: NSView, PausableWallpaper {
         self.speed = speed
         super.init(frame: frameRect)
         wantsLayer = true
+        #if DEBUG
+        Self.all.add(self)
+        #endif
         setupPlayer()
     }
 
@@ -75,7 +77,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper {
     func update(muted: Bool, volume: Double, speed: Double) {
         self.muted = muted
         self.volume = volume
-        player.isMuted = muted
+        player.isMuted = muted || Self.isSilentTest
         player.volume = muted ? 0 : Float(volume)
         guard speed != self.speed else { return }
         self.speed = speed
@@ -103,6 +105,30 @@ final class VideoWallpaperView: NSView, PausableWallpaper {
         return state
     }
 
+    /// Where the video is now; nil while it is meant to stand still.
+    var position: Double? { hasStarted && !isPaused && !hasFailed ? CMTimeGetSeconds(player.currentTime()) : nil }
+
+    /// After sleep macOS can leave a player that says it plays, but stands
+    /// still or has nothing to show.
+    func isStuck(since earlier: Double) -> Bool {
+        guard let position else { return false }
+        return !playerLayer.isReadyForDisplay || !position.isFinite || abs(position - earlier) < 0.01
+    }
+
+    #if DEBUG
+    /// `SILENT=1`: tests make no sound on the Mac they run on.
+    private static let isSilentTest = ProcessInfo.processInfo.environment["SILENT"] != nil
+    private static let all = NSHashTable<VideoWallpaperView>.weakObjects()
+    /// Every player that can be heard, also one that was left behind.
+    static var heard: [String] { autoreleasepool { all.allObjects.filter { $0.player.rate > 0 && $0.player.volume > 0 }.map(\.fileURL.lastPathComponent) } }
+    static var alive: Int { autoreleasepool { all.allObjects.count } }
+
+    /// What macOS can do during sleep: the player stops, nobody is told.
+    func stallForTest() { looper?.disableLooping(); player.removeAllItems() }
+    #else
+    private static let isSilentTest = false
+    #endif
+
     private func play() {
         guard !isPaused else { return }
         player.play()
@@ -110,7 +136,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper {
     }
 
     private func setupPlayer() {
-        player.isMuted = muted
+        player.isMuted = muted || Self.isSilentTest
         player.volume = muted ? 0 : Float(volume)
 
         playerLayer.player = player

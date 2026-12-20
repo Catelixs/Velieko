@@ -22,9 +22,15 @@ final class SelfTest {
             check(!NSApp.isActive, "app is in the background")
         }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("language", testLanguage),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("language", testLanguage),
                              ("add", testAddAndRemove), ("close", testClose)]
-        where environment["SELFTEST"] == nil || environment["SELFTEST"] == name { test() }
+        where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
+            autoreleasepool { test() }
+            wait(3) { VideoWallpaperView.alive <= 2 }
+            // One on the desktop of each screen and one in the preview.
+            let most = WallpaperScreen.all.count + 1
+            check(VideoWallpaperView.alive <= most, "\(name): no old players kept (\(VideoWallpaperView.alive))")
+        }
         check(Updater.isNewer("0.10.0", than: "0.9.2") && Updater.isNewer("1.0", than: "0.9")
               && !Updater.isNewer("0.6.0", than: "0.6.0") && !Updater.isNewer("0.5.9", than: "0.6.0"), "compare versions")
         lines.append(String(format: "slowest click: %.0f ms (%@)", slowest.ms, slowest.name))
@@ -40,8 +46,11 @@ final class SelfTest {
     private func wait(_ seconds: Double = 0.15, until done: () -> Bool = { false }) {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end, !done() {
-            while let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.01), inMode: .default, dequeue: true) {
-                NSApp.sendEvent(event)
+            // The normal loop of an app also lets go of old objects each round.
+            autoreleasepool {
+                while let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.01), inMode: .default, dequeue: true) {
+                    NSApp.sendEvent(event)
+                }
             }
         }
     }
@@ -296,6 +305,152 @@ final class SelfTest {
         press("save")
         expect([file, file], "both the same again")
         check(!saved.perDisplay && saved.screenAssignments.isEmpty, "no separate choices left")
+    }
+
+    /// The screen comes back after sleep or the screen saver.
+    private func testRecover() {
+        func view() -> NSView? {
+            NSApp.windows.filter { $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && $0.isVisible }.compactMap(\.contentView)
+                .last { $0 is VideoWallpaperView || $0 is WallpaperView }
+        }
+        func video() -> VideoWallpaperView? { view() as? VideoWallpaperView }
+        func moves() -> Bool {
+            guard let before = video()?.position else { return false }
+            wait(0.5)
+            return video()?.isStuck(since: before) == false
+        }
+        wait(10) { moves() }
+        guard let first = video(), moves() else { return check(false, "recover: no video on the desktop") }
+        PauseController.shared.onReturn?()
+        wait(3.5)
+        check(video() === first && moves(), "a video that plays is left alone after wake")
+        first.stallForTest()
+        wait(0.5)
+        check(!moves(), "the test stops the video")
+        PauseController.shared.onReturn?()
+        // `refresh` is not called here, so only the check itself can notice it.
+        wait(10) { video() !== first && moves() }
+        check(video() !== first && moves(), "a video that stood still starts again after wake")
+        for _ in 0..<2 {
+            let failing = video()
+            failing?.onFailed?()
+            wait(6) { view() !== failing && view() != nil }
+            wait(0.6)
+        }
+        check(view() is WallpaperView, "a video that keeps failing is replaced")
+        PauseController.shared.onReturn?()
+        wait(10) { moves() }
+        check(moves(), "and gets a new chance after wake")
+    }
+
+    /// Trying out wallpapers as fast as the mouse goes: the last one counts.
+    private func testQuickSwitching() {
+        tab(0)
+        let videos = saved.playlist.filter { !$0.isPhoto }
+        guard videos.count > 1 else { return check(false, "quick: needs two videos") }
+        func state() -> [String: Any]? {
+            (desktop as? VideoWallpaperView)?.diagnosticState() ?? (desktop as? WallpaperView)?.diagnosticState()
+        }
+        for round in 0..<3 {
+            for number in 0..<8 {
+                let isVideo = number % 3 != 0
+                let view = isVideo ? card(.video(videos[number % videos.count].id)) : card(.template(WallpaperTemplates.all[number % WallpaperTemplates.all.count].id))
+                view?.onClick?(view!)
+                host.save()
+                wait(round == 0 ? 0 : 0.05 * Double(round * number))
+            }
+            let last = videos[round % videos.count]
+            let view = card(.video(last.id))
+            view?.onClick?(view!)
+            host.save()
+            let name = URL(fileURLWithPath: last.path).lastPathComponent
+            wait(8) { state()?["playback"] as? String == "playing" }
+            let before = (desktop as? VideoWallpaperView)?.position ?? -1
+            wait(0.5)
+            check(saved.selectedVideoID == last.id && (desktop as? VideoWallpaperView)?.isStuck(since: before) == false, "quick switching \(round + 1): \(name) moves on the desktop")
+            let windows = NSApp.windows.filter { $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && $0.isVisible }.count
+            check(windows == 1, "quick switching \(round + 1): no old windows left (\(windows))")
+        }
+    }
+
+    /// The same for the lock screen and screen saver, which take a while to make
+    /// and have only a few places.
+    private func testQuickLock() {
+        guard let system = SystemVideoController.forTest, system.isSupported, let video = saved.playlist.last(where: { !$0.isPhoto }) else { return check(false, "quick lock: not possible here") }
+        let before = saved
+        func use(_ speed: Double) {
+            VideoStore.shared.update {
+                $0.target = .both
+                $0.liveLockScreen = true
+                $0.useAsScreenSaver = true
+                $0.lockWallpaper = video.id.uuidString
+                $0.saverWallpaper = WallpaperSettings.Choice.template(WallpaperTemplates.all[Int(speed * 10) % 2].id)
+                if let i = $0.playlist.firstIndex(where: { $0.id == video.id }) { $0.playlist[i].speed = speed }
+            }
+            host.scheduleRefresh()
+        }
+        // Each time the first of two movies is ready, something else is chosen.
+        for round in 0..<6 {
+            let speed = String(format: "|%.2f|", 1.1 + Double(round) / 10)
+            use(1.1 + Double(round) / 10)
+            wait(2) { system.isBusy }
+            wait(30) { system.madeKeys.contains { $0.contains(speed) } || !system.isBusy }
+            check(system.madeKeys.contains { $0.contains(speed) }, "quick lock \(round + 1): first movie is made")
+        }
+        for round in 0..<5 { use(1.75 + Double(round) / 100) }
+        use(1.95)
+        let start = Date()
+        wait(120) { system.lockKey?.contains("|1.95|") == true }
+        check(system.lockKey?.contains("|1.95|") == true && system.saverKey != nil && system.madeKeys.isEmpty, "quick lock: the last choice is on the lock screen (\(Int(Date().timeIntervalSince(start))) s)")
+        VideoStore.shared.update { $0 = before }
+        host.scheduleRefresh()
+        wait(6) { system.lockKey == nil }
+        check(system.lockKey == nil && system.saverKey == nil, "quick lock: off again")
+    }
+
+    /// Only the wallpaper on the desktop is heard, and nothing when it is hidden.
+    private func testSound() {
+        tab(0)
+        let videos = saved.playlist.filter { !$0.isPhoto }
+        guard videos.count > 1 else { return check(false, "sound: needs two videos") }
+        VideoStore.shared.update { s in
+            s.muted = false
+            for i in s.playlist.indices { s.playlist[i].volume = 0.5 }
+        }
+        host.reloadFromStore()
+        func name(_ item: VideoItem) -> String { URL(fileURLWithPath: item.path).lastPathComponent }
+        func use(_ view: WallpaperCardView?) { view?.onClick?(view!); host.save() }
+        for item in [videos[0], videos[1], videos[0]] {
+            use(card(.video(item.id)))
+            wait(8) { (self.desktop as? VideoWallpaperView)?.diagnosticState()["playback"] as? String == "playing" && VideoWallpaperView.heard.count == 1 }
+            wait(0.6)
+            let shown = (desktop as? VideoWallpaperView)?.diagnosticState()["file"] as? String
+            check(VideoWallpaperView.heard.count == 1 && VideoWallpaperView.heard.first == shown, "sound: only \(name(item)) (\(VideoWallpaperView.heard))")
+        }
+        for number in 0..<10 { autoreleasepool { use(card(.video(videos[number % 2].id))) }; wait(0.05) }
+        wait(8) { (self.desktop as? VideoWallpaperView)?.diagnosticState()["playback"] as? String == "playing" }
+        wait(1.5)
+        check(VideoWallpaperView.heard.count == 1, "sound: one video after quick switching (\(VideoWallpaperView.heard.count))")
+        host.isListening = true
+        wait(5) { VideoWallpaperView.heard.count == 1 }
+        wait(0.5)
+        // Behind another window the preview stands still, so it is silent too.
+        let inView = window.occlusionState.contains(.visible)
+        check(VideoWallpaperView.heard.count == (inView ? 1 : 0), "sound: only the preview while listening (in view: \(inView))")
+        host.isListening = false
+        wait(0.5)
+        NSApp.sendAction(Selector(("toggleWallpaper")), to: NSApp.delegate, from: nil)
+        wait(0.6)
+        check(VideoWallpaperView.heard.isEmpty, "sound: silent when hidden")
+        PauseController.shared.refresh(force: true)
+        wait(0.4)
+        check(VideoWallpaperView.heard.isEmpty, "sound: stays silent when hidden")
+        NSApp.sendAction(Selector(("toggleWallpaper")), to: NSApp.delegate, from: nil)
+        wait(3) { VideoWallpaperView.heard.count == 1 }
+        check(VideoWallpaperView.heard.count == 1, "sound: back when shown again")
+        use(card(.template("space")))
+        wait(1.2)
+        check(VideoWallpaperView.heard.isEmpty, "sound: none with a template")
     }
 
     private func testPhoto() {

@@ -13,6 +13,25 @@ final class WallpaperPreviewView: NSView {
         didSet { if isActive != oldValue { (content as? PausableWallpaper)?.setPaused(!isActive) } }
     }
 
+    /// With the window closed there is nothing to show, so the video is let go:
+    /// a player that stands still keeps its pictures in memory.
+    var isNeeded = false {
+        didSet {
+            guard isNeeded != oldValue else { return }
+            if isNeeded {
+                if let last { show(last.shown, audible: last.audible) }
+            } else {
+                pendingUpdate?.invalidate()
+                (content as? PausableWallpaper)?.setPaused(true)
+                content?.removeFromSuperview()
+                content = nil
+                shownKey = ""
+                shownSource = ""
+            }
+        }
+    }
+    private var last: (shown: WallpaperSettings.Content, audible: Bool)?
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         translatesAutoresizingMaskIntoConstraints = false
@@ -34,6 +53,8 @@ final class WallpaperPreviewView: NSView {
     }
 
     func show(_ shown: WallpaperSettings.Content, audible: Bool) {
+        last = (shown, audible)
+        guard isNeeded else { return }
         let video = shown.video
         let source = video.map { $0.id.uuidString + $0.path } ?? shown.templateID
         let key = video.map { "\(source)|\($0.trimStart)|\($0.trimEnd)|\($0.effect)|\($0.amount)|\($0.zooms)" } ?? source

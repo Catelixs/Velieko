@@ -64,8 +64,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var starView: StarfieldView!
     private var page: NSView?
     private var refreshScheduled = false
+    private var isOpening = false
     private var statusTimer: Timer?
     private var pauseText = ""
+    private var problems: [String: String] = [:]
 
     init(onRefresh: @escaping () -> Void) {
         self.onRefresh = onRefresh
@@ -98,7 +100,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func show(_ tab: Tab? = nil) {
-        if let tab { select(tab) }
+        isOpening = true
+        select(tab ?? self.tab)
+        isOpening = false
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -178,8 +182,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         refreshActivity()
     }
 
-    /// Only the visible tab is kept up to date.
+    /// Only the visible tab is kept up to date, and nothing while the window is
+    /// closed: most of the time the app runs without it.
     private func refresh() {
+        guard window?.isVisible == true || isOpening else { return }
         switch tab {
         case .wallpaper: wallpaperTab.refresh()
         case .settings: settingsTab.refresh()
@@ -457,15 +463,27 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         statusTimer?.invalidate()
         statusTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in
             guard let self else { return }
-            self.statusLabel.stringValue = self.pauseText
-            self.statusLabel.toolTip = nil
+            self.showRestingStatus()
         }
+    }
+
+    /// Something does not work: stays in view until it is solved (nil).
+    func setProblem(_ text: String?, about subject: String) {
+        guard problems[subject] != text else { return }
+        problems[subject] = text
+        if let text { setStatus(text) } else { showRestingStatus() }
+    }
+
+    private func showRestingStatus() {
+        let problem = problems.sorted { $0.key < $1.key }.first?.value
+        statusLabel.stringValue = problem ?? pauseText
+        statusLabel.toolTip = problem
     }
 
     func setPaused(_ text: String) {
         pauseText = text
         statusTimer?.invalidate()
-        statusLabel.stringValue = text
+        showRestingStatus()
     }
 
     // MARK: - Look
@@ -499,6 +517,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func refreshActivity() {
         guard let window else { return }
         let visible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+        wallpaperTab.preview.isNeeded = window.isVisible || window.isMiniaturized
         wallpaperTab.preview.isActive = visible && tab == .wallpaper
         if !visible || tab != .wallpaper { isListening = false }
         snowView.isAnimating = visible && !snowView.isHidden

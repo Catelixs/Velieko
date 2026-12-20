@@ -194,7 +194,7 @@ enum Translations {
         "Could not make the lock screen picture": "Lockscreen-beeld kon niet worden gemaakt",
         "macOS has no moving wallpapers ready on this Mac yet": "macOS heeft nog geen bewegende wallpapers klaarstaan op deze Mac",
         "Preparing lock screen and screen saver…": "Lockscreen en screensaver worden klaargemaakt…",
-        "Could not make the video for the lock screen or screen saver": "Video voor lockscreen of screensaver maken is mislukt",
+        "The lock screen or screen saver could not be changed. Velieko tries again later.": "Lockscreen of screensaver aanpassen lukte niet. Velieko probeert het later opnieuw.",
         "Lock screen and screen saver are ready": "Lockscreen en screensaver zijn klaar",
         "The macOS setting could not be changed": "De macOS-instelling kon niet worden aangepast",
         // Adding and sharing
