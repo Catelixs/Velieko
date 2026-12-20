@@ -335,12 +335,17 @@ enum WallpaperIndex {
 private enum AssetFile {
     private static let ours = "io.github.catelixs.velieko", address = "SourceURL"
 
-    /// Apple's list: number of the video -> address.
-    static func addresses() -> [String: String] {
+    /// Apple's list of moving wallpapers on this Mac, in its own order.
+    static func assets() -> [[String: Any]] {
         let url = WallpaperIndex.root.appendingPathComponent("aerials/manifest/entries.json")
         guard let data = try? Data(contentsOf: url),
-              let list = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["assets"] as? [[String: Any]] else { return [:] }
-        return list.reduce(into: [:]) { result, asset in
+              let list = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["assets"] as? [[String: Any]] else { return [] }
+        return list
+    }
+
+    /// Apple's list: number of the video -> address.
+    static func addresses() -> [String: String] {
+        assets().reduce(into: [:]) { result, asset in
             guard let id = asset["id"] as? String,
                   let address = asset.first(where: { $0.key.hasPrefix("url-") })?.value as? String else { return }
             result[id] = address
@@ -480,6 +485,19 @@ final class SystemVideoController {
         "94383DC9-59D3-43EC-9E8E-A783DA633E06", "D8C8FC8B-9D11-4803-944F-DF284B35FE58"
     ]
 
+    /// Numbers macOS knows on this Mac: another macOS version has another
+    /// list, and a number it does not know shows nothing. First our usual
+    /// ones, then those that never come up by chance in Apple's shuffle.
+    static func candidates() -> [String] {
+        let assets = AssetFile.assets()
+        guard !assets.isEmpty else { return pool }
+        let known = assets.compactMap { $0["id"] as? String }
+        let quiet = assets.filter { $0["includeInShuffle"] as? Bool == false }.compactMap { $0["id"] as? String }
+        var list = pool.filter(known.contains)
+        for id in quiet + known where !list.contains(id) { list.append(id) }
+        return list
+    }
+
     private let support = AppInfo.supportDirectory
     private var stateURL: URL { support.appendingPathComponent("system-video.json") }
     private var backupURL: URL { support.appendingPathComponent("wallpaper-index-backup.plist") }
@@ -506,6 +524,8 @@ final class SystemVideoController {
     var onStatus: ((String) -> Void)?
     /// What keeps going wrong, or nil once it works.
     var onProblem: ((String?) -> Void)?
+    /// After the last try: the moving version does not work here.
+    var onGaveUp: (() -> Void)?
 
     init() {
         if let data = try? Data(contentsOf: stateURL), let saved = try? JSONDecoder().decode(State.self, from: data) {
@@ -632,6 +652,7 @@ final class SystemVideoController {
             guard let movie = inUse(key) ?? place(key, besides: placed.values.map(\.assetID)) else {
                 isUnfinished = true
                 onProblem?(L("The lock screen or screen saver could not be changed. Velieko tries again later."))
+                onGaveUp?()
                 return
             }
             placed[key] = movie
@@ -673,6 +694,7 @@ final class SystemVideoController {
         isUnfinished = true
         endActivity()
         onProblem?(L("The lock screen or screen saver could not be changed. Velieko tries again later."))
+        onGaveUp?()
     }
 
     private func cancelExport() {
@@ -688,7 +710,7 @@ final class SystemVideoController {
     /// user downloaded is never replaced.
     private func freeAssetID(besides taken: [String]) -> String? {
         let used = Set(state.movies.map(\.assetID) + taken)
-        return Self.pool.first {
+        return Self.candidates().first {
             !used.contains($0) && (!FileManager.default.fileExists(atPath: file($0).path) || AssetFile.isOurs(file($0)))
         }
     }

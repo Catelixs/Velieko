@@ -263,17 +263,20 @@ final class WallpaperTab: NSView {
                 return hint
             }
             rows = [note(L("Click another wallpaper below to change it. Sound is always off here."))]
-            // Say it when the lock screen will not move, and how to change that.
-            if host.place == .lock {
-                if !VideoStore.shared.settings.liveLockScreen {
-                    rows = [note(L("The lock screen now shows a still picture of it.")),
-                            Form.button("makeItMove", L("Make it move")) { [weak self] _ in self?.host.setLiveLockScreen() }]
-                } else if !SystemVideoController.isPossible {
-                    rows = [note(L("This Mac cannot show a moving lock screen yet. Choose a moving wallpaper in System Settings once, then open Velieko again.")),
-                            Form.button("wallpaperSettings", L("Open Wallpaper settings")) { _ in
-                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!)
-                            }]
-                }
+            // Say it when the lock screen or screen saver will not move, and how to change that.
+            let settingsButton = Form.button("wallpaperSettings", L("Open Wallpaper settings")) { _ in
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!)
+            }
+            if host.place == .lock, !VideoStore.shared.settings.liveLockScreen {
+                rows = [note(L("The lock screen now shows a still picture of it.")),
+                        Form.button("makeItMove", L("Make it move")) { [weak self] _ in self?.host.setLiveLockScreen() }]
+            } else if #unavailable(macOS 14) {
+                rows = [note(host.place == .lock ? L("Moving wallpapers need macOS 14 or newer, so the lock screen shows a still picture.")
+                                                 : L("Moving wallpapers need macOS 14 or newer, so the screen saver cannot show it."))]
+            } else if !SystemVideoController.isPossible {
+                rows = [note(host.place == .lock ? L("This Mac cannot show a moving lock screen yet. Choose a moving wallpaper in System Settings once, then open Velieko again.")
+                                                 : L("This Mac cannot show it as screen saver yet. Choose a moving wallpaper in System Settings once, then open Velieko again.")),
+                        settingsButton]
             }
         }
         let line = Form.row([subtitle, Form.spacer()])

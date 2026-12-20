@@ -3,6 +3,7 @@ import AppKit
 @main
 struct VeliekoApp {
     static func main() {
+        if SingleInstance.handOver() { return }
         Migration.run() // before anything reads its files
         let app = NSApplication.shared
         let delegate = AppDelegate()
@@ -13,6 +14,26 @@ struct VeliekoApp {
     }
 }
 
+/// Two copies at once (one still in Downloads, one in Applications) would play
+/// two wallpapers and both change the lock screen. The second one hands over.
+enum SingleInstance {
+    static func handOver() -> Bool {
+        guard let id = Bundle.main.bundleIdentifier, id == AppInfo.bundleID else { return false }
+        let me = ProcessInfo.processInfo.processIdentifier
+        guard let other = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            .first(where: { $0.processIdentifier != me && !$0.isTerminated }) else { return false }
+        // Opened by hand: show the window of the one that runs. At login: just stop.
+        if !CommandLine.arguments.contains("--background"), let url = other.bundleURL {
+            let done = DispatchSemaphore(value: 0)
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in done.signal() }
+            _ = done.wait(timeout: .now() + 3)
+        }
+        return true
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowController: DesktopWindowController!
     private var settingsWindow: SettingsWindowController!
@@ -20,6 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var systemWallpaper = SystemWallpaperController(systemVideo: systemVideo)
     private var appearanceObserver: NSKeyValueObservation?
     private var stillRequest = 0
+    /// The lock screen wallpaper whose moving version did not work.
+    private var stillLockFor: String?
     private var statusItem: NSStatusItem?
     private var rotationTimer: Timer?
     private var dayTimer: Timer?
@@ -44,7 +67,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         windowController = DesktopWindowController()
         settingsWindow = SettingsWindowController(onRefresh: { [weak self] in self?.applySettings() })
-        settingsWindow.onWallpaperChosen = { [weak self] in self?.windowController.unhide() }
+        settingsWindow.onWallpaperChosen = { [weak self] in
+            self?.stillLockFor = nil // saved again: the moving lock screen gets another try
+            self?.windowController.unhide()
+        }
         settingsWindow.onListening = { [weak self] in self?.windowController.isPreviewAudible = $0 }
         settingsWindow.onLanguageChanged = { [weak self] in self?.setupMenus() }
         VideoOptimizer.shared.onReady = { [weak self] in self?.windowController.refresh() }
@@ -52,6 +78,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         systemVideo.isLocked = { PauseController.shared.isCovered }
         systemVideo.onProblem = { [weak self] text in self?.settingsWindow.setProblem(text, about: "system") }
         systemVideo.onStatus = { [weak self] text in self?.settingsWindow.setStatus(text) }
+        // The moving lock screen does not work here: a still picture instead of
+        // whatever was there, until another wallpaper is chosen for it.
+        systemVideo.onGaveUp = { [weak self] in
+            guard let self else { return }
+            let s = VideoStore.shared.settings
+            guard s.onLock, s.liveLockScreen, self.stillLockFor != s.choice(at: .lock) else { return }
+            self.stillLockFor = s.choice(at: .lock)
+            self.applyLockScreen(s)
+            self.settingsWindow.setProblem(L("The moving lock screen did not work, so it shows a still picture. Velieko tries again the next time you save."), about: "system")
+        }
         // Themes follow the Mac when "System" is selected.
         appearanceObserver = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
             DispatchQueue.main.async { self?.settingsWindow.applyTheme() }
@@ -508,13 +544,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyLockScreen(_ s: WallpaperSettings) {
         stillRequest += 1
         let request = stillRequest
-        let live = s.liveLockScreen && s.onLock && systemVideo.isSupported
+        if stillLockFor != s.choice(at: .lock) { stillLockFor = nil }
+        let gaveUp = stillLockFor != nil
+        let live = s.liveLockScreen && s.onLock && systemVideo.isSupported && !gaveUp
         if !s.onLock {
             systemWallpaper.restore()
         } else if live {
             systemWallpaper.suspend()
         }
-        systemVideo.apply(settings: s)
+        var system = s
+        if gaveUp { system.liveLockScreen = false }
+        systemVideo.apply(settings: system)
         if s.onLock && !live {
             StaticWallpaperRenderer.render(settings: s) { [weak self] url in
                 guard let self, request == self.stillRequest else { return }
