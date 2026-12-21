@@ -4,7 +4,14 @@ import QuartzCore
 /// Animated gradient "live wallpaper" rendered with Core Animation.
 /// Colours come from the selected built-in template. All geometry and motion scale with the view
 /// size, so the look is the same on any display resolution.
-final class WallpaperView: NSView, PausableWallpaper {
+final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
+    let clock = ClockFace()
+    /// A photo and the figure in it, each in a holder that moves along with the mouse.
+    private let backHolder = CALayer(), frontHolder = CALayer()
+    private let frontLayer = CALayer()
+    private var sharpPicture: CGImage?
+    private var isCutting = false
+    private(set) var layers: PhotoLayers?
     struct Palette {
         let a: [NSColor]
         let b: [NSColor]
@@ -91,6 +98,7 @@ final class WallpaperView: NSView, PausableWallpaper {
             }
         }
         CATransaction.commit()
+        clock.resize(to: bounds, scale: window?.backingScaleFactor ?? 2)
 
         if !hasStartedAnimations, bounds.width > 0, bounds.height > 0 {
             hasStartedAnimations = true
@@ -119,6 +127,9 @@ final class WallpaperView: NSView, PausableWallpaper {
 
     #if DEBUG
     /// How far a photo has moved, as seen on screen.
+    var clockIsBehind: Bool { !frontHolder.isHidden && (layer?.sublayers?.firstIndex(of: clock.layer) ?? 9) < (layer?.sublayers?.firstIndex(of: frontHolder) ?? 0) }
+    /// How far the figure and the background are apart.
+    var depthForTest: CGFloat { frontHolder.transform.m41 - backHolder.transform.m41 }
     var movementForTest: CGFloat? { imageLayer.presentation().map { $0.transform.m11 * 1000 + $0.transform.m41 } }
     #endif
 
@@ -132,6 +143,7 @@ final class WallpaperView: NSView, PausableWallpaper {
         starfield.stop()
         landscape.stop()
         imageLayer.removeAllAnimations()
+        frontLayer.removeAllAnimations()
         weather?.stop()
         layer?.removeAllAnimations()
     }
@@ -165,6 +177,7 @@ final class WallpaperView: NSView, PausableWallpaper {
 
     private func setupLayers() {
         guard let root = layer else { return }
+        defer { if clock.layer.superlayer == nil { root.addSublayer(clock.layer) } }
 
         gradientLayer.startPoint = CGPoint(x: 0, y: 0)
         gradientLayer.endPoint = CGPoint(x: 1, y: 1)
@@ -186,6 +199,8 @@ final class WallpaperView: NSView, PausableWallpaper {
                         CATransaction.setDisableActions(true)
                         self?.imageLayer.contents = sharp
                         CATransaction.commit()
+                        self?.sharpPicture = sharp
+                        self?.cutOutIfNeeded()
                     }
                 }
             }
@@ -225,7 +240,19 @@ final class WallpaperView: NSView, PausableWallpaper {
         imageLayer.masksToBounds = true
         imageLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
         imageLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        root.addSublayer(imageLayer)
+        backHolder.addSublayer(imageLayer)
+        root.addSublayer(backHolder)
+        root.addSublayer(clock.layer)
+        frontLayer.contentsGravity = .resizeAspectFill
+        frontLayer.masksToBounds = true
+        frontLayer.contentsScale = imageLayer.contentsScale
+        frontHolder.addSublayer(frontLayer)
+        frontHolder.isHidden = true
+        root.addSublayer(frontHolder)
+        if template.depth, !waitsForPicture {
+            lean(to: .zero, animated: false)
+            MouseFollower.shared.add(self) { [weak self] in self?.lean(to: $0, animated: true) }
+        }
 
         switch template.animation {
         case .snow: weather = FallingSnowLayer()
@@ -247,12 +274,66 @@ final class WallpaperView: NSView, PausableWallpaper {
         }
     }
 
+    // MARK: - Clock and depth
+
+    func show(clock style: ClockStyle) {
+        clock.show(style)
+        cutOutIfNeeded()
+        showLayers()
+    }
+
+    private var wantsBehind: Bool { clock.style.isOn && clock.style.isBehind }
+
+    /// Finding the figure takes a moment, so only when something uses it.
+    private func cutOutIfNeeded() {
+        guard layers == nil, !isCutting, template.depth || wantsBehind, let url = template.photo, let photo = sharpPicture else { return }
+        isCutting = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let layers = PhotoLayers.make(url, photo)
+            DispatchQueue.main.async {
+                self?.layers = layers // stays nil without a clear figure, and is not tried again
+                self?.showLayers()
+            }
+        }
+    }
+
+    private func showLayers() {
+        guard let layers, let layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        frontLayer.contents = layers.front
+        frontHolder.isHidden = !(template.depth || wantsBehind)
+        if template.depth { imageLayer.contents = layers.back }
+        // The clock goes in front of the figure or behind it.
+        let order = layer.sublayers ?? []
+        if ((order.firstIndex(of: clock.layer) ?? 0) < (order.firstIndex(of: frontHolder) ?? 0)) != wantsBehind {
+            if wantsBehind { layer.insertSublayer(clock.layer, below: frontHolder) } else { layer.insertSublayer(clock.layer, above: frontHolder) }
+        }
+        CATransaction.commit()
+    }
+
+    /// The background goes along with the mouse a little, the figure the other way.
+    private func lean(to mouse: CGPoint, animated: Bool) {
+        guard layer?.speed != 0 || !animated else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated)
+        CATransaction.setAnimationDuration(0.45)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        for (holder, part) in [(backHolder, 0.007), (frontHolder, -0.013)] as [(CALayer, CGFloat)] {
+            // A little larger, so no edge comes into view.
+            holder.transform = CATransform3DScale(CATransform3DMakeTranslation(mouse.x * part * bounds.width, mouse.y * part * bounds.height, 0), 1.035, 1.035, 1)
+        }
+        CATransaction.commit()
+    }
+
     private func layoutImageBackdrop() {
         let w = bounds.width
         let h = bounds.height
         guard w > 0, h > 0 else { return }
-        imageLayer.bounds = CGRect(x: 0, y: 0, width: w, height: h)
-        imageLayer.position = CGPoint(x: w / 2, y: h / 2)
+        for part in [backHolder, frontHolder, imageLayer, frontLayer] {
+            part.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+            part.position = CGPoint(x: w / 2, y: h / 2)
+        }
         weather?.resize(to: bounds)
     }
 
@@ -270,7 +351,12 @@ final class WallpaperView: NSView, PausableWallpaper {
         zoom.autoreverses = true
         zoom.repeatCount = .infinity
         zoom.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        imageLayer.addCalm(zoom, forKey: "kenBurnsZoom")
+        // The figure makes exactly the same movement as its photo.
+        func move(_ animation: CAAnimation, _ key: String) {
+            animation.beginTime = imageLayer.convertTime(CACurrentMediaTime(), from: nil)
+            [imageLayer, frontLayer].forEach { $0.addCalm(animation, forKey: key) }
+        }
+        move(zoom, "kenBurnsZoom")
 
         let panX = CABasicAnimation(keyPath: "transform.translation.x")
         panX.fromValue = -w * 0.014
@@ -279,7 +365,7 @@ final class WallpaperView: NSView, PausableWallpaper {
         panX.autoreverses = true
         panX.repeatCount = .infinity
         panX.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        imageLayer.addCalm(panX, forKey: "kenBurnsPanX")
+        move(panX, "kenBurnsPanX")
 
         let panY = CABasicAnimation(keyPath: "transform.translation.y")
         panY.fromValue = -h * 0.010
@@ -288,7 +374,7 @@ final class WallpaperView: NSView, PausableWallpaper {
         panY.autoreverses = true
         panY.repeatCount = .infinity
         panY.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        imageLayer.addCalm(panY, forKey: "kenBurnsPanY")
+        move(panY, "kenBurnsPanY")
     }
 
     private func layoutBlob(_ blob: CAGradientLayer, center: CGPoint, size: CGFloat) {

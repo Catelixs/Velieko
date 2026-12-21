@@ -167,6 +167,8 @@ struct VideoItem: Codable, Identifiable, Equatable {
     var effect = TemplateAnimation.none
     var amount: Double = 1
     var zooms = true
+    /// The figure and the background move apart, along with the mouse.
+    var depth = false
 
     /// Photos are kept as JPEG, see `importPhoto`.
     var isPhoto: Bool { path.lowercased().hasSuffix(".jpg") }
@@ -195,6 +197,7 @@ extension VideoItem {
         effect = (try? c.decode(TemplateAnimation.self, forKey: .effect)) ?? .none
         amount = min(max((try? c.decode(Double.self, forKey: .amount)) ?? 1, 0.2), 2)
         zooms = (try? c.decode(Bool.self, forKey: .zooms)) ?? true
+        depth = (try? c.decode(Bool.self, forKey: .depth)) ?? false
     }
 }
 
@@ -299,6 +302,8 @@ struct WallpaperSettings: Codable {
     var uiAppearance: UIAppearance = .system
     var uiTheme: UITheme = .standard
     var uiLook = UILook()
+
+    var clock = ClockStyle()
 
     init() {}
 
@@ -407,6 +412,7 @@ struct WallpaperSettings: Codable {
     /// Copies everything that is chosen with a preview and the Save button.
     /// Videos added or removed in the meantime stay added or removed.
     mutating func takeWallpaper(from other: WallpaperSettings) {
+        clock = other.clock
         for index in playlist.indices {
             if let edited = other.playlist.first(where: { $0.id == playlist[index].id }) { playlist[index] = edited }
         }
@@ -436,7 +442,7 @@ struct WallpaperSettings: Codable {
             // Switching by itself only does something with a video.
             [s.mode == .video ? "\(s.rotationEnabled)|\(s.rotationIntervalMinutes)|\(s.rotationShuffle)|\(s.skipped.map(\.uuidString).sorted())" : nil] + places.map(s.choice)
         }
-        guard shown(self) == shown(other) else { return false }
+        guard shown(self) == shown(other), clock == other.clock || (!clock.isOn && !other.clock.isOn) else { return false }
         return playlist.allSatisfy { item in
             other.playlist.first { $0.id == item.id }.map { $0 == item } ?? true
         }
@@ -452,7 +458,7 @@ struct WallpaperSettings: Codable {
         // Until 0.7 there was only pause or no pause
         case pauseOnBattery, pauseOnFullscreen, pauseOnLock, pauseWhenIdle
         case liveLockScreen, useAsScreenSaver, checkForUpdates
-        case templateID, language, uiAppearance, uiTheme, uiLook
+        case templateID, language, uiAppearance, uiTheme, uiLook, clock
         // Legacy single-video keys
         case videoPath, trimStart, trimEnd
         // Until 0.6 these were the same for all videos
@@ -485,6 +491,7 @@ struct WallpaperSettings: Codable {
         try c.encode(uiAppearance, forKey: .uiAppearance)
         try c.encode(uiTheme, forKey: .uiTheme)
         try c.encode(uiLook, forKey: .uiLook)
+        try c.encode(clock, forKey: .clock)
     }
 
     /// One value that cannot be read, for example from a newer version, must not
@@ -551,6 +558,7 @@ struct WallpaperSettings: Codable {
         let storedTheme = (try? c.decodeIfPresent(String.self, forKey: .uiTheme)) ?? ""
         uiTheme = UITheme(rawValue: ["glass": "blur", "ocean": "blue", "forest": "green"][storedTheme] ?? storedTheme) ?? .standard
         uiLook = (try? c.decodeIfPresent(UILook.self, forKey: .uiLook)) ?? UILook()
+        clock = (try? c.decodeIfPresent(ClockStyle.self, forKey: .clock)) ?? ClockStyle()
     }
 }
 

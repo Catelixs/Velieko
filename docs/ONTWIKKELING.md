@@ -150,6 +150,8 @@ De app is nagekeken op onnodig CPU-, geheugen- en schijfgebruik:
 - Teksten en talen: `Sources/Velieko/Localization.swift`
 - UI-thema's, gradienten en themakaarten: `Sources/Velieko/UITheme.swift`
 - Eigen aanpassingen boven op een thema (`UILook`: knopkleur, achtergrond, hoeken, vlakken, letters, effect) en de kleur uit de wallpaper (`WallpaperMood`): `Sources/Velieko/Look.swift`; de pagina zelf: `LookTab.swift`. Nieuwe bediening haalt kleur, hoeken en letters uit `Look` (`Look.accent`, `Look.corner()`, `Look.font()`), niet rechtstreeks uit macOS.
+- Klok op het bureaublad: `Clock.swift` (`ClockStyle` in de instellingen, `ClockFace` tekent hem in de wallpaper). Eén klok voor alle wallpapers; niet op het lockscreen of in de screensaver.
+- Klok achter het figuur en 3D: `Depth.swift`. Vision (macOS 14+) knipt het figuur uit een foto, het gat wordt opgevuld en `MouseFollower` laat de lagen schuiven. Geen of te veel figuren: dan staat de optie uit, met uitleg (`DepthHelp`). Bij video's nog niet: per beeld kost het zo'n 30 ms en bij drukke beelden wisselt het figuur steeds, dus dat moet vooraf en met een controle.
 - Ontwerp in Figma: https://www.figma.com/design/sejiID0qcZCgqp3fb6AfXV
 - Delen/importeren (codes, links, `.lwp`, downloads): `Sources/Velieko/Sharing.swift` en `SharingActions.swift`
 - Regels voor dempen en pauzeren: `Sources/Velieko/PauseController.swift`

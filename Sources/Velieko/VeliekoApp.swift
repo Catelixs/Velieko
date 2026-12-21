@@ -228,6 +228,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindow.edit(Place.all[n])
         }
         if CommandLine.arguments.contains("--smallest"), let window = settingsWindow.window { window.setContentSize(window.contentMinSize) }
+        // For pictures: presses buttons by their id, one after the other.
+        for (index, argument) in CommandLine.arguments.enumerated() where argument == "--press" && index + 1 < CommandLine.arguments.count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + Double(index) * 0.3) { [weak self] in
+                self?.settingsWindow.window?.contentView?.all(NSButton.self).first { $0.identifier?.rawValue == CommandLine.arguments[index + 1] }?.performClick(nil)
+            }
+        }
         // For pictures of the lower part of a tab.
         if CommandLine.arguments.contains("--scroll-down") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in

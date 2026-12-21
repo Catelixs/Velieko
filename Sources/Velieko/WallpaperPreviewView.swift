@@ -30,6 +30,46 @@ final class WallpaperPreviewView: NSView {
             }
         }
     }
+    /// The clock was dragged to another place.
+    var onMoveClock: ((_ x: Double, _ y: Double) -> Void)?
+    private var clock = ClockStyle()
+    private var grip: CGPoint?
+
+    func show(clock style: ClockStyle) {
+        clock = style
+        (content as? ClockWallpaper)?.show(clock: style)
+        window?.invalidateCursorRects(for: self)
+    }
+
+    private var clockFrame: CGRect? {
+        guard clock.isOn, let frame = (content as? ClockWallpaper)?.clock.layer.frame, frame.width > 0 else { return nil }
+        return frame
+    }
+
+    // Dragging the clock moves the clock, everywhere else it moves the window.
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { if let clockFrame { addCursorRect(clockFrame.intersection(bounds), cursor: .openHand) } }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let frame = clockFrame, frame.insetBy(dx: -6, dy: -6).contains(point) else { window?.performDrag(with: event); return }
+        grip = CGPoint(x: point.x - frame.midX, y: point.y - frame.midY)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let grip, bounds.width > 0, bounds.height > 0 else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        func part(_ value: CGFloat, _ whole: CGFloat) -> Double {
+            let part = Double(min(max(value / whole, 0), 1))
+            return abs(part - 0.5) < 0.015 ? 0.5 : part // the middle is easy to find
+        }
+        onMoveClock?(part(point.x - grip.x, bounds.width), part(point.y - grip.y, bounds.height))
+    }
+
+    override func mouseUp(with event: NSEvent) { grip = nil }
+
     private var last: (shown: WallpaperSettings.Content, audible: Bool)?
 
     override init(frame frameRect: NSRect) {
@@ -57,7 +97,7 @@ final class WallpaperPreviewView: NSView {
         guard isNeeded else { return }
         let video = shown.video
         let source = video.map { $0.id.uuidString + $0.path } ?? shown.templateID
-        let key = video.map { "\(source)|\($0.trimStart)|\($0.trimEnd)|\($0.effect)|\($0.amount)|\($0.zooms)" } ?? source
+        let key = video.map { "\(source)|\($0.trimStart)|\($0.trimEnd)|\($0.effect)|\($0.amount)|\($0.zooms)|\($0.depth)" } ?? source
         let update = { [weak self] in
             guard let self else { return }
             if key != self.shownKey {
@@ -100,5 +140,6 @@ final class WallpaperPreviewView: NSView {
         (view as? PausableWallpaper)?.setPaused(!isActive)
         addSubview(view)
         content = view
+        (view as? ClockWallpaper)?.show(clock: clock)
     }
 }

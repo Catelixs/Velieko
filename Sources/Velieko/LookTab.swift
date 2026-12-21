@@ -258,6 +258,24 @@ final class SwatchButton: NSButton {
     }
 }
 
+/// A row of colours of which one is chosen, with your own colour at the end.
+final class SwatchRow: NSStackView {
+    convenience init(_ id: String, _ colours: [String], selected: String, pick: @escaping (NSColor?, @escaping (NSColor) -> Void) -> Void, _ choose: @escaping (String) -> Void) {
+        self.init(frame: .zero)
+        let use = { [weak self] (hex: String) in
+            choose(hex)
+            SwatchButton.mark(self?.all(SwatchButton.self) ?? [], hex)
+        }
+        colours.forEach { hex in addArrangedSubview(SwatchButton(id + hex, value: hex, colours: [NSColor(hex: hex)!], tip: nil) { _ in use(hex) }) }
+        addArrangedSubview(SwatchButton(id + "Own", value: nil, colours: [.systemRed, .systemYellow, .systemGreen, .systemBlue, .systemPurple], tip: L("Your own colour")) { button in
+            pick(NSColor(hex: button.value ?? "")) { use($0.hex) }
+        })
+        distribution = .equalSpacing
+        spacing = 4
+        SwatchButton.mark(all(SwatchButton.self), selected)
+    }
+}
+
 /// Another look with one click, and the way back.
 final class SurpriseView: NSView {
     var onTry: (() -> Void)?

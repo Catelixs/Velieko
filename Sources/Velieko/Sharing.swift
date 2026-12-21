@@ -15,6 +15,7 @@ struct SharedVideo: Codable, Equatable {
     var effect: String? = nil
     var amount: Double? = nil
     var zooms: Bool? = nil
+    var depth: Bool? = nil
 }
 
 /// Everything that is shared between people: style + playback settings and an
@@ -91,6 +92,7 @@ enum WallpaperSharing {
                 video.effect = item.effect.rawValue
                 video.amount = item.amount
                 video.zooms = item.zooms
+                video.depth = item.depth
             }
             payload.speed = item.speed
             payload.muted = item.volume == 0

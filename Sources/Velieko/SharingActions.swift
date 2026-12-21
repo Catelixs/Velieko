@@ -178,6 +178,7 @@ extension SettingsWindowController {
                 item.effect = shared.effect.flatMap(TemplateAnimation.init) ?? .none
                 item.amount = min(max(shared.amount ?? 1, 0.2), 2)
                 item.zooms = shared.zooms ?? true
+                item.depth = shared.depth ?? false
                 chosen = item
             }
         }

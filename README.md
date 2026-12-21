@@ -41,6 +41,8 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 - **Your own videos** as wallpaper: drag them into the window and set the volume, speed, start and end for each video. Remove one with the bin on its picture.
 - **GIFs**: a moving GIF becomes a smooth looping video. One that does not fit your screen is shown whole, on a blurred copy of itself.
 - **Your own photos** with snow, rain, light rays, floating dust, mist or twinkling stars.
+- **A clock on your desktop**: drag it to where you want it and choose its size, colour and letters. In a photo with one clear person, animal or thing it stands *behind* the figure (macOS 14 or newer).
+- **3D photos**: the figure and the background move apart along with your mouse.
 - **Eight live templates**, free to use: Forest Road, Mountain Day (follows your clock, from sunrise to starry night), Aurora, Blue Planet, Sunrise Lake, Waterfall, Grand Canyon and Space.
 - **Playlist for the desktop**: turn on **Switch automatically** and tick the videos and photos that take turns.
 - **Desktop, lock screen and screen saver**: each shows one wallpaper, the same or a different one. The picture in each button shows what is there now (the moving lock screen is experimental; if it stays still, the panel tells you why and how to fix it). macOS itself turns the display off a few seconds after you lock your Mac; press a key and your wallpaper plays on.

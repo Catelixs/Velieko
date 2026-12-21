@@ -4,7 +4,8 @@ import QuartzCore
 
 /// Plays a video file as the wallpaper, with trim/mute/speed settings
 /// and pause support for the smart-pause rules.
-final class VideoWallpaperView: NSView, PausableWallpaper {
+final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
+    let clock = ClockFace()
     private let player = AVQueuePlayer()
     private let playerLayer = AVPlayerLayer()
     private var looper: AVPlayerLooper?
@@ -61,7 +62,10 @@ final class VideoWallpaperView: NSView, PausableWallpaper {
         playerLayer.frame = bounds
         playerLayer.videoGravity = .resizeAspectFill
         CATransaction.commit()
+        clock.resize(to: bounds, scale: window?.backingScaleFactor ?? 2)
     }
+
+    func show(clock style: ClockStyle) { clock.show(style) }
 
     /// Pauses/resumes playback (used by the smart-pause controller).
     func setPaused(_ paused: Bool) {
@@ -145,6 +149,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper {
         playerLayer.videoGravity = .resizeAspectFill
         playerLayer.frame = bounds
         layer?.addSublayer(playerLayer)
+        layer?.addSublayer(clock.layer)
 
         let item = AVPlayerItem(url: fileURL)
         NotificationCenter.default.addObserver(

@@ -114,6 +114,7 @@ struct WallpaperTemplate: Identifiable {
     var photo: URL? = nil
     var amount: Double = 1
     var zooms = true
+    var depth = false
 
     /// Bundled loop (`Resources/LiveVideos/<name>.mp4`). The drawn effect is
     /// only used when that file cannot be played.
@@ -220,7 +221,7 @@ enum WallpaperTemplates {
     /// One of your own photos, drawn the same way as the built-in ones.
     static func photo(_ item: VideoItem) -> WallpaperTemplate {
         WallpaperTemplate(id: item.id.uuidString, name: item.title, blurb: "", speed: 0.8, colors: loopPalette,
-                          animation: item.effect, photo: URL(fileURLWithPath: item.path), amount: item.amount, zooms: item.zooms)
+                          animation: item.effect, photo: URL(fileURLWithPath: item.path), amount: item.amount, zooms: item.zooms, depth: item.depth)
     }
 
     static func template(id: String?) -> WallpaperTemplate {

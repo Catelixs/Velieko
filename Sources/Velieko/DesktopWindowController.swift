@@ -76,6 +76,7 @@ final class DesktopWindowController {
                 guard let item = settings.content(for: screen).movie else { continue }
                 (window.contentView as? VideoWallpaperView)?.update(muted: !heard.insert(item.id).inserted || isSilent, volume: item.volume, speed: item.speed)
             }
+            showClock()
             setPaused(PauseController.shared.isPaused)
             return
         }
@@ -156,6 +157,11 @@ final class DesktopWindowController {
         }
     }
 
+    private func showClock() {
+        let clock = VideoStore.shared.settings.clock
+        windows.forEach { ($0.contentView as? ClockWallpaper)?.show(clock: clock) }
+    }
+
     // MARK: - Building windows
 
     private func rebuild() {
@@ -201,7 +207,7 @@ final class DesktopWindowController {
         return parts.joined(separator: "\n")
     }
 
-    private static func key(of drawn: WallpaperTemplate) -> String { "\(drawn.id)|\(drawn.animation.rawValue)|\(drawn.amount)|\(drawn.zooms)" }
+    private static func key(of drawn: WallpaperTemplate) -> String { "\(drawn.id)|\(drawn.animation.rawValue)|\(drawn.amount)|\(drawn.zooms)|\(drawn.depth)" }
 
     private func createWindows() {
         let settings = VideoStore.shared.settings
@@ -263,6 +269,7 @@ final class DesktopWindowController {
 
             windows.append(window)
         }
+        showClock()
         onProblem?(problem)
     }
 }

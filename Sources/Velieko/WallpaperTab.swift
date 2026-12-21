@@ -27,6 +27,18 @@ final class WallpaperTab: NSView {
         power.onUse("placeOn") { [weak self] control in self?.host.setPlaceOn((control as! NSSwitch).state == .on) }
         return power
     }()
+    /// The panel shows the options of the clock instead of those of the wallpaper.
+    private var showsClock = false
+    private lazy var clockSwitch: AccentSwitch = {
+        let toggle = AccentSwitch()
+        toggle.setAccessibilityLabel(L("Clock"))
+        toggle.onUse("clock") { [weak self] control in
+            let isOn = (control as! NSSwitch).state == .on
+            if !isOn { self?.showsClock = false }
+            self?.host.change(refresh: true) { $0.clock.isOn = isOn }
+        }
+        return toggle
+    }()
     private var durations: [UUID: Double] = [:]
 
     init(host: SettingsWindowController) {
@@ -45,6 +57,8 @@ final class WallpaperTab: NSView {
         listenButton.setAccessibilityLabel(L("Listen"))
         listenButton.translatesAutoresizingMaskIntoConstraints = false
         listenButton.onUse("listen") { [weak host] _ in host.map { $0.isListening.toggle() } }
+
+        preview.onMoveClock = { [weak self] x, y in self?.host.change { ($0.clock.x, $0.clock.y) = (x, y) } }
 
         [preview, panel, gallery, listenButton].forEach(addSubview)
         let share = preview.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.54)
@@ -85,7 +99,7 @@ final class WallpaperTab: NSView {
             shownHeader = headerKey
             fillHeader(draft)
         }
-        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)"
+        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(draft.clock)|\(showsClock)"
         if key != shownOptions {
             shownOptions = key
             buildOptions()
@@ -106,6 +120,9 @@ final class WallpaperTab: NSView {
     func refreshPreview() {
         let shown = host.draft.content(of: host.picked) ?? host.draft.mainContent
         preview.show(shown, audible: host.isListening)
+        var clock = host.draft.clock
+        if !showsOptions { clock.isOn = false }
+        preview.show(clock: clock)
         preview.alphaValue = host.isPlaceOn ? 1 : 0.3
         listenButton.isHidden = !showsOptions || host.pickedVideo == nil || shown.movie == nil || shown.movie?.volume == 0
         listenButton.image = NSImage(systemSymbolName: host.isListening ? "speaker.wave.2.fill" : "speaker.slash.fill", accessibilityDescription: nil)
@@ -245,6 +262,13 @@ final class WallpaperTab: NSView {
         })
         places.distribution = .fillEqually
         places.spacing = 8
+        if showsClock, showsOptions, host.draft.clock.isOn {
+            let column = Form.column([places] + clockOptions() + [Form.spacer()], spacing: 9)
+            options.addSubview(column)
+            column.pin(to: options)
+            return
+        }
+        showsClock = false
         let heading = Form.row([title(isOn ? video?.title ?? template.title : L("Off")), Form.spacer()])
         heading.spacing = 14
         if isOn {
@@ -289,6 +313,7 @@ final class WallpaperTab: NSView {
                 rows += [Form.row([Form.text(L("Lock screen black or wrong?"), size: 12, secondary: true), still, Form.spacer()])]
             }
         }
+        if showsOptions { rows.append(clockRow()) }
         let line = Form.row([subtitle, Form.spacer()])
         if isOn, !host.draft.isEverywhere(host.picked) {
             let everywhere = Form.button("everywhere", L("Use everywhere")) { [weak self] _ in self?.host.useEverywhere() }
@@ -305,6 +330,85 @@ final class WallpaperTab: NSView {
         column.setCustomSpacing(8, after: line)
         options.addSubview(column)
         column.pin(to: options)
+    }
+
+    private func placeClockSwitch(in row: NSStackView) {
+        clockSwitch.removeFromSuperview()
+        let state: NSControl.StateValue = host.draft.clock.isOn ? .on : .off
+        if clockSwitch.state != state { clockSwitch.state = state }
+        row.addArrangedSubview(clockSwitch)
+    }
+
+    /// One calm line; everything about the clock is one click further.
+    private func clockRow() -> NSView {
+        let row = Form.row([Form.text(L("Clock")), Form.spacer()])
+        if host.draft.clock.isOn {
+            let more = Form.button("clockOptions", L("Customise")) { [weak self] _ in self?.turnPage(true) }
+            more.controlSize = .small
+            more.font = Look.font(11)
+            row.addArrangedSubview(more)
+        }
+        placeClockSwitch(in: row)
+        return row
+    }
+
+    private func turnPage(_ clock: Bool) {
+        showsClock = clock
+        DispatchQueue.main.async { [weak self] in self?.refresh() }
+    }
+
+    private func clockOptions() -> [NSView] {
+        let clock = host.draft.clock
+        // Weak, or the controls would keep this tab and its video alive.
+        let change = { [weak self] (edit: @escaping (inout ClockStyle) -> Void) in _ = self?.host.change { edit(&$0.clock) } }
+        let back = icon("clockBack", "chevron.left", L("Back")) { [weak self] _ in self?.turnPage(false) }
+        let heading = Form.row([back, title(L("Clock")), Form.text(L("Drag it in the preview"), size: 11, secondary: true), Form.spacer()])
+        placeClockSwitch(in: heading)
+        let size = Form.slider("clockSize", L("Size"), ClockStyle.sizes, clock.size, shown: percent(clock.size / 0.16)) { raw in
+            change { $0.size = raw }
+            return "\(Int((raw / 0.16 * 100).rounded()))%"
+        }
+        let kinds = UILook.Letters.allCases
+        let letters = Form.popup("clockLetters", kinds.map(\.label), selected: kinds.firstIndex(of: clock.letters) ?? 0) { index in change { $0.letters = kinds[index] } }
+        letters.controlSize = .small
+        letters.font = Look.font(11)
+        letters.setAccessibilityLabel(L("Letters"))
+        let date = Form.toggle("clockDate", L("Date"), clock.showsDate) { control in change { $0.showsDate = control.state == .on } }
+        return [heading, size.row, clockColours(clock, change), Form.row(L("Letters"), letters), date, behindRow(clock, change)]
+    }
+
+    private func clockColours(_ clock: ClockStyle, _ change: @escaping (@escaping (inout ClockStyle) -> Void) -> Void) -> NSView {
+        SwatchRow("clockColour", ClockStyle.colours, selected: clock.colour, pick: { [weak self] start, use in self?.host.pickColour(start, use) }) { hex in
+            change { $0.colour = hex }
+        }
+    }
+
+    /// Only a photo with a clear figure can do this; otherwise it says why not.
+    private func behindRow(_ clock: ClockStyle, _ change: @escaping (@escaping (inout ClockStyle) -> Void) -> Void) -> NSView {
+        let name = Form.text(L("Behind the figure"))
+        let toggle = AccentSwitch()
+        toggle.setAccessibilityLabel(L("Behind the figure"))
+        toggle.state = .off
+        toggle.isEnabled = false
+        toggle.onUse("clockBehind") { control in
+            let isOn = (control as! NSSwitch).state == .on
+            change { $0.isBehind = isOn }
+        }
+        checkFigure { [weak name, weak toggle] found, reason in
+            toggle?.isEnabled = found
+            toggle?.state = found && clock.isBehind ? .on : .off
+            if let reason { name?.stringValue = reason }
+            name?.textColor = found ? .labelColor : .secondaryLabelColor
+        }
+        return Form.row([name, DepthHelp.button(), Form.spacer(), toggle])
+    }
+
+    /// Whether the wallpaper in the preview has something to stand behind.
+    private func checkFigure(_ show: @escaping (Bool, String?) -> Void) {
+        guard let item = host.pickedVideo, item.isPhoto else { return show(false, L("Behind the figure: only with photos")) }
+        guard PhotoLayers.isSupported else { return show(false, L("Behind the figure: needs macOS 14")) }
+        show(false, L("Looking for a figure…"))
+        PhotoLayers.hasFigure(URL(fileURLWithPath: item.path)) { show($0, $0 ? L("Behind the figure") : L("No clear figure in this photo")) }
     }
 
     private func icon(_ id: String, _ symbol: String, _ title: String, _ action: @escaping (NSControl) -> Void) -> NSButton {
@@ -348,7 +452,11 @@ final class WallpaperTab: NSView {
         let zoom = Form.toggle("zooms", L("Moves slowly"), item.zooms) { [weak self] control in
             self?.edit(item) { $0.zooms = control.state == .on }
         }
-        return [effect, amount.row, zoom]
+        let depth = Form.toggle("depth", L("3D: moves with the mouse"), item.depth) { [weak self] control in
+            self?.edit(item) { $0.depth = control.state == .on }
+        }
+        depth.insertArrangedSubview(DepthHelp.button(), at: 1)
+        return [effect, amount.row, zoom, depth]
     }
 
     private func videoOptions(_ item: VideoItem, _ subtitle: NSTextField) -> [NSView] {

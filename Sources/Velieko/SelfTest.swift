@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("depth", testDepth), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -739,6 +739,148 @@ final class SelfTest {
         wait()
         check(saved.playlist.count == count && !FileManager.default.fileExists(atPath: item.path), "photo removed")
     }
+
+    private var preview: WallpaperPreviewView? { window.contentView?.all(WallpaperPreviewView.self).first }
+    private func clock(_ view: NSView?) -> ClockFace? { (view as? ClockWallpaper)?.clock }
+
+    private func drag(_ view: NSView, from: NSPoint, to: NSPoint) {
+        for (kind, point) in [(NSEvent.EventType.leftMouseDown, from), (.leftMouseDragged, NSPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2)), (.leftMouseDragged, to), (.leftMouseUp, to)] {
+            window.sendEvent(NSEvent.mouseEvent(with: kind, location: view.convert(point, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+            wait(0.05)
+        }
+    }
+
+    private func testClock() {
+        let locale24 = Locale(identifier: "nl_NL"), locale12 = Locale(identifier: "en_US")
+        let evening = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 5, hour: 21, minute: 7))!
+        check(ClockFace.texts(evening, locale: locale24, language: "nl").time == "21:07" && ClockFace.texts(evening, locale: locale12, language: "en").time == "9:07", "12 and 24 hours")
+        check(ClockFace.texts(evening, language: "nl").date == "Donderdag 5 maart", "date: \(ClockFace.texts(evening, language: "nl").date)")
+        tab(0)
+        guard let video = saved.playlist.first(where: { !$0.isPhoto }) else { return check(false, "a video") }
+        for (choice, name) in [(WallpaperCardView.Content.video(video.id), "video"), (.template("foto-forest"), "photo template"), (.template("space"), "drawn template"), (.template("mountain-day"), "landscape")] {
+            click(card(choice), name)
+            flip("clock")
+            check(clock(preview?.content)?.layer.isHidden == false, "\(name): clock in the preview")
+            check(clock(desktop)?.layer.isHidden != false, "\(name): not on the desktop before Save")
+            press("save")
+            wait(1)
+            check(clock(desktop)?.layer.isHidden == false && (clock(desktop)?.layer.frame.width ?? 0) > 100, "\(name): clock on the desktop")
+            flip("clock")
+            press("save")
+            check(clock(desktop)?.layer.isHidden == true && !host.hasChanges, "\(name): clock gone")
+        }
+        click(card(.video(video.id)), "video")
+        flip("clock")
+        press("clockOptions")
+        check(control("volume", NSSlider.self) == nil && control("clockBehind", NSSwitch.self)?.isEnabled == false, "options of the clock; a video cannot be in front")
+        slide("clockSize", 0.9)
+        check(host.draft.clock.size > 0.28, "size")
+        press("clockColour#FFD43B")
+        check(host.draft.clock.colour == "#FFD43B", "colour")
+        for (index, kind) in UILook.Letters.allCases.enumerated() {
+            pick("clockLetters", index)
+            check(host.draft.clock.letters == kind, "letters \(kind.rawValue)")
+        }
+        flip("clockDate")
+        check(!host.draft.clock.showsDate, "without date")
+        slide("clockSize", 0.3)
+        if let preview, let frame = clock(preview.content)?.layer.frame {
+            let place = window.frame.origin
+            drag(preview, from: NSPoint(x: frame.midX, y: frame.midY), to: NSPoint(x: preview.bounds.width * 0.3, y: preview.bounds.height * 0.25))
+            check(abs(host.draft.clock.x - 0.3) < 0.03 && abs(host.draft.clock.y - 0.25) < 0.03 && window.frame.origin == place, "dragged: \(host.draft.clock.x), \(host.draft.clock.y)")
+            let moved = clock(preview.content)!.layer.frame
+            drag(preview, from: NSPoint(x: moved.midX, y: moved.midY), to: NSPoint(x: -50, y: preview.bounds.height + 80))
+            let corner = clock(preview.content)!.layer.frame
+            check(preview.bounds.insetBy(dx: -1, dy: -1).contains(corner), "the clock stays on the screen")
+        }
+        press("save")
+        wait(1)
+        let playing = desktop
+        flip("clockDate")
+        press("save")
+        wait(0.5)
+        check(saved.clock == host.draft.clock && saved.clock.isOn && saved.clock.showsDate && desktop === playing, "saved, and the video just plays on")
+        press("clockBack")
+        check(control("volume", NSSlider.self) != nil, "back to the video")
+        press("lockScreen")
+        check(control("clock", NSSwitch.self) == nil && clock(preview?.content)?.layer.isHidden != false, "no clock on the lock screen")
+        press("screen0")
+        flip("clock")
+        host.cancel()
+        check(host.draft.clock.isOn && clock(preview?.content)?.layer.isHidden == false, "cancel brings the clock back")
+        let strange = try? JSONDecoder().decode(ClockStyle.self, from: Data(#"{"isOn":true,"x":7,"y":"a","size":-3,"colour":"red","letters":4}"#.utf8))
+        check(strange?.isOn == true && strange?.x == 1 && strange?.y == ClockStyle().y && strange?.size == 0.06 && strange?.colour == "#FFFFFF", "strange values in a clock")
+    }
+
+    private func testDepth() {
+        guard PhotoLayers.isSupported else { return check(true, "needs macOS 14") }
+        tab(0)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("depth\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // A drawn figure, and a photo without one.
+        let figure = folder.appendingPathComponent("Figure.jpg"), plain = folder.appendingPathComponent("Plain.jpg")
+        let drawing = NSImage(size: NSSize(width: 1600, height: 1000), flipped: false) { area in
+            NSGradient(colors: [NSColor(hex: "#F7D9A0")!, NSColor(hex: "#6FA8DC")!])!.draw(in: area, angle: 90)
+            NSColor(hex: "#7A4B2A")!.setFill()
+            for leg in [640, 700, 880, 940] { NSBezierPath(rect: NSRect(x: leg, y: 100, width: 34, height: 230)).fill() }
+            NSBezierPath(roundedRect: NSRect(x: 620, y: 300, width: 380, height: 190), xRadius: 90, yRadius: 90).fill()
+            NSBezierPath(ovalIn: NSRect(x: 930, y: 430, width: 180, height: 170)).fill()
+            NSColor(hex: "#4B2A14")!.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 935, y: 520, width: 60, height: 110)).fill()
+            NSBezierPath(ovalIn: NSRect(x: 1080, y: 495, width: 36, height: 30)).fill()
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 1030, y: 530, width: 18, height: 18)).fill()
+            return true
+        }
+        let real = ProcessInfo.processInfo.environment["FIGURE"].map(URL.init(fileURLWithPath:))
+        if let real { try? FileManager.default.copyItem(at: real, to: figure) } else {
+            try? NSBitmapImageRep(data: drawing.tiffRepresentation!)?.representation(using: .jpeg, properties: [:])?.write(to: figure)
+        }
+        try? FileManager.default.copyItem(at: TemplateImages.url(forName: "photo-forest")!, to: plain)
+        host.importVideos([plain])
+        wait(5) { self.host.pickedVideo?.title == "Plain" }
+        flip("clock")
+        press("clockOptions")
+        wait(8) { !self.texts().contains(L("Looking for a figure…")) }
+        check(texts().contains(L("No clear figure in this photo")) && control("clockBehind", NSSwitch.self)?.isEnabled == false, "landscape: says there is no figure")
+        press("depthHelp")
+        wait(0.5)
+        check(DepthHelp.shown?.isShown == true, "examples")
+        DepthHelp.shown?.close()
+        wait(0.5)
+        host.importVideos([figure])
+        wait(5) { self.host.pickedVideo?.title == "Figure" }
+        wait(8) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
+        check(control("clockBehind", NSSwitch.self)?.state == .on, "figure found")
+        var view: WallpaperView? { desktop as? WallpaperView }
+        press("save")
+        wait(8) { view?.clockIsBehind == true }
+        check(view?.clockIsBehind == true && (preview?.content as? WallpaperView)?.clockIsBehind == true, "clock behind the figure")
+        flip("clockBehind")
+        check((preview?.content as? WallpaperView)?.clockIsBehind == false, "and in front again")
+        press("clockBack")
+        flip("depth")
+        press("save")
+        wait(8) { view?.layers != nil }
+        check(host.pickedVideo?.depth == true && view?.template.depth == true && view?.clockIsBehind == false, "3D saved")
+        let screen = window.screen!.frame
+        MouseFollower.shared.tell(NSPoint(x: screen.maxX - 5, y: screen.midY))
+        let right = view?.depthForTest ?? 0
+        MouseFollower.shared.tell(NSPoint(x: screen.minX + 5, y: screen.midY))
+        let left = view?.depthForTest ?? 0
+        if let folder = ProcessInfo.processInfo.environment["DEPTHOUT"], let layers = view?.layers {
+            for (image, name) in [(layers.back, "back"), (layers.front, "front")] {
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
+            }
+        }
+        check(right < -5 && left > 5, "moves with the mouse: \(right), \(left)")
+        for name in ["Plain", "Figure"] { if let item = saved.playlist.first(where: { $0.title == name }) { host.remove(item) } }
+        wait()
+    }
+
+    private func texts() -> [String] { window.contentView?.all(NSTextField.self).filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.stringValue) ?? [] }
 
     private func testAppRules() {
         tab(2)
