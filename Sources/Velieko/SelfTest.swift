@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("depth", testDepth), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("depth", testDepth), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -924,6 +924,96 @@ final class SelfTest {
         testClockExtras()
         let strange = try? JSONDecoder().decode(ClockStyle.self, from: Data(#"{"isOn":true,"x":7,"y":"a","size":-3,"colour":"red","letters":4,"kind":"cuckoo","thickness":99,"family":7,"fadesTo":"x","opacity":0,"datePlace":3,"dateX":-4,"plate":"glass"}"#.utf8))
         check(strange?.isOn == true && strange?.x == 1 && strange?.y == ClockStyle().y && strange?.size == 0.05 && strange?.colour == "#FFFFFF" && strange?.kind == .digital && strange?.thickness == 8 && strange?.fadesTo == nil && strange?.opacity == 0.1 && strange?.dateX == 0, "strange values in a clock")
+    }
+
+    /// The menu shows a font before it is chosen, and the app looks for a clock that suits.
+    private func testMatch() {
+        tab(0)
+        click(card(.template("sunrise-lake")), "sunrise")
+        flip("clock")
+        press("clockOptions")
+        var face: ClockFace? { clock(preview?.content) }
+        let start = host.draft.clock
+        if let menu = control("clockLetters", NSPopUpButton.self)?.menu, let item = menu.item(withTitle: "Georgia") {
+            menu.delegate?.menu?(menu, willHighlight: item)
+            check(face?.style.family == "Georgia" && host.draft.clock == start, "a font under the mouse shows in the preview only")
+            menu.delegate?.menu?(menu, willHighlight: menu.items.first { $0.isSeparatorItem })
+            check(face?.style == start, "a line in the menu shows nothing")
+            menu.delegate?.menu?(menu, willHighlight: item)
+            menu.delegate?.menuDidClose?(menu)
+            check(face?.style == start, "and the menu closes without a choice")
+        } else { check(false, "menu with fonts") }
+        press("save")
+        wait(1)
+        let shown = clock(desktop)?.style
+        press("clockMatch")
+        wait(20) { self.host.draft.clock != start }
+        let first = host.draft.clock
+        wait(0.5)
+        check(first != start && first.isOn && first.isBehind, "a first idea, behind the mountains")
+        check(face?.style == first && shown != nil && clock(desktop)?.style == shown, "only in the preview")
+        wait(1)
+        check(texts().contains { $0.hasPrefix(L("Idea %d of %d", 1, 10).components(separatedBy: " 1").first!) }, "says which idea it is")
+        press("clockMatch")
+        wait(0.3)
+        check(host.draft.clock != first, "a second idea")
+        host.cancel()
+        check(host.draft.clock == start, "cancel brings the old clock back")
+
+        // A file that is gone: say so, and do not keep looking.
+        let away = saved.playlist.first!, path = away.path, hidden = path + ".away"
+        click(card(.video(away.id)), "a video")
+        VideoThumbnails.forget()
+        try? FileManager.default.moveItem(atPath: path, toPath: hidden)
+        press("clockMatch")
+        wait(5) { self.control("clockMatch", NSButton.self)?.isEnabled == true && self.texts().contains(L("Nothing found for this wallpaper")) }
+        check(texts().contains(L("Nothing found for this wallpaper")), "a file that is gone gives no ideas, and an answer")
+        try? FileManager.default.moveItem(atPath: hidden, toPath: path)
+        host.cancel()
+
+        // Every wallpaper: ideas that fit on the screen, and that can be read.
+        let out = ProcessInfo.processInfo.environment["MATCHOUT"]
+        var choices = WallpaperTemplates.all.map { "template:\($0.id)" }
+        choices += saved.playlist.map(\.id.uuidString)
+        for (number, choice) in choices.enumerated() {
+            var picture: CGImage?, sky: CGImage?, isReady = false
+            WallpaperTab.loadPicture(of: choice, saved) { picture = $0; isReady = true }
+            wait(20) { isReady }
+            if let movie = saved.content(of: choice)?.movie {
+                isReady = false
+                VideoSky.find(URL(fileURLWithPath: movie.path), from: movie.trimStart, to: movie.trimEnd) { sky = $0; isReady = true }
+                wait(20) { isReady }
+            }
+            guard let picture else { check(false, "picture of \(choice)"); continue }
+            var usual = ClockStyle()
+            usual.isOn = true
+            let begin = Date(), ideas = ClockMatch.ideas(for: picture, sky: sky, aspect: 1.6, keeping: usual), took = Date().timeIntervalSince(begin)
+            check(ideas.count >= 5 && Set(ideas.map { "\($0.kind)\($0.letters)\($0.family ?? "")\($0.thickness)" }).count == ideas.count, "\(choice): \(ideas.count) ideas in \(Int(took * 1000)) ms")
+            let area = CGRect(x: 0, y: 0, width: 800, height: 500)
+            for (index, idea) in ideas.enumerated() {
+                let face = ClockFace()
+                face.show(idea)
+                face.resize(to: area, scale: 1)
+                if !area.contains(face.digitsFrame) || !area.contains(face.lineFrame ?? .zero) { check(false, "\(choice): idea \(index) fits on the screen") }
+                guard let out, index < 4 else { continue }
+                let image = ClockDrawing.picture(area.size, 1) { context in
+                    let scale = max(area.width / CGFloat(picture.width), area.height / CGFloat(picture.height)), size = CGSize(width: CGFloat(picture.width) * scale, height: CGFloat(picture.height) * scale)
+                    let place = CGRect(x: (area.width - size.width) / 2, y: (area.height - size.height) / 2, width: size.width, height: size.height)
+                    context.draw(picture, in: place)
+                    for part in [face.layer, face.front] {
+                        context.saveGState()
+                        context.beginTransparencyLayer(auxiliaryInfo: nil)
+                        context.translateBy(x: part.frame.minX, y: part.frame.minY)
+                        part.render(in: context)
+                        context.translateBy(x: -part.frame.minX, y: -part.frame.minY)
+                        if part === face.layer, idea.isBehind, let sky { context.setBlendMode(.destinationIn); context.draw(sky, in: place) }
+                        context.endTransparencyLayer()
+                        context.restoreGState()
+                    }
+                }
+                if let image { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: String(format: "%@/%02d-%d.png", out, number, index))) }
+            }
+        }
     }
 
     /// A video with a still camera and a clear sky, and one without. Leaves the options of the clock open.

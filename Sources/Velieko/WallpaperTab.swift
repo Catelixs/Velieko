@@ -30,6 +30,9 @@ final class WallpaperTab: NSView {
     /// The panel shows the options of the clock instead of those of the wallpaper.
     private var showsClock = false
     var clockPage = ClockPage.style
+    /// The clocks that suit the wallpaper, and which of them is shown.
+    var match: (wallpaper: String, ideas: [ClockStyle], index: Int)?
+    var isMatching = false
     private lazy var clockSwitch: AccentSwitch = {
         let toggle = AccentSwitch()
         toggle.setAccessibilityLabel(L("Clock"))
@@ -106,7 +109,7 @@ final class WallpaperTab: NSView {
             shownHeader = headerKey
             fillHeader(draft)
         }
-        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(draft.clock)|\(showsClock)|\(clockPage)"
+        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(draft.clock)|\(showsClock)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")"
         if key != shownOptions {
             shownOptions = key
             buildOptions()
@@ -181,10 +184,10 @@ final class WallpaperTab: NSView {
     }
 
     /// The small picture of a wallpaper, as on its card.
-    static func loadPicture(of choice: String, _ settings: WallpaperSettings, _ show: @escaping (CGImage?) -> Void) {
-        if let item = settings.playlist.first(where: { $0.id.uuidString == choice }) { return VideoThumbnails.load(item, show) }
+    static func loadPicture(of choice: String, _ settings: WallpaperSettings, _ show: @escaping (CGImage?) -> Void, failed: (() -> Void)? = nil) {
+        if let item = settings.playlist.first(where: { $0.id.uuidString == choice }) { return VideoThumbnails.load(item, show, failed: failed) }
         let template = WallpaperTemplates.template(id: String(choice.dropFirst(9)))
-        if let video = template.video { return VideoThumbnails.load(video, show) }
+        if let video = template.video { return VideoThumbnails.load(video, show, failed: failed) }
         guard template.hasPicture else { return show(drawnPicture(template)) }
         if let known = template.knownSmallPicture { return show(known) }
         DispatchQueue.global(qos: .userInitiated).async {

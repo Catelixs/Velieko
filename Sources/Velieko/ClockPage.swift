@@ -55,10 +55,8 @@ extension WallpaperTab {
         kinds.spacing = 6
         let own = UILook.Letters.allCases, families = ClockDrawing.families
         let selected = clock.family.flatMap(families.firstIndex).map { $0 + own.count } ?? own.firstIndex(of: clock.letters) ?? 0
-        let letters = menu("clockLetters", L("Letters"), own.map(\.label) + families, selected) { index in
-            change {
-                if index < own.count { ($0.letters, $0.family) = (own[index], nil) } else { $0.family = families[index - own.count] }
-            }
+        let letters = menu("clockLetters", L("Letters"), own.map(\.label) + families, selected) { clock, index in
+            if index < own.count { (clock.letters, clock.family) = (own[index], nil) } else { clock.family = families[index - own.count] }
         }
         (letters.arrangedSubviews.last as? NSPopUpButton)?.menu?.insertItem(.separator(), at: own.count)
         let most = Double(ClockDrawing.weights.count - 1)
@@ -67,13 +65,13 @@ extension WallpaperTab {
             change { $0.thickness = step }
             return "\(step + 1)"
         }
-        return [kinds, slider("clockSize", L("Size"), ClockStyle.sizes, clock.size, of: 0.16) { value in change { $0.size = value } }, letters, thickness.row]
+        return [kinds, slider("clockSize", L("Size"), ClockStyle.sizes, clock.size, of: 0.16) { value in change { $0.size = value } }, letters, thickness.row, matchRow()]
     }
 
     private func colourPage(_ clock: ClockStyle, _ change: @escaping (@escaping Edit) -> Void) -> [NSView] {
-        let fill = popup("clockFill", [L("Filled"), L("Outline")], clock.isOutlined ? 1 : 0) { index in change { $0.isOutlined = index == 1 } }
+        let fill = popup("clockFill", [L("Filled"), L("Outline")], clock.isOutlined ? 1 : 0) { $0.isOutlined = $1 == 1 }
         fill.setAccessibilityLabel(L("Letters"))
-        let effect = popup("clockEffect", [L("Shadow"), L("Glow")], clock.glows ? 1 : 0) { index in change { $0.glows = index == 1 } }
+        let effect = popup("clockEffect", [L("Shadow"), L("Glow")], clock.glows ? 1 : 0) { $0.glows = $1 == 1 }
         effect.setAccessibilityLabel(L("Effect"))
         return [swatches("clockColour", nil, ClockStyle.colours, clock.colour) { hex in change { $0.colour = hex ?? "#FFFFFF" } },
                 swatches("clockFade", L("Fades to"), Array(ClockStyle.colours[1...5]), clock.fadesTo) { hex in change { $0.fadesTo = hex } },
@@ -90,8 +88,8 @@ extension WallpaperTab {
             return ClockFace.texts(today, style: style).date
         }
         return [showRow(clock, update),
-                menu("clockDatePlace", L("Place"), places.map(\.label), places.firstIndex(of: clock.datePlace) ?? 0) { index in change { $0.datePlace = places[index] } },
-                menu("clockDateForm", L("Date"), examples, forms.firstIndex(of: clock.dateForm) ?? 0) { index in change { $0.dateForm = forms[index] } },
+                menu("clockDatePlace", L("Place"), places.map(\.label), places.firstIndex(of: clock.datePlace) ?? 0) { $0.datePlace = places[$1] },
+                menu("clockDateForm", L("Date"), examples, forms.firstIndex(of: clock.dateForm) ?? 0) { $0.dateForm = forms[$1] },
                 slider("clockDateSize", L("Size"), 0.5...3, clock.dateSize) { value in change { $0.dateSize = value } },
                 swatches("clockDateColour", L("Colour"), Array(ClockStyle.colours[0...4]), clock.dateColour) { hex in change { $0.dateColour = hex } }]
     }
@@ -99,8 +97,8 @@ extension WallpaperTab {
     private func morePage(_ clock: ClockStyle, _ change: @escaping (@escaping Edit) -> Void) -> [NSView] {
         let hours = ClockStyle.Hours.allCases, plates = ClockStyle.Plate.allCases
         var rows: [NSView] = [
-            menu("clockHours", L("Hours"), hours.map(\.label), hours.firstIndex(of: clock.hours) ?? 0) { index in change { $0.hours = hours[index] } },
-            menu("clockPlate", L("Background"), plates.map(\.label), plates.firstIndex(of: clock.plate) ?? 0) { index in change { $0.plate = plates[index] } },
+            menu("clockHours", L("Hours"), hours.map(\.label), hours.firstIndex(of: clock.hours) ?? 0) { $0.hours = hours[$1] },
+            menu("clockPlate", L("Background"), plates.map(\.label), plates.firstIndex(of: clock.plate) ?? 0) { $0.plate = plates[$1] },
             Form.toggle("clockSeconds", L("Seconds"), clock.showsSeconds) { control in change { $0.showsSeconds = control.state == .on } },
             behindRow(clock, change)
         ]
@@ -109,6 +107,65 @@ extension WallpaperTab {
             rows.append(Form.toggle("clockMoves", L("3D: moves with the mouse"), clock.moves) { control in change { $0.moves = control.state == .on } })
         }
         return rows
+    }
+
+    // MARK: - Find match
+
+    private func matchRow() -> NSView {
+        let button = Form.button("clockMatch", L("Find match")) { [weak self] _ in self?.findMatch() }
+        button.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: nil)
+        button.imagePosition = .imageLeading
+        button.controlSize = .small
+        button.font = Look.font(11)
+        button.isEnabled = !isMatching
+        button.toolTip = L("Looks for a clock that suits your wallpaper")
+        let found = match.flatMap { $0.wallpaper == matchKey ? $0 : nil }
+        let name = isMatching ? L("Looking at your wallpaper…") : found.map { $0.ideas.isEmpty ? L("Nothing found for this wallpaper") : L("Idea %d of %d", $0.index + 1, $0.ideas.count) } ?? L("Experiment")
+        return Form.row([Form.text(name, size: 11, secondary: true), Form.spacer(), button])
+    }
+
+    /// The best idea first; every next click shows another one.
+    private func findMatch() {
+        guard !isMatching else { return }
+        let wallpaper = matchKey
+        if let found = match, found.wallpaper == wallpaper, !found.ideas.isEmpty { return showIdea((found.index + 1) % found.ideas.count) }
+        isMatching = true
+        host.change(refresh: true) { _ in }
+        let content = shownContent, size = (NSScreen.main ?? NSScreen.screens.first)?.frame.size ?? CGSize(width: 16, height: 10), style = host.draft.clock
+        let look = { [weak self] (picture: CGImage?) in
+            let work = { (sky: CGImage?) in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let sky = sky ?? (content.movie == nil && content.video?.isPhoto == true ? picture.flatMap { SkyFinder.mask([$0]) } : nil)
+                    let ideas = picture.map { ClockMatch.ideas(for: $0, sky: sky, aspect: size.width / size.height, keeping: style) } ?? []
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        self.isMatching = false
+                        // Another wallpaper was chosen meanwhile, or the clock was turned off.
+                        guard self.matchKey == wallpaper, self.host.draft.clock.isOn else { return self.host.change(refresh: true) { _ in } }
+                        self.match = (wallpaper, ideas, 0)
+                        if ideas.isEmpty { self.host.change(refresh: true) { _ in } } else { self.showIdea(0) }
+                    }
+                }
+            }
+            guard picture != nil, let movie = content.movie else { return work(nil) }
+            VideoSky.find(URL(fileURLWithPath: movie.path), from: movie.trimStart, to: movie.trimEnd, work)
+        }
+        Self.loadPicture(of: host.picked, host.draft, look, failed: { look(nil) })
+    }
+
+    private var matchKey: String { "\(host.picked)|\(shownContent.video.map { "\($0.trimStart)|\($0.trimEnd)" } ?? "")" }
+
+    private func showIdea(_ index: Int) {
+        guard let idea = match?.ideas[index] else { return }
+        match?.index = index
+        host.change(refresh: true) {
+            // What it tells can have changed since the ideas were made.
+            var clock = idea
+            let now = $0.clock
+            (clock.isOn, clock.showsDate, clock.showsWeather, clock.showsBattery, clock.town) = (now.isOn, now.showsDate, now.showsWeather, now.showsBattery, now.town)
+            (clock.hours, clock.showsSeconds, clock.dateForm, clock.moves) = (now.hours, now.showsSeconds, now.dateForm, now.moves)
+            $0.clock = clock
+        }
     }
 
     // MARK: - Rows
@@ -121,15 +178,25 @@ extension WallpaperTab {
         }.row
     }
 
-    private func popup(_ id: String, _ titles: [String], _ selected: Int, _ use: @escaping (Int) -> Void) -> NSPopUpButton {
-        let popup = Form.popup(id, titles, selected: selected, use)
+    /// The clock in the preview already shows what the mouse points at in the menu.
+    private func popup(_ id: String, _ titles: [String], _ selected: Int, _ use: @escaping (inout ClockStyle, Int) -> Void) -> NSPopUpButton {
+        let popup = Form.popup(id, titles, selected: selected) { [weak self] index in _ = self?.host.change { use(&$0.clock, index) } }
+        let peek = MenuPeek { [weak self] index in
+            guard let self else { return }
+            var clock = self.host.draft.clock
+            if let index { use(&clock, index) }
+            self.preview.show(clock: clock)
+            CATransaction.flush() // an open menu holds everything else up
+        }
+        popup.menu?.delegate = peek
+        objc_setAssociatedObject(popup, &MenuPeek.key, peek, .OBJC_ASSOCIATION_RETAIN)
         popup.controlSize = .small
         popup.font = Look.font(11)
         popup.widthAnchor.constraint(lessThanOrEqualToConstant: 190).isActive = true
         return popup
     }
 
-    private func menu(_ id: String, _ title: String, _ titles: [String], _ selected: Int, _ use: @escaping (Int) -> Void) -> NSStackView {
+    private func menu(_ id: String, _ title: String, _ titles: [String], _ selected: Int, _ use: @escaping (inout ClockStyle, Int) -> Void) -> NSStackView {
         let popup = popup(id, titles, selected, use)
         popup.setAccessibilityLabel(title)
         return Form.row(title, popup)
@@ -169,6 +236,15 @@ extension WallpaperTab {
         row.spacing = 6
         return row
     }
+}
+
+/// Tells which item of a menu the mouse points at, and `nil` when it closes.
+final class MenuPeek: NSObject, NSMenuDelegate {
+    static var key: UInt8 = 0
+    private let show: (Int?) -> Void
+    init(_ show: @escaping (Int?) -> Void) { self.show = show }
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) { show(item.flatMap { $0.isSeparatorItem ? nil : $0.tag }) }
+    func menuDidClose(_ menu: NSMenu) { show(nil) }
 }
 
 /// A small picture of a kind of clock, in the letters that were chosen.
@@ -212,6 +288,8 @@ final class ClockKindButton: NSButton {
             box.stroke()
         }
         guard let face else { return }
-        NSImage(cgImage: face, size: faceSize).draw(in: NSRect(x: bounds.midX - faceSize.width / 2, y: bounds.midY - faceSize.height / 2, width: faceSize.width, height: faceSize.height))
+        // Smaller in a narrow window.
+        let fit = min(1, (bounds.width - 6) / faceSize.width), size = CGSize(width: faceSize.width * fit, height: faceSize.height * fit)
+        NSImage(cgImage: face, size: size).draw(in: NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height))
     }
 }

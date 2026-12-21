@@ -5,19 +5,21 @@ import AVFoundation
 enum VideoThumbnails {
     private static let cache = NSCache<NSString, CGImage>()
     /// Everyone who asked for a picture that is still being made.
-    private static var waiting: [NSString: [(CGImage) -> Void]] = [:]
+    private static var waiting: [NSString: [(CGImage?) -> Void]] = [:]
 
-    /// On the main thread. Never called back when there is no picture.
-    static func load(_ item: VideoItem, _ completion: @escaping (CGImage) -> Void) {
+    /// For the tests.
+    static func forget() { cache.removeAllObjects() }
+
+    /// On the main thread; `failed` when there is no picture.
+    static func load(_ item: VideoItem, _ completion: @escaping (CGImage) -> Void, failed: (() -> Void)? = nil) {
         let key = "\(item.path)|\(Int(item.trimStart))" as NSString
         if let image = cache.object(forKey: key) { return completion(image) }
-        waiting[key, default: []].append(completion)
+        waiting[key, default: []].append { if let image = $0 { completion(image) } else { failed?() } }
         guard waiting[key]?.count == 1 else { return }
         func finish(_ image: CGImage?) {
             DispatchQueue.main.async {
                 if let image { cache.setObject(image, forKey: key) }
-                let all = waiting.removeValue(forKey: key) ?? []
-                if let image { all.forEach { $0(image) } }
+                waiting.removeValue(forKey: key)?.forEach { $0(image) }
             }
         }
         if item.isPhoto {
