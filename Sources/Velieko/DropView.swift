@@ -46,7 +46,7 @@ final class DropView: NSView {
         guard on != highlighted else { return }
         highlighted = on
         layer?.borderWidth = on ? 3 : 0
-        layer?.borderColor = NSColor.controlAccentColor.cgColor
+        layer?.borderColor = Look.accent.cgColor
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {

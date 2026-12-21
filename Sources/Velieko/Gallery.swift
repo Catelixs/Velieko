@@ -54,7 +54,7 @@ final class WallpaperCardView: NSView {
         }
     }
 
-    static let labelHeight: CGFloat = 24
+    static var labelHeight: CGFloat { Look.ui.showsNames ? 24 : 6 }
     let content: Content
     var onClick: ((WallpaperCardView) -> Void)?
     /// Only your own videos and photos can be removed: with the bin on the
@@ -71,6 +71,9 @@ final class WallpaperCardView: NSView {
     }
     var onTurns: ((Bool) -> Void)?
     private let tick = NSImageView()
+    private static var tickStyle: NSImage.SymbolConfiguration {
+        .init(pointSize: 17, weight: .semibold).applying(.init(paletteColors: [Look.onAccent, Look.accent]))
+    }
     private var isHovered = false { didSet { refreshBin() } }
     var isSelected = false { didSet { refreshAppearance(); refreshBin() } }
     private let picture = NSView()
@@ -103,7 +106,6 @@ final class WallpaperCardView: NSView {
         bin.layer?.cornerRadius = 12
         bin.isHidden = true
         addSubview(bin)
-        tick.symbolConfiguration = .init(pointSize: 17, weight: .semibold).applying(.init(paletteColors: [.white, .controlAccentColor]))
         tick.wantsLayer = true
         tick.shadow = NSShadow()
         tick.layer?.shadowOpacity = 0.6
@@ -163,9 +165,13 @@ final class WallpaperCardView: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             picture.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
             picture.layer?.borderWidth = isSelected ? 3 : 1
-            picture.layer?.borderColor = (isSelected ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.12)).cgColor
+            picture.layer?.borderColor = (isSelected ? Look.accent : NSColor.labelColor.withAlphaComponent(0.12)).cgColor
         }
-        label.font = .systemFont(ofSize: 12, weight: isSelected ? .semibold : .regular)
+        label.font = Look.font(12, isSelected ? .semibold : .regular)
+        label.isHidden = !Look.ui.showsNames
+        picture.layer?.cornerRadius = Look.corner(0.75)
+        tick.symbolConfiguration = Self.tickStyle
+        needsLayout = true
         setAccessibilityValue(isSelected ? 1 : 0)
     }
 }
@@ -204,7 +210,7 @@ final class GalleryView: NSScrollView {
         let width = contentSize.width
         guard width > 0 else { return }
         let gap: CGFloat = 14, side: CGFloat = 20
-        let columns = max(2, floor((width - side * 2 + gap) / (138 + gap)))
+        let columns = max(1, floor((width - side * 2 + gap) / (Look.ui.pictures + gap)))
         let card = floor((width - side * 2 - gap * (columns - 1)) / columns)
         let height = floor(card * 9 / 16) + WallpaperCardView.labelHeight
         var y: CGFloat = 0

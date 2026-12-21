@@ -15,14 +15,14 @@ final class WallpaperTab: NSView {
     /// Kept while you use it: built again, a switch would jump instead of slide.
     private let header = Form.row([])
     private lazy var rotationSwitch: NSSwitch = {
-        let toggle = NSSwitch()
+        let toggle = AccentSwitch()
         toggle.controlSize = .small
         toggle.setAccessibilityLabel(L("Switch automatically"))
         toggle.onUse("rotation") { [weak self] control in self?.host.setTakesTurns((control as! NSSwitch).state == .on) }
         return toggle
     }()
     private lazy var powerSwitch: NSSwitch = {
-        let power = NSSwitch()
+        let power = AccentSwitch()
         power.controlSize = .small
         power.onUse("placeOn") { [weak self] control in self?.host.setPlaceOn((control as! NSSwitch).state == .on) }
         return power
@@ -125,6 +125,12 @@ final class WallpaperTab: NSView {
     /// screen saver only ask which wallpaper.
     private var showsOptions: Bool { if case .screen = host.place { return host.isPlaceOn } else { return false } }
 
+    /// Corners, size and names of the wallpapers changed.
+    func refreshAppearance() {
+        preview.layer?.cornerRadius = Look.corner()
+        gallery.tile()
+    }
+
     // MARK: - Gallery
 
     private func buildGallery() {
@@ -151,7 +157,7 @@ final class WallpaperTab: NSView {
     }
 
     /// The small picture of a wallpaper, as on its card.
-    private static func loadPicture(of choice: String, _ settings: WallpaperSettings, _ show: @escaping (CGImage?) -> Void) {
+    static func loadPicture(of choice: String, _ settings: WallpaperSettings, _ show: @escaping (CGImage?) -> Void) {
         if let item = settings.playlist.first(where: { $0.id.uuidString == choice }) { return VideoThumbnails.load(item, show) }
         let template = WallpaperTemplates.template(id: String(choice.dropFirst(9)))
         if let video = template.video { return VideoThumbnails.load(video, show) }
@@ -189,10 +195,10 @@ final class WallpaperTab: NSView {
                     self?.host.change { $0.rotationIntervalMinutes = minutes[index] }
                 }
                 every.controlSize = .small
-                every.font = .systemFont(ofSize: 11)
+                every.font = Look.font(11)
                 let random = NSButton(checkboxWithTitle: L("Random order"), target: nil, action: nil)
                 random.controlSize = .small
-                random.font = .systemFont(ofSize: 12)
+                random.font = Look.font(12)
                 random.state = draft.rotationShuffle ? .on : .off
                 random.onUse("rotationRandom") { [weak self] control in
                     self?.host.change { $0.rotationShuffle = (control as! NSButton).state == .on }
@@ -287,7 +293,7 @@ final class WallpaperTab: NSView {
         if isOn, !host.draft.isEverywhere(host.picked) {
             let everywhere = Form.button("everywhere", L("Use everywhere")) { [weak self] _ in self?.host.useEverywhere() }
             everywhere.controlSize = .small
-            everywhere.font = .systemFont(ofSize: 11)
+            everywhere.font = Look.font(11)
             everywhere.toolTip = L("Also on the other places")
             everywhere.setContentCompressionResistancePriority(.required, for: .horizontal)
             line.addArrangedSubview(everywhere)
@@ -325,14 +331,14 @@ final class WallpaperTab: NSView {
         }
     }
 
-    private func percent(_ value: Double) -> String { value == 0 ? L("Off") : "\(Int((value * 100).rounded()))%" }
+    private let percent = { (value: Double) -> String in value == 0 ? L("Off") : "\(Int((value * 100).rounded()))%" }
 
     private func photoOptions(_ item: VideoItem) -> [NSView] {
-        let effects = TemplateAnimation.forPhotos
+        let effects = TemplateAnimation.forPhotos, percent = percent
         let amount = Form.slider("amount", L("Amount"), 0.2...2, item.amount, shown: percent(item.amount)) { [weak self] raw in
             let value = (raw * 20).rounded() / 20
             self?.edit(item) { $0.amount = value }
-            return self?.percent(value) ?? ""
+            return percent(value)
         }
         amount.slider.isEnabled = item.effect != .none
         let effect = Form.menu("effect", L("Effect"), effects.map(\.label), selected: effects.firstIndex(of: item.effect) ?? 0) { [weak self, weak slider = amount.slider] index in
@@ -346,8 +352,9 @@ final class WallpaperTab: NSView {
     }
 
     private func videoOptions(_ item: VideoItem, _ subtitle: NSTextField) -> [NSView] {
-        func edit(_ change: @escaping (inout VideoItem) -> Void) { self.edit(item, change) }
-        func percent(_ value: Double) -> String { self.percent(value) }
+        // Weak, or the sliders would keep this tab and its video alive.
+        let edit = { [weak self] (change: @escaping (inout VideoItem) -> Void) in _ = self?.edit(item, change) }
+        let percent = percent
         func times(_ value: Double) -> String { String(format: "%g×", (value * 100).rounded() / 100) }
 
         let volume = Form.slider("volume", L("Volume"), 0...1, item.volume, shown: percent(item.volume)) { [weak self] raw in

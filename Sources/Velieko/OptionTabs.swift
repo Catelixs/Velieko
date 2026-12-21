@@ -29,8 +29,7 @@ final class SettingsTab: NSView {
         var sections = [
             Form.section(L("General"), generalRows(s)),
             Form.section(L("Lock screen and screen saver"), systemRows(s)),
-            Form.section(L("Quality"), qualityRows(s)),
-            Form.section(L("Look"), lookRows(s))
+            Form.section(L("Quality"), qualityRows(s))
         ]
         if showsMore {
             sections += [
@@ -42,10 +41,14 @@ final class SettingsTab: NSView {
                 ].map { Form.row($0.0, Form.text($0.1, secondary: true)) })
             ]
         }
-        sections.append(Form.row([Form.spacer(), Form.button("more", showsMore ? L("Fewer options") : L("More options")) { [weak self] _ in
+        let more = Form.button("more", showsMore ? L("Fewer options") : L("More options")) { [weak self] _ in
             self?.showsMore.toggle()
             DispatchQueue.main.async { self?.refresh() }
-        }, Form.spacer()]))
+        }
+        let middle = NSStackView()
+        middle.orientation = .vertical // centres what is in it
+        middle.addArrangedSubview(more)
+        sections.append(middle)
         let page = Form.page(sections)
         if let old {
             let position = old.contentView.bounds.origin
@@ -143,29 +146,5 @@ final class SettingsTab: NSView {
                 self?.apply { $0.muted = control.state == .on }
             }
         ]
-    }
-
-    private func lookRows(_ s: WallpaperSettings) -> [NSView] {
-        let appearance = NSSegmentedControl(labels: UIAppearance.allCases.map(\.label), trackingMode: .selectOne, target: nil, action: nil)
-        appearance.selectedSegment = s.uiAppearance.index
-        appearance.onUse("appearance") { [weak self] control in
-            self?.store.update { $0.uiAppearance = .from(index: (control as! NSSegmentedControl).selectedSegment) }
-            self?.host.lookChanged()
-        }
-        let cards = UITheme.allCases.map { UIThemeCardView(theme: $0) }
-        for card in cards {
-            card.isSelected = card.theme == s.uiTheme
-            card.onClick = { [weak self] in
-                self?.store.update { $0.uiTheme = card.theme }
-                cards.forEach { $0.isSelected = $0 === card }
-                self?.host.lookChanged()
-            }
-        }
-        let rows = stride(from: 0, to: cards.count, by: 3).map { cards[$0..<min($0 + 3, cards.count)] }.map { part -> NSStackView in
-            let row = Form.row(Array(part))
-            row.distribution = .fillEqually
-            return row
-        }
-        return [Form.row(L("Colours"), appearance)] + rows
     }
 }

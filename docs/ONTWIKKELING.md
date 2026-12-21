@@ -149,6 +149,8 @@ De app is nagekeken op onnodig CPU-, geheugen- en schijfgebruik:
 - Tabs: `WallpaperTab.swift` en `OptionTabs.swift`; bouwstenen: `FormControls.swift`; kaarten: `Gallery.swift`
 - Teksten en talen: `Sources/Velieko/Localization.swift`
 - UI-thema's, gradienten en themakaarten: `Sources/Velieko/UITheme.swift`
+- Eigen aanpassingen boven op een thema (`UILook`: knopkleur, achtergrond, hoeken, vlakken, letters, effect) en de kleur uit de wallpaper (`WallpaperMood`): `Sources/Velieko/Look.swift`; de pagina zelf: `LookTab.swift`. Nieuwe bediening haalt kleur, hoeken en letters uit `Look` (`Look.accent`, `Look.corner()`, `Look.font()`), niet rechtstreeks uit macOS.
+- Ontwerp in Figma: https://www.figma.com/design/sejiID0qcZCgqp3fb6AfXV
 - Delen/importeren (codes, links, `.lwp`, downloads): `Sources/Velieko/Sharing.swift` en `SharingActions.swift`
 - Regels voor dempen en pauzeren: `Sources/Velieko/PauseController.swift`
 - Kwaliteit en lichtere kopieën: `Sources/Velieko/Quality.swift`

@@ -108,19 +108,16 @@ final class PlaceButton: NSButton {
         toolTip = place.label
         alignment = .center
         imagePosition = .noImage
-        font = .systemFont(ofSize: 11, weight: .medium)
+        font = Look.font(11, .medium)
         setButtonType(.pushOnPushOff)
         isBordered = false
         (cell as? NSButtonCell)?.showsStateBy = []
         (cell as? NSButtonCell)?.highlightsBy = []
         cell?.lineBreakMode = .byTruncatingTail
         wantsLayer = true
-        layer?.cornerRadius = 9
         picture.wantsLayer = true
-        picture.layer?.cornerRadius = 6
         picture.layer?.masksToBounds = true
         picture.layer?.contentsGravity = .resizeAspectFill
-        picture.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.25).cgColor
         addSubview(picture)
         empty.alignment = .center
         empty.isHidden = !isEmpty
@@ -159,11 +156,14 @@ final class PlaceButton: NSButton {
         refreshAppearance()
     }
 
-    private func refreshAppearance() {
+    func refreshAppearance() {
+        layer?.cornerRadius = max(4, Look.corner(0.65))
+        picture.layer?.cornerRadius = max(2, Look.corner(0.65) - 3)
         let on = state == .on
-        contentTintColor = on ? .white : .secondaryLabelColor
+        contentTintColor = on ? Look.onAccent : .secondaryLabelColor
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = (on ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.08)).cgColor
+            picture.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.07).cgColor
+            layer?.backgroundColor = (on ? Look.accent : NSColor.labelColor.withAlphaComponent(0.08)).cgColor
         }
     }
 }

@@ -298,6 +298,7 @@ struct WallpaperSettings: Codable {
     var language: AppLanguage = .english
     var uiAppearance: UIAppearance = .system
     var uiTheme: UITheme = .standard
+    var uiLook = UILook()
 
     init() {}
 
@@ -451,7 +452,7 @@ struct WallpaperSettings: Codable {
         // Until 0.7 there was only pause or no pause
         case pauseOnBattery, pauseOnFullscreen, pauseOnLock, pauseWhenIdle
         case liveLockScreen, useAsScreenSaver, checkForUpdates
-        case templateID, language, uiAppearance, uiTheme
+        case templateID, language, uiAppearance, uiTheme, uiLook
         // Legacy single-video keys
         case videoPath, trimStart, trimEnd
         // Until 0.6 these were the same for all videos
@@ -483,6 +484,7 @@ struct WallpaperSettings: Codable {
         try c.encode(language, forKey: .language)
         try c.encode(uiAppearance, forKey: .uiAppearance)
         try c.encode(uiTheme, forKey: .uiTheme)
+        try c.encode(uiLook, forKey: .uiLook)
     }
 
     /// One value that cannot be read, for example from a newer version, must not
@@ -548,6 +550,7 @@ struct WallpaperSettings: Codable {
         // discarding the rest of the saved settings.
         let storedTheme = (try? c.decodeIfPresent(String.self, forKey: .uiTheme)) ?? ""
         uiTheme = UITheme(rawValue: ["glass": "blur", "ocean": "blue", "forest": "green"][storedTheme] ?? storedTheme) ?? .standard
+        uiLook = (try? c.decodeIfPresent(UILook.self, forKey: .uiLook)) ?? UILook()
     }
 }
 
@@ -594,7 +597,7 @@ final class VideoStore: NSObject {
         return dir
     }()
 
-    private static let fileURL = supportDirectory.appendingPathComponent("settings.json")
+    static let fileURL = supportDirectory.appendingPathComponent("settings.json")
     /// Second copy, used when the first one turns out to be damaged.
     private static let backupURL = supportDirectory.appendingPathComponent("settings-backup.json")
 

@@ -597,29 +597,3 @@ class ParticleView: NSView {
         didSet { if !isHidden { needsLayout = true } }
     }
 }
-
-/// Falling snow over the windows (Frost & Snow theme).
-final class SnowfallView: ParticleView {
-    init() { super.init(particles: FallingSnowLayer()) }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-}
-
-/// Stars behind the controls (Space theme).
-final class StarfieldView: ParticleView {
-    init() { super.init(particles: StarfieldLayer()) }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    /// Pins a star view behind `content` inside `container`.
-    static func install(in container: NSView, below content: NSView) -> StarfieldView {
-        let view = StarfieldView()
-        view.isHidden = true
-        container.addSubview(view, positioned: .below, relativeTo: content)
-        NSLayoutConstraint.activate([
-            view.topAnchor.constraint(equalTo: container.topAnchor),
-            view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            view.bottomAnchor.constraint(equalTo: container.bottomAnchor)
-        ])
-        return view
-    }
-}

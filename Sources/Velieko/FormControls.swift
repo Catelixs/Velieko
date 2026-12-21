@@ -26,7 +26,7 @@ enum Form {
 
     static func text(_ string: String, size: CGFloat = 13, weight: NSFont.Weight = .regular, secondary: Bool = false) -> NSTextField {
         let label = NSTextField(labelWithString: string)
-        label.font = .systemFont(ofSize: size, weight: weight)
+        label.font = Look.font(size, weight)
         label.textColor = secondary ? .secondaryLabelColor : .labelColor
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -35,7 +35,7 @@ enum Form {
 
     static func note(_ string: String) -> NSTextField {
         let label = NSTextField(wrappingLabelWithString: string)
-        label.font = .systemFont(ofSize: 11)
+        label.font = Look.font(11)
         label.textColor = .secondaryLabelColor
         label.isSelectable = false
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -69,7 +69,7 @@ enum Form {
     }
 
     static func toggle(_ id: String, _ title: String, _ isOn: Bool, _ change: @escaping (NSSwitch) -> Void) -> NSStackView {
-        let control = NSSwitch()
+        let control = AccentSwitch()
         control.controlSize = .small
         control.state = isOn ? .on : .off
         control.setAccessibilityLabel(title)
@@ -85,6 +85,7 @@ enum Form {
             item.tag = index // stays right when a separator is added
             popup.menu?.addItem(item)
         }
+        popup.font = Look.font(13)
         popup.selectItem(at: selected)
         popup.onUse(id) { change(($0 as! NSPopUpButton).selectedTag()) }
         popup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -102,9 +103,10 @@ enum Form {
                        _ change: @escaping (Double) -> String) -> (row: NSStackView, slider: NSSlider, label: NSTextField) {
         let name = text(title)
         let label = text(shown, secondary: true)
-        label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        if Look.ui.letters == .standard { label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular) }
         label.alignment = .right
         let slider = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound, target: nil, action: nil)
+        slider.trackFillColor = Look.accent
         slider.setAccessibilityLabel(title)
         slider.onUse(id) { [weak label] in label?.stringValue = change($0.doubleValue) }
         name.widthAnchor.constraint(equalToConstant: 76).isActive = true
@@ -115,6 +117,7 @@ enum Form {
     static func button(_ id: String, _ title: String, _ action: @escaping (NSControl) -> Void) -> NSButton {
         let button = NSButton(title: title, target: nil, action: nil)
         button.bezelStyle = .rounded
+        button.font = Look.font(13)
         button.onUse(id, action)
         return button
     }
@@ -123,7 +126,7 @@ enum Form {
     static func panel(_ content: NSView, inset: CGFloat = 16) -> NSBox {
         let box = NSBox()
         box.boxType = .custom
-        box.cornerRadius = 14
+        box.cornerRadius = Look.corner()
         box.borderWidth = 0
         box.titlePosition = .noTitle
         box.contentViewMargins = .zero
@@ -142,7 +145,7 @@ enum Form {
     }
 
     /// Scrolling page with the sections in one calm column.
-    static func page(_ sections: [NSView]) -> NSScrollView {
+    static func page(_ sections: [NSView], widest: CGFloat = 600) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.drawsBackground = false
@@ -162,10 +165,65 @@ enum Form {
             column.topAnchor.constraint(equalTo: document.topAnchor, constant: 8),
             column.bottomAnchor.constraint(equalTo: document.bottomAnchor, constant: -20),
             column.centerXAnchor.constraint(equalTo: document.centerXAnchor),
-            column.widthAnchor.constraint(lessThanOrEqualToConstant: 600),
+            column.widthAnchor.constraint(lessThanOrEqualToConstant: widest),
             wide
         ])
         return scroll
+    }
+}
+
+/// A switch in the colour of the look; macOS only draws it in its own colour.
+/// Clicks, keyboard and VoiceOver stay those of `NSSwitch`.
+final class AccentSwitch: NSSwitch {
+    private let track = CALayer(), knob = CALayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        controlSize = .small
+        wantsLayer = true
+        for part in [track, knob] {
+            part.zPosition = 10
+            layer?.addSublayer(part)
+        }
+        knob.backgroundColor = .white
+        knob.shadowOpacity = 0.25
+        knob.shadowRadius = 1.5
+        knob.shadowOffset = CGSize(width: 0, height: -0.5)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var state: NSControl.StateValue { didSet { if state != oldValue { place(animated: window != nil) } } }
+    override var isEnabled: Bool { didSet { place(animated: false) } }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        place(animated: false)
+    }
+
+    override func layout() {
+        super.layout()
+        subviews.forEach { $0.alphaValue = 0 }
+        place(animated: false)
+    }
+
+    func refreshAppearance() { place(animated: false) }
+
+    private func place(animated: Bool) {
+        guard track.superlayer != nil, bounds.width > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated)
+        CATransaction.setAnimationDuration(0.18)
+        let height = min(bounds.height, 18), width = min(bounds.width, 32)
+        track.frame = CGRect(x: bounds.midX - width / 2, y: (bounds.height - height) / 2, width: width, height: height)
+        track.cornerRadius = height / 2
+        let on = state == .on, size = height - 4
+        knob.frame = CGRect(x: on ? track.frame.maxX - size - 2 : track.frame.minX + 2, y: track.frame.minY + 2, width: size, height: size)
+        knob.cornerRadius = size / 2
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            track.backgroundColor = (on ? Look.accent : NSColor.labelColor.withAlphaComponent(0.22)).cgColor
+        }
+        track.opacity = isEnabled ? 1 : 0.5
+        CATransaction.commit()
     }
 }
 

@@ -2,17 +2,18 @@ import AppKit
 import AVFoundation
 import UniformTypeIdentifiers
 
-/// The app's window: two tabs and one Save button.
+/// The app's window: three tabs and one Save button.
 ///
 /// Everything about the wallpaper is changed in `draft` first and shown in the
 /// preview. Only `save()` copies it to the store, which changes the desktop.
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     enum Tab: Int, CaseIterable {
-        case wallpaper, settings
+        case wallpaper, look, settings
 
         var title: String {
             switch self {
             case .wallpaper: return L("Wallpaper")
+            case .look: return L("Look")
             case .settings: return L("Settings")
             }
         }
@@ -54,20 +55,28 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private(set) var tab = Tab.wallpaper
     private var tabs: NSSegmentedControl!
     private var wallpaperTab: WallpaperTab!
+    private var lookTab: LookTab!
     private var settingsTab: SettingsTab!
-    private var tabViews: [NSView] { [wallpaperTab, settingsTab] }
+    private var tabViews: [NSView] { [wallpaperTab, lookTab, settingsTab] }
+    private var betaBox: NSBox!
     private var statusLabel: NSTextField!
     private var changedLabel: NSTextField!
     private var cancelButton: NSButton!
     private var saveButton: NSButton!
     private let background = ThemedDocumentView()
-    private let snowView = SnowfallView()
-    private var starView: StarfieldView!
+    /// Snow, stars and so on; `nil` when the look has none.
+    private var effectView: ParticleView?
+    private var shownEffect = UILook.Effect.none
     private var page: NSView?
     private var refreshScheduled = false
     private var isOpening = false
     private var statusTimer: Timer?
     private var pauseText = ""
+    private var lookTimer: Timer?
+    private var beforeSurprise: (UITheme, UILook)?
+    private var onColour: ((NSColor) -> Void)?
+    private var mood: WallpaperMood?
+    private var moodWanted: String?
     private(set) var problems: [String: String] = [:]
 
     init(onRefresh: @escaping () -> Void) {
@@ -76,10 +85,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let size = NSSize(width: min(960, room.width - 40), height: min(740, room.height - 60))
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false
         )
         window.title = AppInfo.name + " Beta" // still being worked on
         window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden // the page has its own, next to the tabs
+        // Only there to give the top of the window the height of the tabs.
+        window.toolbar = NSToolbar()
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = true
         window.contentMinSize = NSSize(width: 880, height: 620)
         window.center()
@@ -93,8 +107,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.contentView = drop
         background.translatesAutoresizingMaskIntoConstraints = false
         background.isTransparent = true
-        [background, snowView].forEach { drop.addSubview($0); $0.pin(to: drop) }
-        starView = StarfieldView.install(in: drop, below: snowView)
+        drop.addSubview(background)
+        background.pin(to: drop)
+        prepareLook()
         buildPage()
     }
 
@@ -130,6 +145,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         tabs = NSSegmentedControl(labels: Tab.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
         tabs.segmentStyle = .automatic
         tabs.controlSize = .large
+        tabs.font = Look.font(13)
         tabs.selectedSegment = tab.rawValue
         tabs.onUse("tabs") { [weak self] control in
             self?.select(Tab(rawValue: (control as! NSSegmentedControl).selectedSegment) ?? .wallpaper)
@@ -151,19 +167,40 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         footer.heightAnchor.constraint(equalToConstant: 32).isActive = true
 
         wallpaperTab = WallpaperTab(host: self)
+        lookTab = LookTab(host: self)
         settingsTab = SettingsTab(host: self)
+
+        let beta = Form.text("Beta", size: 10, weight: .semibold)
+        beta.translatesAutoresizingMaskIntoConstraints = false
+        betaBox = NSBox()
+        betaBox.boxType = .custom
+        betaBox.borderWidth = 0
+        betaBox.cornerRadius = 5
+        betaBox.contentViewMargins = .zero
+        betaBox.contentView?.addSubview(beta)
+        let name = Form.row([Form.text(AppInfo.name, size: 13, weight: .semibold), betaBox])
+        name.spacing = 7
+        name.translatesAutoresizingMaskIntoConstraints = false
 
         let page = NSView()
         page.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(page, positioned: .below, relativeTo: snowView)
+        content.addSubview(page)
+        if shownEffect == .snow, let effectView { content.addSubview(effectView, positioned: .above, relativeTo: page); effectView.pin(to: content) }
         page.pin(to: content)
         self.page = page
         tabs.translatesAutoresizingMaskIntoConstraints = false
         footer.translatesAutoresizingMaskIntoConstraints = false
         page.addSubview(tabs)
+        page.addSubview(name)
         page.addSubview(footer)
         NSLayoutConstraint.activate([
-            tabs.topAnchor.constraint(equalTo: page.topAnchor, constant: 4),
+            tabs.centerYAnchor.constraint(equalTo: page.topAnchor, constant: 26),
+            name.centerYAnchor.constraint(equalTo: tabs.centerYAnchor),
+            name.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 86),
+            beta.leadingAnchor.constraint(equalTo: betaBox.leadingAnchor, constant: 3),
+            beta.trailingAnchor.constraint(equalTo: betaBox.trailingAnchor, constant: -3),
+            beta.topAnchor.constraint(equalTo: betaBox.topAnchor, constant: 1),
+            beta.bottomAnchor.constraint(equalTo: betaBox.bottomAnchor, constant: -2),
             tabs.centerXAnchor.constraint(equalTo: page.centerXAnchor),
             footer.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 20),
             footer.trailingAnchor.constraint(equalTo: page.trailingAnchor, constant: -20),
@@ -173,7 +210,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             view.translatesAutoresizingMaskIntoConstraints = false
             page.addSubview(view)
             NSLayoutConstraint.activate([
-                view.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 16),
+                view.topAnchor.constraint(equalTo: page.topAnchor, constant: 58),
                 view.leadingAnchor.constraint(equalTo: page.leadingAnchor),
                 view.trailingAnchor.constraint(equalTo: page.trailingAnchor),
                 view.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -12)
@@ -197,8 +234,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         guard window?.isVisible == true || isOpening else { return }
         switch tab {
         case .wallpaper: wallpaperTab.refresh()
+        case .look: lookTab.refresh()
         case .settings: settingsTab.refresh()
         }
+        followWallpaper()
         refreshFooter()
     }
 
@@ -207,7 +246,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         changedLabel.isHidden = !changed
         cancelButton.isHidden = !changed
         saveButton.isEnabled = changed
-        saveButton.isHidden = !changed && tab == .settings
+        saveButton.isHidden = !changed && tab != .wallpaper
+        colourSaveButton()
     }
 
     func languageChanged() {
@@ -532,24 +572,143 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Look
 
-    /// Called when the theme or light/dark was changed.
+    /// Called when anything about the look was changed.
     func lookChanged() {
         NSApp.appearance = store.settings.uiAppearance.nsAppearance
         applyTheme()
     }
 
-    private var style: UIThemeStyle { .style(for: store.settings.uiTheme, appearance: store.settings.uiAppearance) }
+    /// Theme, colours, shapes. Shown right away; written once you stop dragging.
+    func changeLook(_ edit: (inout WallpaperSettings) -> Void) {
+        let letters = store.settings.uiLook.letters
+        store.update(save: false, edit)
+        lookTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.3, repeats: false) { [weak self] _ in self?.store.save() }
+        RunLoop.main.add(timer, forMode: .common)
+        lookTimer = timer
+        lookChanged()
+        if store.settings.uiLook.letters != letters {
+            // After this click: every text is made again.
+            DispatchQueue.main.async { [weak self] in self?.buildPage() }
+        } else {
+            lookTab.refresh()
+        }
+    }
+
+    var canUndoSurprise: Bool { beforeSurprise != nil }
+
+    func surpriseLook() {
+        let old = (store.settings.uiTheme, store.settings.uiLook)
+        beforeSurprise = beforeSurprise ?? old
+        let new = UILook.surprise(old.1)
+        changeLook { ($0.uiTheme, $0.uiLook) = new }
+    }
+
+    /// Back to how it was before the first surprise.
+    func undoSurprise() {
+        guard let old = beforeSurprise else { return }
+        beforeSurprise = nil
+        changeLook { ($0.uiTheme, $0.uiLook) = old }
+    }
+
+    func resetLook() {
+        beforeSurprise = nil
+        changeLook {
+            $0.uiTheme = .standard
+            $0.uiLook = UILook()
+        }
+    }
+
+    func pickColour(_ start: NSColor?, _ use: @escaping (NSColor) -> Void) {
+        let panel = NSColorPanel.shared
+        panel.setTarget(nil) // the first colour is not a choice yet
+        panel.showsAlpha = false
+        panel.isContinuous = true
+        panel.color = start ?? Look.accent
+        onColour = use
+        panel.setTarget(self)
+        panel.setAction(#selector(colourPicked))
+        panel.orderFront(nil)
+    }
+
+    @objc private func colourPicked(_ panel: NSColorPanel) { onColour?(panel.color) }
+
+    /// What the look takes from the wallpaper in the preview, once it is known.
+    private func followWallpaper() {
+        let look = store.settings.uiLook, choice = picked
+        guard look.background == .wallpaper || look.accent == UILook.wallpaper, mood?.choice != choice, moodWanted != choice else { return }
+        moodWanted = choice
+        WallpaperTab.loadPicture(of: choice, draft) { [weak self] image in
+            guard let image else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let mood = WallpaperMood(choice: choice, image: image)
+                DispatchQueue.main.async {
+                    guard let self, self.moodWanted == choice else { return }
+                    self.moodWanted = nil
+                    self.mood = mood
+                    self.applyTheme()
+                }
+            }
+        }
+    }
+
+    private var style: UIThemeStyle { .style(for: store.settings, mood: mood) }
+
+    /// Before anything is built: new controls take their colours and letters from this.
+    private func prepareLook() {
+        Look.ui = store.settings.uiLook
+        Look.accent = style.accent
+    }
 
     func applyTheme() {
         guard let window, let page else { return }
+        prepareLook()
+        followWallpaper()
         let style = style
         style.applyWindow(to: window, appearance: store.settings.uiAppearance, background: background)
         applySectionStyle(in: page)
         page.all(WallpaperCardView.self).forEach { $0.refreshAppearance() }
         page.all(UIThemeCardView.self).forEach { $0.refreshAppearance() }
-        snowView.isHidden = !style.showsSnow
-        starView.isHidden = !style.showsStars
+        page.all(PlaceButton.self).forEach { $0.refreshAppearance() }
+        page.all(AccentSwitch.self).forEach { $0.refreshAppearance() }
+        page.all(NSSlider.self).forEach { $0.trackFillColor = Look.accent }
+        wallpaperTab.refreshAppearance()
+        lookTab.refreshAppearance(themeAccent: UIThemeStyle.style(for: store.settings.uiTheme, appearance: store.settings.uiAppearance).accent)
+        betaBox.fillColor = Look.accent.withAlphaComponent(0.25)
+        colourSaveButton()
+        showEffect(style)
         refreshActivity()
+    }
+
+    private func colourSaveButton() {
+        let on = saveButton.isEnabled
+        saveButton.bezelColor = on ? Look.accent : nil
+        var look: [NSAttributedString.Key: Any] = [.font: Look.font(13, .medium)]
+        if on { look[.foregroundColor] = Look.onAccent }
+        saveButton.attributedTitle = NSAttributedString(string: L("Save"), attributes: look)
+    }
+
+    /// Snow falls in front of the page, everything else stays behind it.
+    private func showEffect(_ style: UIThemeStyle) {
+        var effect = store.settings.uiLook.effect
+        if effect == .theme { effect = style.showsSnow ? .snow : style.showsStars ? .stars : .none }
+        guard effect != shownEffect, let content = window?.contentView else { return }
+        shownEffect = effect
+        effectView?.isAnimating = false
+        effectView?.removeFromSuperview()
+        effectView = nil
+        let layer: ParticleLayer
+        switch effect {
+        case .theme, .none: return
+        case .snow: layer = FallingSnowLayer()
+        case .stars: layer = StarfieldLayer()
+        case .rain: layer = RainLayer()
+        case .mist: layer = MistLayer()
+        }
+        let view = ParticleView(particles: layer)
+        if effect == .snow { content.addSubview(view) } else { content.addSubview(view, positioned: .above, relativeTo: background) }
+        view.pin(to: content)
+        effectView = view
     }
 
     func applySectionStyle(in view: NSView) {
@@ -557,19 +716,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         view.all(NSBox.self).filter { $0.identifier == Form.sectionID }.forEach { style.apply(to: $0) }
     }
 
-    /// The preview, snow and stars only move while the window can be seen.
+    /// The preview, snow, stars and so on only move while the window can be seen.
     private func refreshActivity() {
         guard let window else { return }
         let visible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
         wallpaperTab.preview.isNeeded = window.isVisible || window.isMiniaturized
         wallpaperTab.preview.isActive = visible && tab == .wallpaper
         if !visible || tab != .wallpaper { isListening = false }
-        snowView.isAnimating = visible && !snowView.isHidden
-        starView.isAnimating = visible && !starView.isHidden
+        effectView?.isAnimating = visible
     }
 
     var diagnostics: [String: Any] {
-        ["tab": "\(tab)", "hasChanges": hasChanges, "listening": isListening, "title": tabs.label(forSegment: 1) ?? "",
+        ["tab": "\(tab)", "hasChanges": hasChanges, "listening": isListening, "title": tabs.label(forSegment: 2) ?? "",
          "draftMode": draft.mode.rawValue, "draftTemplate": draft.templateID, "draftVideo": draft.selectedVideo?.name ?? "", "picked": picked, "place": place.label, "places": draft.places(of: picked).map(\.label).sorted(),
          "previewActive": wallpaperTab.preview.isActive, "status": statusLabel.stringValue]
     }
@@ -579,7 +737,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     func windowDidChangeOcclusionState(_ notification: Notification) { refreshActivity() }
     func windowDidMiniaturize(_ notification: Notification) { refreshActivity() }
     func windowDidDeminiaturize(_ notification: Notification) { refreshActivity() }
-    func windowWillClose(_ notification: Notification) { DispatchQueue.main.async { [weak self] in self?.refreshActivity() } }
+    func windowWillClose(_ notification: Notification) {
+        if NSColorPanel.sharedColorPanelExists { NSColorPanel.shared.orderOut(nil) }
+        DispatchQueue.main.async { [weak self] in self?.refreshActivity() }
+    }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard hasChanges else { return true }

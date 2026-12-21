@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("language", testLanguage),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -116,7 +116,7 @@ final class SelfTest {
     private func slide(_ id: String, _ x: CGFloat) { click(control(id, NSSlider.self), x: x, id) }
     private func flip(_ id: String) { click(control(id, NSSwitch.self), id) }
     private func press(_ id: String) { click(control(id, NSButton.self), id) }
-    private func tab(_ index: Int) { click(control("tabs", NSSegmentedControl.self), x: (CGFloat(index) + 0.5) / 2, "tab \(index)") }
+    private func tab(_ index: Int) { click(control("tabs", NSSegmentedControl.self), x: (CGFloat(index) + 0.5) / 3, "tab \(index)") }
 
     /// A menu blocks while it is open, so the choice is made directly.
     private func pick(_ id: String, _ index: Int) {
@@ -354,7 +354,7 @@ final class SelfTest {
 
     /// Moves between settings only; nothing here is used while nothing shows it.
     private func testSystem() {
-        tab(1)
+        tab(2)
         let moving = saved.liveLockScreen
         flip("liveLockScreen")
         check(saved.liveLockScreen != moving && !host.hasChanges, "moving lock screen applies right away")
@@ -741,7 +741,7 @@ final class SelfTest {
     }
 
     private func testAppRules() {
-        tab(1)
+        tab(2)
         press("more")
         window.contentView?.all(AppRulesView.self).first?.add("com.apple.finder", "Finder")
         wait()
@@ -756,7 +756,7 @@ final class SelfTest {
     }
 
     private func testSettings() {
-        tab(1)
+        tab(2)
         press("more")
         for situation in Situation.allCases {
             let before = saved[situation]
@@ -795,15 +795,85 @@ final class SelfTest {
         }
     }
 
+    private func testLook() {
+        tab(1)
+        var look: UILook { VideoStore.shared.settings.uiLook }
+        func written() -> UILook? {
+            (try? Data(contentsOf: VideoStore.fileURL)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }?.uiLook
+        }
+        press("accent#FF5CA8")
+        check(look.accent == "#FF5CA8" && Look.accent.hex == "#FF5CA8", "own button colour")
+        press("accentWallpaper")
+        let before = Look.accent
+        wait(3) { Look.accent != before }
+        check(look.accent == UILook.wallpaper && Look.accent.hex != "#FF5CA8", "button colour of the wallpaper: \(Look.accent.hex)")
+        for (x, kind) in [(0.5, UILook.Background.colour), (0.84, .wallpaper), (0.16, .theme), (0.5, .colour)] {
+            click(control("background", NSSegmentedControl.self), x: x, "background")
+            check(look.background == kind, "background \(kind.rawValue)")
+            check((control("colour#FFD43B", NSButton.self) != nil) == (kind == .colour), "colours only for a colour")
+        }
+        press("colour#FFD43B")
+        check(look.colour == "#FFD43B", "background colour")
+        press("accentOwn")
+        NSColorPanel.shared.color = NSColor(hex: "#123456")!
+        NSApp.sendAction(NSSelectorFromString("colourPicked:"), to: host, from: NSColorPanel.shared)
+        check(look.accent == "#123456" && control("accentOwn", SwatchButton.self)?.value == "#123456", "colour of your own: \(look.accent)")
+        check(Look.accent.brightnessForEye >= 0.15 || window.effectiveAppearance.name != .darkAqua, "a dark colour stays visible")
+        NSColorPanel.shared.orderOut(nil)
+        slide("corners", 0.98)
+        check(look.corners > 20 && window.contentView?.all(NSBox.self).first { $0.identifier == Form.sectionID }?.cornerRadius == CGFloat(look.corners), "corners")
+        slide("panels", 0.05)
+        check(look.panels < 0.15, "panels")
+        slide("pictures", 0.95)
+        check(look.pictures > 220, "size of the pictures")
+        flip("names")
+        check(!look.showsNames, "names hidden")
+        for (index, effect) in UILook.Effect.allCases.enumerated() {
+            pick("lookEffect", index)
+            check(look.effect == effect, "effect \(effect.rawValue)")
+        }
+        for (index, kind) in UILook.Letters.allCases.enumerated().reversed() {
+            pick("letters", index)
+            wait(0.3)
+            check(look.letters == kind && host.tab == .look, "letters \(kind.rawValue)")
+        }
+        wait(0.6)
+        check(written() == look, "look is written")
+        tab(0)
+        check((card(.add)?.frame.width ?? 0) >= 220 && card(.add)?.isHiddenOrHasHiddenAncestor == false, "large pictures")
+        press("lockScreen")
+        press("screen0")
+        tab(1)
+        let mine = look
+        for index in 0..<12 {
+            press("surprise")
+            wait(0.2)
+            check(window.isVisible && host.tab == .look && look != mine, "surprise \(index)")
+        }
+        press("undoLook")
+        wait(0.3)
+        check(look == mine && control("undoLook", NSButton.self) == nil, "back to my own look")
+        click(window.contentView?.all(UIThemeCardView.self).first { $0.theme == .aurora }, "aurora")
+        check(look.accent == UILook.theme && look.background == .theme && look.corners == mine.corners, "a theme shows its own colours")
+        press("resetLook")
+        wait(0.5)
+        check(look == UILook() && VideoStore.shared.settings.uiTheme == .standard && written() == UILook(), "reset")
+        let strange = ##"{"uiTheme":"aurora","uiLook":{"accent":"blauw","corners":9000,"panels":-4,"letters":"x","effect":7,"background":"wallpaper","colour":"#12"}}"##
+        let read = try? JSONDecoder().decode(WallpaperSettings.self, from: Data(strange.utf8))
+        check(read?.uiLook.accent == UILook.theme && read?.uiLook.corners == 24 && read?.uiLook.panels == 0 && read?.uiLook.background == .wallpaper
+              && read?.uiLook.colour == UILook().colour && read?.uiTheme == .aurora, "strange values in a look")
+        tab(0)
+    }
+
     private func testLanguage() {
         tab(0)
         let other = host.draft.templateID == "foto-forest" && host.draft.mode == .animated ? "space" : "foto-forest"
         click(card(.template(other)), other)
-        tab(1)
+        tab(2)
         for (index, title) in [(1, "Instellingen"), (0, "Settings"), (2, AppLanguage.system.code == "nl" ? "Instellingen" : "Settings"), (0, "Settings")] {
             pick("language", index)
-            wait(1) { self.control("tabs", NSSegmentedControl.self)?.label(forSegment: 1) == title }
-            check(control("tabs", NSSegmentedControl.self)?.label(forSegment: 1) == title, "language \(index): \(title)")
+            wait(1) { self.control("tabs", NSSegmentedControl.self)?.label(forSegment: 2) == title }
+            check(control("tabs", NSSegmentedControl.self)?.label(forSegment: 2) == title, "language \(index): \(title)")
         }
         check(host.draft.templateID == other && host.hasChanges, "unsaved choice survives a language change")
         host.cancel()
