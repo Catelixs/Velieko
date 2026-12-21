@@ -241,6 +241,7 @@ final class DesktopWindowController {
                 let url = VideoOptimizer.shared.file(for: item, quality: PauseController.shared.quality)
                 let videoView = VideoWallpaperView(
                     fileURL: url,
+                    original: URL(fileURLWithPath: item.path),
                     trimStart: item.trimStart,
                     trimEnd: item.trimEnd,
                     muted: !heard.insert(item.id).inserted || isSilent,

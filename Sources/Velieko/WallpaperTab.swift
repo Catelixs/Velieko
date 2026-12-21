@@ -118,7 +118,7 @@ final class WallpaperTab: NSView {
 
     /// Only a value changed (a slider is being dragged): leave the controls alone.
     func refreshPreview() {
-        let shown = host.draft.content(of: host.picked) ?? host.draft.mainContent
+        let shown = shownContent
         preview.show(shown, audible: host.isListening)
         var clock = host.draft.clock
         if !showsOptions { clock.isOn = false }
@@ -373,8 +373,16 @@ final class WallpaperTab: NSView {
         letters.controlSize = .small
         letters.font = Look.font(11)
         letters.setAccessibilityLabel(L("Letters"))
+        letters.widthAnchor.constraint(lessThanOrEqualToConstant: 110).isActive = true
         let date = Form.toggle("clockDate", L("Date"), clock.showsDate) { control in change { $0.showsDate = control.state == .on } }
-        return [heading, size.row, clockColours(clock, change), Form.row(L("Letters"), letters), date, behindRow(clock, change)]
+        date.arrangedSubviews[1].removeFromSuperview() // the row around it has the space
+        let text = Form.row([Form.text(L("Letters")), letters, Form.spacer(), date])
+        var rows = [heading, size.row, clockColours(clock, change), text, behindRow(clock, change)]
+        // A photo has its own switch, next to its effects.
+        if shownContent.movie != nil {
+            rows.append(Form.toggle("clockMoves", L("3D: moves with the mouse"), clock.moves) { control in change { $0.moves = control.state == .on } })
+        }
+        return rows
     }
 
     private func clockColours(_ clock: ClockStyle, _ change: @escaping (@escaping (inout ClockStyle) -> Void) -> Void) -> NSView {
@@ -383,32 +391,39 @@ final class WallpaperTab: NSView {
         }
     }
 
-    /// Only a photo with a clear figure can do this; otherwise it says why not.
+    /// Only with something clear in front; otherwise it says why not.
     private func behindRow(_ clock: ClockStyle, _ change: @escaping (@escaping (inout ClockStyle) -> Void) -> Void) -> NSView {
-        let name = Form.text(L("Behind the figure"))
+        let name = Form.text("")
         let toggle = AccentSwitch()
-        toggle.setAccessibilityLabel(L("Behind the figure"))
         toggle.state = .off
         toggle.isEnabled = false
         toggle.onUse("clockBehind") { control in
             let isOn = (control as! NSSwitch).state == .on
             change { $0.isBehind = isOn }
         }
-        checkFigure { [weak name, weak toggle] found, reason in
+        checkFront { [weak name, weak toggle] found, text in
             toggle?.isEnabled = found
             toggle?.state = found && clock.isBehind ? .on : .off
-            if let reason { name?.stringValue = reason }
+            name?.stringValue = text
+            toggle?.setAccessibilityLabel(text)
             name?.textColor = found ? .labelColor : .secondaryLabelColor
         }
         return Form.row([name, DepthHelp.button(), Form.spacer(), toggle])
     }
 
+    private var shownContent: WallpaperSettings.Content { host.draft.content(of: host.picked) ?? host.draft.mainContent }
+
     /// Whether the wallpaper in the preview has something to stand behind.
-    private func checkFigure(_ show: @escaping (Bool, String?) -> Void) {
-        guard let item = host.pickedVideo, item.isPhoto else { return show(false, L("Behind the figure: only with photos")) }
-        guard PhotoLayers.isSupported else { return show(false, L("Behind the figure: needs macOS 14")) }
-        show(false, L("Looking for a figure…"))
-        PhotoLayers.hasFigure(URL(fileURLWithPath: item.path)) { show($0, $0 ? L("Behind the figure") : L("No clear figure in this photo")) }
+    private func checkFront(_ show: @escaping (Bool, String) -> Void) {
+        let landscape = L("Behind the landscape"), nothing = L("Nothing clear to stand behind")
+        show(false, L("Looking what is in front…"))
+        if let movie = shownContent.movie {
+            VideoSky.exists(URL(fileURLWithPath: movie.path), from: movie.trimStart, to: movie.trimEnd) { show($0, $0 ? landscape : nothing) }
+        } else if let item = host.pickedVideo, item.isPhoto, item.fileExists {
+            PhotoLayers.front(of: URL(fileURLWithPath: item.path)) { show($0 != .nothing, $0 == .figure ? L("Behind the figure") : $0 == .landscape ? landscape : nothing) }
+        } else {
+            show(false, nothing)
+        }
     }
 
     private func icon(_ id: String, _ symbol: String, _ title: String, _ action: @escaping (NSControl) -> Void) -> NSButton {

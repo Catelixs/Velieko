@@ -76,7 +76,7 @@ cat > "$APP/Contents/Info.plist" << PLIST
   <key>CFBundleShortVersionString</key>
   <string>1.2.0</string>
   <key>CFBundleVersion</key>
-  <string>16</string>
+  <string>17</string>
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleLocalizations</key>

@@ -8,6 +8,11 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     let clock = ClockFace()
     private let player = AVQueuePlayer()
     private let playerLayer = AVPlayerLayer()
+    /// The clock moves in its own holder, seen through the sky of the video.
+    private let clockHolder = CALayer(), stage = CALayer(), skyLayer = CALayer()
+    private var sky: CGImage?
+    private var isLooking = false
+    private var follows = false
     private var looper: AVPlayerLooper?
     private var hasStarted = false
     private var isPaused = false
@@ -18,6 +23,8 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     private var statusObservers: [NSKeyValueObservation] = []
 
     private let fileURL: URL
+    /// The video as it was added: a lighter copy has the same sky.
+    private let original: URL
     private let trimStart: Double
     private let trimEnd: Double
     private var muted: Bool
@@ -26,6 +33,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
 
     init(
         fileURL: URL,
+        original: URL? = nil,
         trimStart: Double,
         trimEnd: Double,
         muted: Bool,
@@ -34,6 +42,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         frame frameRect: NSRect
     ) {
         self.fileURL = fileURL
+        self.original = original ?? fileURL
         self.trimStart = trimStart
         self.trimEnd = trimEnd
         self.muted = muted
@@ -59,13 +68,66 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        playerLayer.frame = bounds
+        // Not `frame`: these can be a little larger and moved.
+        for layer in [playerLayer, stage, skyLayer, clockHolder] {
+            layer.bounds = bounds
+            layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        }
         playerLayer.videoGravity = .resizeAspectFill
         CATransaction.commit()
         clock.resize(to: bounds, scale: window?.backingScaleFactor ?? 2)
     }
 
-    func show(clock style: ClockStyle) { clock.show(style) }
+    // MARK: - Clock and depth
+
+    func show(clock style: ClockStyle) {
+        let moved = leans
+        clock.show(style)
+        if style.isOn, style.isBehind, sky == nil, !isLooking {
+            isLooking = true // once: without a clear sky the clock stays in front
+            VideoSky.find(original, from: trimStart, to: trimEnd) { [weak self] mask in
+                self?.sky = mask
+                self?.showSky()
+            }
+        }
+        showSky()
+        guard moved != leans else { return }
+        lean(to: .zero, animated: false)
+        guard leans, !follows else { return }
+        follows = true
+        MouseFollower.shared.add(self) { [weak self] mouse in
+            guard let self, self.leans, !self.isPaused else { return }
+            self.lean(to: mouse, animated: true)
+        }
+    }
+
+    private var leans: Bool { clock.style.isOn && clock.style.moves }
+
+    private func showSky() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let isBehind = clock.style.isOn && clock.style.isBehind && sky != nil
+        skyLayer.contents = isBehind ? sky : nil
+        stage.mask = isBehind ? skyLayer : nil
+        CATransaction.commit()
+    }
+
+    /// The video goes against the mouse a little, the clock along with it.
+    private func lean(to mouse: CGPoint, animated: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated)
+        CATransaction.setAnimationDuration(0.45)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        func shift(_ part: CGFloat, _ scale: CGFloat) -> CATransform3D {
+            CATransform3DScale(CATransform3DMakeTranslation(mouse.x * part * bounds.width, mouse.y * part * bounds.height, 0), scale, scale, 1)
+        }
+        // A little larger, so no edge comes into view. The sky stays on the video.
+        let video = leans ? shift(-0.013, 1.035) : CATransform3DIdentity
+        playerLayer.transform = video
+        skyLayer.transform = video
+        clockHolder.transform = leans ? shift(0.007, 1) : CATransform3DIdentity
+        CATransaction.commit()
+    }
 
     /// Pauses/resumes playback (used by the smart-pause controller).
     func setPaused(_ paused: Bool) {
@@ -125,6 +187,10 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     private static let all = NSHashTable<VideoWallpaperView>.weakObjects()
     /// Every player that can be heard, also one that was left behind.
     static var heard: [String] { autoreleasepool { all.allObjects.filter { $0.player.rate > 0 && $0.player.volume > 0 }.map(\.fileURL.lastPathComponent) } }
+    var clockIsBehind: Bool { stage.mask != nil && skyLayer.contents != nil }
+    /// How far the clock and the video are apart, and whether the sky stays on the video.
+    var depthForTest: CGFloat { clockHolder.transform.m41 - playerLayer.transform.m41 }
+    var skyFollowsVideo: Bool { CATransform3DEqualToTransform(skyLayer.transform, playerLayer.transform) && skyLayer.position == playerLayer.position }
     static var alive: Int { autoreleasepool { all.allObjects.count } }
 
     /// What macOS can do during sleep: the player stops, nobody is told.
@@ -149,7 +215,12 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         playerLayer.videoGravity = .resizeAspectFill
         playerLayer.frame = bounds
         layer?.addSublayer(playerLayer)
-        layer?.addSublayer(clock.layer)
+        skyLayer.contentsGravity = .resizeAspectFill
+        skyLayer.masksToBounds = true
+        clockHolder.addSublayer(clock.layer)
+        stage.addSublayer(clockHolder)
+        layer?.addSublayer(stage)
+        layer?.masksToBounds = true
 
         let item = AVPlayerItem(url: fileURL)
         NotificationCenter.default.addObserver(

@@ -2,7 +2,8 @@ import AppKit
 import CoreImage
 import Vision
 
-/// A photo in two layers: the person, animal or thing in front, and what is behind.
+/// A photo in two layers: the person, animal or thing in front (or the
+/// landscape under the sky), and what is behind.
 struct PhotoLayers {
     let front: CGImage
     /// The photo with the figure painted away, so nothing shows double when the layers move.
@@ -12,28 +13,28 @@ struct PhotoLayers {
     private static let mostFigures = 6
     private static let context = CIContext()
     private static let lock = NSLock()
-    private static var known: [String: Bool] = [:]
+    enum Front { case figure, landscape, nothing }
+    private static var known: [String: Front] = [:]
 
-    static var isSupported: Bool { if #available(macOS 14, *) { return true } else { return false } }
-
-    /// Whether a photo has a clear figure; answers on the main thread.
-    static func hasFigure(_ url: URL, _ answer: @escaping (Bool) -> Void) {
+    /// What is in front in a photo; answers on the main thread.
+    static func front(of url: URL, _ answer: @escaping (Front) -> Void) {
         if let known = remembered(url) { return answer(known) }
         DispatchQueue.global(qos: .userInitiated).async {
-            let found = TemplateImages.picture(url, pixels: 1024).flatMap(cutOut) != nil
+            let photo = TemplateImages.picture(url, pixels: 1024)
+            let found: Front = photo.flatMap(cutOut) != nil ? .figure : photo.flatMap(underSky) != nil ? .landscape : .nothing
             remember(url, found)
             DispatchQueue.main.async { answer(found) }
         }
     }
 
-    private static func remembered(_ url: URL) -> Bool? { lock.lock(); defer { lock.unlock() }; return known[url.path] }
-    private static func remember(_ url: URL, _ found: Bool) { lock.lock(); known[url.path] = found; lock.unlock() }
+    private static func remembered(_ url: URL) -> Front? { lock.lock(); defer { lock.unlock() }; return known[url.path] }
+    private static func remember(_ url: URL, _ found: Front) { lock.lock(); known[url.path] = found; lock.unlock() }
 
     /// Takes a moment, so not on the main thread. `nil` without a clear figure.
     static func make(_ url: URL, _ photo: CGImage) -> PhotoLayers? {
-        if remembered(url) == false { return nil }
         // The answer that the window shows and what the wallpaper does stay the same.
-        guard let front = cutOut(photo) else { return nil }
+        let kind = remembered(url)
+        guard kind != .nothing, let front = (kind == .landscape ? nil : cutOut(photo)) ?? (kind == .figure ? nil : underSky(photo)) else { return nil }
         let image = CIImage(cgImage: photo), figure = CIImage(cgImage: front), area = image.extent, side = max(area.width, area.height)
         // A little wider than the figure: its soft edge has to go as well.
         let hole = figure.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0, y: 0, z: 0, w: 1), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 1),
@@ -48,6 +49,15 @@ struct PhotoLayers {
         let filled = [flow(0.03), flow(0.01), rest].reduce(wide) { $1.composited(over: $0) }
         guard let back = context.createCGImage(filled, from: area) else { return nil }
         return PhotoLayers(front: front, back: back)
+    }
+
+    /// The photo without its sky.
+    private static func underSky(_ photo: CGImage) -> CGImage? {
+        guard let sky = SkyFinder.mask([photo]) else { return nil }
+        let image = CIImage(cgImage: photo), area = image.extent
+        let mask = CIImage(cgImage: sky).transformed(by: CGAffineTransform(scaleX: area.width / CGFloat(sky.width), y: area.height / CGFloat(sky.height)))
+        let ground = image.applyingFilter("CISourceOutCompositing", parameters: [kCIInputBackgroundImageKey: mask]).cropped(to: area)
+        return context.createCGImage(ground, from: area)
     }
 
     private static func cutOut(_ photo: CGImage) -> CGImage? {
@@ -127,11 +137,11 @@ enum DepthHelp {
             column.widthAnchor.constraint(equalToConstant: 184).isActive = true
             return column
         }
-        let both = Form.row([example(true, L("Works well"), L("One clear person, animal or thing, with a calm background.")),
-                             example(false, L("Does not work well"), L("Busy pictures, landscapes and games: your Mac can't tell what is in front."))])
+        let both = Form.row([example(true, L("Works well"), L("A clear sky above mountains, trees or a city. In photos also one clear person, animal or thing.")),
+                             example(false, L("Does not work well"), L("Busy pictures, games, and videos in which the camera moves: your Mac can't tell what is in front."))])
         both.alignment = .top
         both.spacing = 18
-        let page = Form.column([both, Form.note(L("For now only with photos. In a video the clock always stays in front."))], spacing: 12)
+        let page = Form.column([both, Form.note(L("In a video only the landscape can be in front, not people who move."))], spacing: 12)
         let holder = NSView()
         holder.addSubview(page)
         page.pin(to: holder, inset: 16)
@@ -174,8 +184,13 @@ final class DepthExampleView: NSView {
             fill("#4A3A73", oval(-w * 0.2, -h * 0.75, w * 0.9, h))
             fill("#3B2D61", oval(w * 0.35, -h * 0.8, w, h))
             time()
-            fill("#1D1733", oval(w * 0.5 - 14, h * 0.5, 28, 30)) // head
-            fill("#1D1733", NSBezierPath(roundedRect: NSRect(x: w * 0.5 - 27, y: -20, width: 54, height: h * 0.5 + 17), xRadius: 22, yRadius: 22))
+            let ridge = NSBezierPath()
+            ridge.move(to: NSPoint(x: 0, y: 0))
+            for (x, y) in [(0, 0.3), (0.14, 0.42), (0.24, 0.34), (0.44, 0.66), (0.55, 0.5), (0.62, 0.54), (0.78, 0.36), (0.9, 0.46), (1, 0.34), (1, 0)] as [(CGFloat, CGFloat)] {
+                ridge.line(to: NSPoint(x: x * w, y: y * h))
+            }
+            ridge.close()
+            fill("#1D1733", ridge)
         } else {
             func pieces(_ range: Range<Int>) {
                 let colours = ["#E0447C", "#FF9A61", "#A45CFF", "#3DA5D9", "#F2D06B"]

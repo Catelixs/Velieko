@@ -13,8 +13,10 @@ struct ClockStyle: Codable, Equatable {
     var letters = UILook.Letters.standard
     var colour = "#FFFFFF"
     var showsDate = true
-    /// Behind the person or thing in a photo, when there is a clear one.
+    /// Behind the landscape, or the person or thing in a photo, when that is clear.
     var isBehind = true
+    /// A video and the clock move apart along with the mouse. Photos have their own switch.
+    var moves = false
 
     init() {}
 
@@ -31,6 +33,7 @@ struct ClockStyle: Codable, Equatable {
         if let text = try? c.decode(String.self, forKey: .colour), NSColor(hex: text) != nil { colour = text }
         showsDate = (try? c.decode(Bool.self, forKey: .showsDate)) ?? true
         isBehind = (try? c.decode(Bool.self, forKey: .isBehind)) ?? true
+        moves = (try? c.decode(Bool.self, forKey: .moves)) ?? false
     }
 }
 

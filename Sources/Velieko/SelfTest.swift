@@ -773,7 +773,7 @@ final class SelfTest {
         click(card(.video(video.id)), "video")
         flip("clock")
         press("clockOptions")
-        check(control("volume", NSSlider.self) == nil && control("clockBehind", NSSwitch.self)?.isEnabled == false, "options of the clock; a video cannot be in front")
+        check(control("volume", NSSlider.self) == nil && control("clockBehind", NSSwitch.self) != nil && control("clockMoves", NSSwitch.self)?.state == .off, "options of the clock")
         slide("clockSize", 0.9)
         check(host.draft.clock.size > 0.28, "size")
         press("clockColour#FFD43B")
@@ -813,9 +813,50 @@ final class SelfTest {
         check(strange?.isOn == true && strange?.x == 1 && strange?.y == ClockStyle().y && strange?.size == 0.06 && strange?.colour == "#FFFFFF", "strange values in a clock")
     }
 
+    /// A video with a still camera and a clear sky, and one without. Leaves the options of the clock open.
+    private func testSky() {
+        var shown: VideoWallpaperView? { preview?.content as? VideoWallpaperView }
+        click(card(.template("sunrise-lake")), "sunrise")
+        flip("clock")
+        press("clockOptions")
+        wait(20) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
+        check(control("clockBehind", NSSwitch.self)?.state == .on && texts().contains(L("Behind the landscape")), "sky found in a video")
+        wait(5) { shown?.clockIsBehind == true }
+        check(shown?.clockIsBehind == true, "clock behind the landscape in the preview")
+        press("save")
+        var view: VideoWallpaperView? { desktop as? VideoWallpaperView }
+        wait(8) { view?.clockIsBehind == true }
+        check(view?.clockIsBehind == true, "and on the desktop")
+        let playing = desktop, screen = window.screen!.frame
+        flip("clockBehind")
+        check(shown?.clockIsBehind == false, "in front again")
+        flip("clockBehind")
+        check(shown?.clockIsBehind == true, "and behind again")
+        MouseFollower.shared.tell(NSPoint(x: screen.maxX - 5, y: screen.midY))
+        check(view?.depthForTest == 0, "stands still without 3D")
+        flip("clockMoves")
+        press("save")
+        wait(0.5)
+        MouseFollower.shared.tell(NSPoint(x: screen.maxX - 5, y: screen.midY))
+        let right = view?.depthForTest ?? 0
+        MouseFollower.shared.tell(NSPoint(x: screen.minX + 5, y: screen.midY))
+        let left = view?.depthForTest ?? 0
+        check(saved.clock.moves && right > 5 && left < -5 && view?.skyFollowsVideo == true && desktop === playing, "video moves with the mouse: \(right), \(left)")
+        flip("clockMoves")
+        press("save")
+        wait(0.3)
+        check(view?.depthForTest == 0, "and stands still again")
+        click(card(.template("aurora")), "aurora")
+        wait(20) { self.texts().contains(L("Nothing clear to stand behind")) }
+        check(control("clockBehind", NSSwitch.self)?.isEnabled == false && shown?.clockIsBehind == false, "no landscape: the clock stays in front")
+        click(card(.template("space")), "space")
+        wait(0.5)
+        check(control("clockBehind", NSSwitch.self)?.isEnabled == false && control("clockMoves", NSSwitch.self) == nil, "drawn: nothing in front")
+    }
+
     private func testDepth() {
-        guard PhotoLayers.isSupported else { return check(true, "needs macOS 14") }
         tab(0)
+        testSky()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("depth\(getpid())")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -841,15 +882,25 @@ final class SelfTest {
         try? FileManager.default.copyItem(at: TemplateImages.url(forName: "photo-forest")!, to: plain)
         host.importVideos([plain])
         wait(5) { self.host.pickedVideo?.title == "Plain" }
-        flip("clock")
-        press("clockOptions")
-        wait(8) { !self.texts().contains(L("Looking for a figure…")) }
-        check(texts().contains(L("No clear figure in this photo")) && control("clockBehind", NSSwitch.self)?.isEnabled == false, "landscape: says there is no figure")
+        wait(8) { !self.texts().contains(L("Looking what is in front…")) }
+        check(texts().contains(L("Nothing clear to stand behind")) && control("clockBehind", NSSwitch.self)?.isEnabled == false, "forest: says there is nothing in front")
+        check(control("clockMoves", NSSwitch.self) == nil, "a photo has its own 3D switch")
         press("depthHelp")
         wait(0.5)
         check(DepthHelp.shown?.isShown == true, "examples")
         DepthHelp.shown?.close()
         wait(0.5)
+        // A landscape: one moment of a video, as a photo.
+        let hills = folder.appendingPathComponent("Hills.jpg"), moment = AVAssetImageGenerator(asset: AVURLAsset(url: TemplateImages.videoURL(forName: "sunrise-lake")!))
+        if let image = try? moment.copyCGImage(at: CMTime(seconds: 3, preferredTimescale: 600), actualTime: nil) {
+            try? NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:])?.write(to: hills)
+        }
+        host.importVideos([hills])
+        wait(5) { self.host.pickedVideo?.title == "Hills" }
+        wait(8) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
+        wait(8) { (self.preview?.content as? WallpaperView)?.clockIsBehind == true }
+        check((preview?.content as? WallpaperView)?.clockIsBehind == true, "photo of a landscape: clock behind it")
+        guard #available(macOS 14, *) else { return check(true, "figures need macOS 14") }
         host.importVideos([figure])
         wait(5) { self.host.pickedVideo?.title == "Figure" }
         wait(8) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
@@ -876,7 +927,7 @@ final class SelfTest {
             }
         }
         check(right < -5 && left > 5, "moves with the mouse: \(right), \(left)")
-        for name in ["Plain", "Figure"] { if let item = saved.playlist.first(where: { $0.title == name }) { host.remove(item) } }
+        for name in ["Plain", "Hills", "Figure"] { if let item = saved.playlist.first(where: { $0.title == name }) { host.remove(item) } }
         wait()
     }
 
