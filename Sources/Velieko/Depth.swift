@@ -53,7 +53,7 @@ struct PhotoLayers {
 
     /// The photo without its sky.
     private static func underSky(_ photo: CGImage) -> CGImage? {
-        guard let sky = SkyFinder.mask([photo]) else { return nil }
+        guard ClockStyle.hasDepth, let sky = SkyFinder.mask([photo]) else { return nil }
         let image = CIImage(cgImage: photo), area = image.extent
         let mask = CIImage(cgImage: sky).transformed(by: CGAffineTransform(scaleX: area.width / CGFloat(sky.width), y: area.height / CGFloat(sky.height)))
         let ground = image.applyingFilter("CISourceOutCompositing", parameters: [kCIInputBackgroundImageKey: mask]).cropped(to: area)
@@ -137,11 +137,11 @@ enum DepthHelp {
             column.widthAnchor.constraint(equalToConstant: 184).isActive = true
             return column
         }
-        let both = Form.row([example(true, L("Works well"), L("A clear sky above mountains, trees or a city. In photos also one clear person, animal or thing.")),
-                             example(false, L("Does not work well"), L("Busy pictures, games, and videos in which the camera moves: your Mac can't tell what is in front."))])
+        let both = Form.row([example(true, L("Works well"), ClockStyle.hasDepth ? L("A clear sky above mountains, trees or a city. In photos also one clear person, animal or thing.") : L("One clear person, animal or thing, with a calm background.")),
+                             example(false, L("Does not work well"), ClockStyle.hasDepth ? L("Busy pictures, games, and videos in which the camera moves: your Mac can't tell what is in front.") : L("Busy pictures, landscapes and games: your Mac can't tell what is in front."))])
         both.alignment = .top
         both.spacing = 18
-        let page = Form.column([both, Form.note(L("In a video only the landscape can be in front, not people who move."))], spacing: 12)
+        let page = Form.column([both] + (ClockStyle.hasDepth ? [Form.note(L("In a video only the landscape can be in front, not people who move."))] : []), spacing: 12)
         let holder = NSView()
         holder.addSubview(page)
         page.pin(to: holder, inset: 16)
@@ -184,6 +184,10 @@ final class DepthExampleView: NSView {
             fill("#4A3A73", oval(-w * 0.2, -h * 0.75, w * 0.9, h))
             fill("#3B2D61", oval(w * 0.35, -h * 0.8, w, h))
             time()
+            guard ClockStyle.hasDepth else {
+                fill("#1D1733", oval(w * 0.5 - 14, h * 0.5, 28, 30)) // head
+                return fill("#1D1733", NSBezierPath(roundedRect: NSRect(x: w * 0.5 - 27, y: -20, width: 54, height: h * 0.5 + 17), xRadius: 22, yRadius: 22))
+            }
             let ridge = NSBezierPath()
             ridge.move(to: NSPoint(x: 0, y: 0))
             for (x, y) in [(0, 0.3), (0.14, 0.42), (0.24, 0.34), (0.44, 0.66), (0.55, 0.5), (0.62, 0.54), (0.78, 0.36), (0.9, 0.46), (1, 0.34), (1, 0)] as [(CGFloat, CGFloat)] {

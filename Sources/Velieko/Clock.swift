@@ -5,6 +5,14 @@ struct ClockStyle: Codable, Equatable {
     static let sizes = 0.06...0.34
     static let colours = ["#FFFFFF", "#1B1B1F", "#FFD43B", "#FF9F2E", "#FF5CA8", "#7DB4FF", "#7BE0A6"]
 
+    /// The clock behind things, and 3D for the clock: not good enough yet for
+    /// everyone. To work on it: `defaults write io.github.catelixs.velieko clockDepth -bool YES`.
+    #if DEBUG
+    static let hasDepth = ProcessInfo.processInfo.environment["CLOCKDEPTH"] != "0"
+    #else
+    static let hasDepth = UserDefaults.standard.bool(forKey: "clockDepth")
+    #endif
+
     var isOn = false
     /// The middle of the clock, as a part of the screen; (0, 0) is the lower left corner.
     var x = 0.5, y = 0.76
@@ -17,6 +25,9 @@ struct ClockStyle: Codable, Equatable {
     var isBehind = true
     /// A video and the clock move apart along with the mouse. Photos have their own switch.
     var moves = false
+
+    var goesBehind: Bool { isOn && isBehind && Self.hasDepth }
+    var leans: Bool { isOn && moves && Self.hasDepth }
 
     init() {}
 

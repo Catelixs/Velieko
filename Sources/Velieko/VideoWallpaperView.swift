@@ -83,7 +83,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     func show(clock style: ClockStyle) {
         let moved = leans
         clock.show(style)
-        if style.isOn, style.isBehind, sky == nil, !isLooking {
+        if style.goesBehind, sky == nil, !isLooking {
             isLooking = true // once: without a clear sky the clock stays in front
             VideoSky.find(original, from: trimStart, to: trimEnd) { [weak self] mask in
                 self?.sky = mask
@@ -101,12 +101,12 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         }
     }
 
-    private var leans: Bool { clock.style.isOn && clock.style.moves }
+    private var leans: Bool { clock.style.leans }
 
     private func showSky() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let isBehind = clock.style.isOn && clock.style.isBehind && sky != nil
+        let isBehind = clock.style.goesBehind && sky != nil
         skyLayer.contents = isBehind ? sky : nil
         stage.mask = isBehind ? skyLayer : nil
         CATransaction.commit()

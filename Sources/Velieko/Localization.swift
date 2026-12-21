@@ -145,6 +145,8 @@ enum Translations {
         "Works well": "Werkt goed", "Does not work well": "Werkt niet goed",
         "A clear sky above mountains, trees or a city. In photos also one clear person, animal or thing.": "Een duidelijke lucht boven bergen, bomen of een stad. Bij foto's ook één duidelijk persoon, dier of ding.",
         "Busy pictures, games, and videos in which the camera moves: your Mac can't tell what is in front.": "Drukke beelden, games en video's waarin de camera beweegt: je Mac ziet dan niet wat vooraan staat.",
+        "One clear person, animal or thing, with a calm background.": "Eén duidelijk persoon, dier of ding, met een rustige achtergrond.",
+        "Busy pictures, landscapes and games: your Mac can't tell what is in front.": "Drukke beelden, landschappen en games: je Mac ziet dan niet wat vooraan staat.",
         "In a video only the landscape can be in front, not people who move.": "Bij een video kan alleen het landschap vooraan staan, niet mensen die bewegen.",
         "Start with a theme": "Begin met een thema",
         "Make it your own": "Maak het van jou",

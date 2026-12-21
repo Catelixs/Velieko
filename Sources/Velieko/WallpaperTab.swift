@@ -377,7 +377,9 @@ final class WallpaperTab: NSView {
         let date = Form.toggle("clockDate", L("Date"), clock.showsDate) { control in change { $0.showsDate = control.state == .on } }
         date.arrangedSubviews[1].removeFromSuperview() // the row around it has the space
         let text = Form.row([Form.text(L("Letters")), letters, Form.spacer(), date])
-        var rows = [heading, size.row, clockColours(clock, change), text, behindRow(clock, change)]
+        var rows = [heading, size.row, clockColours(clock, change), text]
+        guard ClockStyle.hasDepth else { return rows }
+        rows.append(behindRow(clock, change))
         // A photo has its own switch, next to its effects.
         if shownContent.movie != nil {
             rows.append(Form.toggle("clockMoves", L("3D: moves with the mouse"), clock.moves) { control in change { $0.moves = control.state == .on } })

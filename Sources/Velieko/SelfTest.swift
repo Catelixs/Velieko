@@ -773,7 +773,7 @@ final class SelfTest {
         click(card(.video(video.id)), "video")
         flip("clock")
         press("clockOptions")
-        check(control("volume", NSSlider.self) == nil && control("clockBehind", NSSwitch.self) != nil && control("clockMoves", NSSwitch.self)?.state == .off, "options of the clock")
+        check(control("volume", NSSlider.self) == nil && (control("clockBehind", NSSwitch.self) != nil) == ClockStyle.hasDepth && (control("clockMoves", NSSwitch.self) != nil) == ClockStyle.hasDepth, "options of the clock")
         slide("clockSize", 0.9)
         check(host.draft.clock.size > 0.28, "size")
         press("clockColour#FFD43B")
@@ -811,6 +811,27 @@ final class SelfTest {
         check(host.draft.clock.isOn && clock(preview?.content)?.layer.isHidden == false, "cancel brings the clock back")
         let strange = try? JSONDecoder().decode(ClockStyle.self, from: Data(#"{"isOn":true,"x":7,"y":"a","size":-3,"colour":"red","letters":4}"#.utf8))
         check(strange?.isOn == true && strange?.x == 1 && strange?.y == ClockStyle().y && strange?.size == 0.06 && strange?.colour == "#FFFFFF", "strange values in a clock")
+    }
+
+    /// What everyone gets for now: the clock stays in front, a photo can still be 3D.
+    private func testDepthOff() {
+        host.change { $0.clock.isBehind = true; $0.clock.moves = true }
+        click(card(.template("sunrise-lake")), "sunrise")
+        flip("clock")
+        press("save")
+        wait(4)
+        let view = desktop as? VideoWallpaperView, screen = window.screen!.frame
+        MouseFollower.shared.tell(NSPoint(x: screen.maxX - 5, y: screen.midY))
+        check(view?.clock.layer.isHidden == false && view?.clockIsBehind == false && view?.depthForTest == 0, "clock in front of a video, standing still")
+        guard let path = ProcessInfo.processInfo.environment["FIGURE"], #available(macOS 14, *) else { return }
+        host.importVideos([URL(fileURLWithPath: path)])
+        wait(5) { self.host.pickedVideo?.isPhoto == true }
+        flip("depth")
+        press("save")
+        var photo: WallpaperView? { desktop as? WallpaperView }
+        wait(8) { photo?.layers != nil }
+        MouseFollower.shared.tell(NSPoint(x: screen.maxX - 5, y: screen.midY))
+        check(photo?.layers != nil && photo?.clockIsBehind == false && abs(photo?.depthForTest ?? 0) > 5, "photo in 3D, the clock in front")
     }
 
     /// A video with a still camera and a clear sky, and one without. Leaves the options of the clock open.
@@ -856,6 +877,7 @@ final class SelfTest {
 
     private func testDepth() {
         tab(0)
+        guard ClockStyle.hasDepth else { return testDepthOff() }
         testSky()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("depth\(getpid())")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

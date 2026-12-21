@@ -282,7 +282,7 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         showLayers()
     }
 
-    private var wantsBehind: Bool { clock.style.isOn && clock.style.isBehind }
+    private var wantsBehind: Bool { clock.style.goesBehind }
 
     /// Finding the figure takes a moment, so only when something uses it.
     private func cutOutIfNeeded() {
