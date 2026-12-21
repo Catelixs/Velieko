@@ -773,7 +773,7 @@ final class SelfTest {
         click(card(.video(video.id)), "video")
         flip("clock")
         press("clockOptions")
-        check(control("volume", NSSlider.self) == nil && (control("clockBehind", NSSwitch.self) != nil) == ClockStyle.hasDepth && (control("clockMoves", NSSwitch.self) != nil) == ClockStyle.hasDepth, "options of the clock")
+        check(control("volume", NSSlider.self) == nil && control("clockBehind", NSSwitch.self) != nil && control("clockMoves", NSSwitch.self) != nil, "options of the clock")
         slide("clockSize", 0.9)
         check(host.draft.clock.size > 0.28, "size")
         press("clockColour#FFD43B")
@@ -782,7 +782,7 @@ final class SelfTest {
             pick("clockLetters", index)
             check(host.draft.clock.letters == kind, "letters \(kind.rawValue)")
         }
-        flip("clockDate")
+        press("clockDate")
         check(!host.draft.clock.showsDate, "without date")
         slide("clockSize", 0.3)
         if let preview, let frame = clock(preview.content)?.layer.frame {
@@ -797,7 +797,7 @@ final class SelfTest {
         press("save")
         wait(1)
         let playing = desktop
-        flip("clockDate")
+        press("clockDate")
         press("save")
         wait(0.5)
         check(saved.clock == host.draft.clock && saved.clock.isOn && saved.clock.showsDate && desktop === playing, "saved, and the video just plays on")
@@ -809,29 +809,9 @@ final class SelfTest {
         flip("clock")
         host.cancel()
         check(host.draft.clock.isOn && clock(preview?.content)?.layer.isHidden == false, "cancel brings the clock back")
+        testClockExtras()
         let strange = try? JSONDecoder().decode(ClockStyle.self, from: Data(#"{"isOn":true,"x":7,"y":"a","size":-3,"colour":"red","letters":4}"#.utf8))
         check(strange?.isOn == true && strange?.x == 1 && strange?.y == ClockStyle().y && strange?.size == 0.06 && strange?.colour == "#FFFFFF", "strange values in a clock")
-    }
-
-    /// What everyone gets for now: the clock stays in front, a photo can still be 3D.
-    private func testDepthOff() {
-        host.change { $0.clock.isBehind = true; $0.clock.moves = true }
-        click(card(.template("sunrise-lake")), "sunrise")
-        flip("clock")
-        press("save")
-        wait(4)
-        let view = desktop as? VideoWallpaperView, screen = window.screen!.frame
-        MouseFollower.shared.tell(NSPoint(x: screen.maxX - 5, y: screen.midY))
-        check(view?.clock.layer.isHidden == false && view?.clockIsBehind == false && view?.depthForTest == 0, "clock in front of a video, standing still")
-        guard let path = ProcessInfo.processInfo.environment["FIGURE"], #available(macOS 14, *) else { return }
-        host.importVideos([URL(fileURLWithPath: path)])
-        wait(5) { self.host.pickedVideo?.isPhoto == true }
-        flip("depth")
-        press("save")
-        var photo: WallpaperView? { desktop as? WallpaperView }
-        wait(8) { photo?.layers != nil }
-        MouseFollower.shared.tell(NSPoint(x: screen.maxX - 5, y: screen.midY))
-        check(photo?.layers != nil && photo?.clockIsBehind == false && abs(photo?.depthForTest ?? 0) > 5, "photo in 3D, the clock in front")
     }
 
     /// A video with a still camera and a clear sky, and one without. Leaves the options of the clock open.
@@ -875,9 +855,48 @@ final class SelfTest {
         check(control("clockBehind", NSSwitch.self)?.isEnabled == false && control("clockMoves", NSSwitch.self) == nil, "drawn: nothing in front")
     }
 
+    /// Weather and battery, without the internet: the answers are given here.
+    private func testClockExtras() {
+        let place = Data(#"{"results":[{"name":"Utrecht","latitude":52.09083,"longitude":5.12222}]}"#.utf8)
+        let answer = Data(#"{"current":{"temperature_2m":7.7,"weather_code":3,"is_day":0}}"#.utf8)
+        let town = Town(name: "Utrecht", latitude: 52.09, longitude: 5.12)
+        check(Weather.town(from: place) == town && Weather.town(from: Data(#"{"generationtime_ms":1}"#.utf8)) == nil, "finds a town")
+        check(Weather.report(from: answer) == .init(celsius: 7.7, symbol: "cloud.fill") && Weather.report(from: Data("<html>".utf8)) == nil, "reads the weather")
+        check(Weather.degrees(7.7, locale: Locale(identifier: "nl_NL")) == "8°" && Weather.degrees(7.7, locale: Locale(identifier: "en_US")) == "46°" && Weather.degrees(-0.3, locale: Locale(identifier: "nl_NL")) == "0°",
+              "degrees: \(Weather.degrees(7.7, locale: Locale(identifier: "en_US")))")
+        let names = (0...99).flatMap { [Weather.symbol($0, isDay: true), Weather.symbol($0, isDay: false)] } + (0...100).flatMap { [Battery.symbol(.init(percent: $0, isCharging: false)), Battery.symbol(.init(percent: $0, isCharging: true))] }
+        check(Set(names).allSatisfy { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }, "every symbol exists")
+        press("clockOptions")
+        press("clockWeather")
+        wait(0.5)
+        check(TownQuestion.shown?.isShown == true && !host.draft.clock.showsWeather, "asks for the town first")
+        TownQuestion.shown?.close()
+        var width: CGFloat { (clock(preview?.content)?.front.sublayers?.first?.frame.width) ?? 0 }
+        let before = width
+        Weather.shared.show(.init(celsius: 21, symbol: "sun.max.fill"), in: town)
+        host.change { ($0.clock.town, $0.clock.showsWeather) = (town, true) }
+        wait(0.3)
+        check(width > before + 5, "weather next to the date: \(before), \(width)")
+        let sunny = width
+        Weather.shared.show(.init(celsius: -12, symbol: "cloud.snow.fill"), in: town)
+        wait(0.2)
+        check(width != sunny, "new weather shows right away")
+        if Battery.level != nil {
+            let without = width
+            press("clockBattery")
+            wait(0.3)
+            check(host.draft.clock.showsBattery && width > without + 5, "battery")
+        }
+        press("save")
+        wait(0.5)
+        check(saved.clock.town == town && saved.clock.showsWeather && clock(desktop)?.front.isHidden == false, "saved")
+        press("clockWeather")
+        check(!host.draft.clock.showsWeather && host.draft.clock.town == town, "off, and the town is kept")
+        host.cancel()
+    }
+
     private func testDepth() {
         tab(0)
-        guard ClockStyle.hasDepth else { return testDepthOff() }
         testSky()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("depth\(getpid())")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

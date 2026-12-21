@@ -177,7 +177,10 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
 
     private func setupLayers() {
         guard let root = layer else { return }
-        defer { if clock.layer.superlayer == nil { root.addSublayer(clock.layer) } }
+        defer {
+            if clock.layer.superlayer == nil { root.addSublayer(clock.layer) }
+            root.addSublayer(clock.front)
+        }
 
         gradientLayer.startPoint = CGPoint(x: 0, y: 0)
         gradientLayer.endPoint = CGPoint(x: 1, y: 1)

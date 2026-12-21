@@ -9,7 +9,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     private let player = AVQueuePlayer()
     private let playerLayer = AVPlayerLayer()
     /// The clock moves in its own holder, seen through the sky of the video.
-    private let clockHolder = CALayer(), stage = CALayer(), skyLayer = CALayer()
+    private let clockHolder = CALayer(), dateHolder = CALayer(), stage = CALayer(), skyLayer = CALayer()
     private var sky: CGImage?
     private var isLooking = false
     private var follows = false
@@ -69,7 +69,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         // Not `frame`: these can be a little larger and moved.
-        for layer in [playerLayer, stage, skyLayer, clockHolder] {
+        for layer in [playerLayer, stage, skyLayer, clockHolder, dateHolder] {
             layer.bounds = bounds
             layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
         }
@@ -126,6 +126,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         playerLayer.transform = video
         skyLayer.transform = video
         clockHolder.transform = leans ? shift(0.007, 1) : CATransform3DIdentity
+        dateHolder.transform = clockHolder.transform
         CATransaction.commit()
     }
 
@@ -220,6 +221,8 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         clockHolder.addSublayer(clock.layer)
         stage.addSublayer(clockHolder)
         layer?.addSublayer(stage)
+        dateHolder.addSublayer(clock.front)
+        layer?.addSublayer(dateHolder)
         layer?.masksToBounds = true
 
         let item = AVPlayerItem(url: fileURL)

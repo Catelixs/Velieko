@@ -137,37 +137,84 @@ enum SkyFinder {
             }
         }
         let share = Float(size) / Float(count)
+        // The sea seen from above goes on to the bottom; a sky does not.
+        let low = h * 3 / 4 * w, reachesDown = (low..<low + w).filter { owner[$0] == 1 }.count
         #if SKYTEST
         print(String(format: "share %.2f top %.2f rough %.1f / %.1f rim %.1f moves %.1f", share, Float(reachesTop) / Float(w), inside / Float(max(size, 1)), outside / Float(max(count - size, 1)), strength / max(rim, 1), moving / max(rim, 1)))
         #endif
-        guard (0.06...0.7).contains(share), reachesTop > w / 50, rim > 0, moving / rim < 7, strength / rim > 5,
+        guard (0.06...0.7).contains(share), reachesTop > w / 50, reachesDown < w / 8, rim > 0, moving / rim < 7, strength / rim > 5,
               outside / Float(count - size) > 3.5 * inside / Float(size) else { return nil }
 
-        // Close to the edge the colour decides: does it look like the sky around
-        // here, or like what stands in front? Then the clock comes up to the leaves.
-        func isSky(_ i: Int) -> Float { owner[i] == 1 ? 1 : 0 }
-        for _ in 0..<3 {
-            let reach = 7, near = box((0..<count).map(isSky), w, h, reach)
-            var toSky = [Float](repeating: 0, count: count), toGround = toSky
-            for c in 0..<3 {
-                let own = box((0..<count).map { colour[$0 * 3 + c] * isSky($0) }, w, h, reach), all = box((0..<count).map { colour[$0 * 3 + c] }, w, h, reach)
-                for i in 0..<count where near[i] > 0.05 && near[i] < 0.95 {
-                    toSky[i] += abs(colour[i * 3 + c] - own[i] / near[i])
-                    toGround[i] += abs(colour[i * 3 + c] - (all[i] - own[i]) / (1 - near[i]))
+        // Now precisely. A cloud drifts and is soft; a ridge has a sharp edge that
+        // is in the same place at every moment. Only such edges stop the sky here.
+        let all = wide * high
+        var fixed = [Float](repeating: 0, count: all), found = [Float](repeating: 0, count: pictures.count)
+        for y in 1..<(high - 1) {
+            for x in 1..<(wide - 1) {
+                let i = y * wide + x
+                for (n, picture) in pictures.enumerated() {
+                    var most: Float = 0
+                    for c in 0..<3 {
+                        let dx = Float(picture[(i + 1) * 4 + c]) - Float(picture[(i - 1) * 4 + c])
+                        let dy = Float(picture[(i + wide) * 4 + c]) - Float(picture[(i - wide) * 4 + c])
+                        most = max(most, dx * dx + dy * dy)
+                    }
+                    found[n] = most
                 }
-            }
-            // Snow under a white cloud looks like both: then nothing changes.
-            for i in 0..<count where near[i] > 0.05 && near[i] < 0.95 {
-                if toSky[i] < toGround[i] * 0.6 { owner[i] = 1 } else if toGround[i] < toSky[i] * 0.6 { owner[i] = 2 }
+                if found.count > 1 { found.sort() }
+                fixed[i] = found[found.count / 4].squareRoot() / 2
             }
         }
-        // Small bites and splinters go.
-        let around = box((0..<count).map(isSky), w, h, 1)
-        for i in 0..<count { owner[i] = around[i] > 0.5 ? 1 : 2 }
+        // Surely sky: well inside what was found. Surely in front: full of fixed
+        // edges, or far from any sky.
+        let deep = box((0..<count).map { owner[$0] == 1 ? 1 : 0 }, w, h, 4), full = box(fixed.map { $0 > 9 ? 1 : 0 }, wide, high, 4)
+        let far = box((0..<count).map { owner[$0] == 1 ? 1 : 0 }, w, h, h * 7 / 100)
+        var side = [UInt8](repeating: 0, count: all)
+        for i in 0..<all {
+            let x = i % wide, y = i / wide, part = y / 2 * w + x / 2
+            if deep[part] > 0.99, full[i] < 0.02 { side[i] = 1 } else if full[i] > 0.55 && fixed[i] > 9 || far[part] < 0.0005 { side[i] = 2 }
+            if side[i] != 0 { queue[0].append(i) }
+        }
+        for level in 0..<256 {
+            var position = 0
+            while position < queue[level].count {
+                let i = queue[level][position], x = i % wide
+                position += 1
+                func take(_ j: Int) {
+                    guard side[j] == 0 else { return }
+                    side[j] = side[i]
+                    queue[max(level, min(255, Int(fixed[j] * 2)))].append(j)
+                }
+                if x > 0 { take(i - 1) }
+                if x < wide - 1 { take(i + 1) }
+                if i >= wide { take(i - wide) }
+                if i < all - wide { take(i + wide) }
+            }
+            queue[level] = []
+        }
+
+        // Between leaves the colour decides: like the sky around here, or like what
+        // stands in front? Only when that is much darker: snow looks too much like a cloud.
+        func isSky(_ i: Int) -> Float { side[i] == 1 ? 1 : 0 }
+        let around = 8, colours = (0..<3).map { c in (0..<all).map { sharp[$0 * 3 + c] } }, means = colours.map { box($0, wide, high, around) }
+        for _ in 0..<5 {
+            let sky = (0..<all).map(isSky), near = box(sky, wide, high, around)
+            var toSky = [Float](repeating: 0, count: all), toFront = toSky, darker = toSky
+            for c in 0..<3 {
+                let own = box((0..<all).map { colours[c][$0] * sky[$0] }, wide, high, around)
+                for i in 0..<all where near[i] > 0.05 && near[i] < 0.95 {
+                    let above = own[i] / near[i], front = (means[c][i] - own[i]) / (1 - near[i])
+                    toSky[i] += abs(colours[c][i] - above)
+                    toFront[i] += abs(colours[c][i] - front)
+                    darker[i] += above - front
+                }
+            }
+            for i in 0..<all where darker[i] > 150 { side[i] = toSky[i] < toFront[i] * 0.8 ? 1 : toFront[i] < toSky[i] * 0.8 ? 2 : side[i] }
+        }
 
         // The edge follows the picture itself, a little soft (a guided filter).
-        let all = wide * high, radius = 5
-        let sky = (0..<all).map { i -> Float in owner[i / wide / 2 * w + i % wide / 2] == 1 ? 1 : 0 }
+        let radius = 2
+        let sky = (0..<all).map(isSky)
         let guide = (0..<all).map { (sharp[$0 * 3] * 0.3 + sharp[$0 * 3 + 1] * 0.59 + sharp[$0 * 3 + 2] * 0.11) / 255 }
         let guideMean = box(guide, wide, high, radius), skyMean = box(sky, wide, high, radius)
         let both = box((0..<all).map { guide[$0] * sky[$0] }, wide, high, radius), guideSquare = box(guide.map { $0 * $0 }, wide, high, radius)
@@ -257,7 +304,7 @@ enum SkyFinder {
 /// The sky of each video, looked for once and kept on disk: also when there is none.
 enum VideoSky {
     /// Changes when `SkyFinder` gets better, so older answers are not used.
-    private static let version = 1
+    private static let version = 2
     private static let kept = 80
     private static let queue = DispatchQueue(label: "sky", qos: .utility)
     private static let folder = AppInfo.cacheDirectory.appendingPathComponent("Skies", isDirectory: true)

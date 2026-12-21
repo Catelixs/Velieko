@@ -263,7 +263,7 @@ final class WallpaperTab: NSView {
         places.distribution = .fillEqually
         places.spacing = 8
         if showsClock, showsOptions, host.draft.clock.isOn {
-            let column = Form.column([places] + clockOptions() + [Form.spacer()], spacing: 9)
+            let column = Form.column([places] + clockOptions() + [Form.spacer()], spacing: 6)
             options.addSubview(column)
             column.pin(to: options)
             return
@@ -373,18 +373,39 @@ final class WallpaperTab: NSView {
         letters.controlSize = .small
         letters.font = Look.font(11)
         letters.setAccessibilityLabel(L("Letters"))
-        letters.widthAnchor.constraint(lessThanOrEqualToConstant: 110).isActive = true
-        let date = Form.toggle("clockDate", L("Date"), clock.showsDate) { control in change { $0.showsDate = control.state == .on } }
-        date.arrangedSubviews[1].removeFromSuperview() // the row around it has the space
-        let text = Form.row([Form.text(L("Letters")), letters, Form.spacer(), date])
-        var rows = [heading, size.row, clockColours(clock, change), text]
-        guard ClockStyle.hasDepth else { return rows }
-        rows.append(behindRow(clock, change))
+        var rows = [heading, size.row, clockColours(clock, change), Form.row(L("Letters"), letters), showRow(clock, change), behindRow(clock, change)]
         // A photo has its own switch, next to its effects.
         if shownContent.movie != nil {
             rows.append(Form.toggle("clockMoves", L("3D: moves with the mouse"), clock.moves) { control in change { $0.moves = control.state == .on } })
         }
         return rows
+    }
+
+    /// What the line above the digits tells.
+    private func showRow(_ clock: ClockStyle, _ change: @escaping (@escaping (inout ClockStyle) -> Void) -> Void) -> NSView {
+        func pick(_ id: String, _ title: String, _ isOn: Bool, _ use: @escaping (NSControl) -> Void) -> NSButton {
+            let button = Form.button(id, title, use)
+            button.setButtonType(.pushOnPushOff)
+            button.state = isOn ? .on : .off
+            button.controlSize = .small
+            button.font = Look.font(11)
+            button.bezelColor = isOn ? Look.accent : nil
+            return button
+        }
+        let update = { [weak self] (edit: @escaping (inout ClockStyle) -> Void) in
+            change(edit)
+            DispatchQueue.main.async { self?.refresh() }
+        }
+        var buttons = [pick("clockDate", L("Date"), clock.showsDate) { _ in update { $0.showsDate.toggle() } }]
+        buttons.append(pick("clockWeather", L("Weather"), clock.showsWeather) { button in
+            guard !clock.showsWeather else { return update { $0.showsWeather = false } }
+            (button as? NSButton)?.state = .off
+            TownQuestion.ask(from: button, clock.town) { town in update { ($0.town, $0.showsWeather) = (town, true) } }
+        })
+        if Battery.level != nil { buttons.append(pick("clockBattery", L("Battery"), clock.showsBattery) { _ in update { $0.showsBattery.toggle() } }) }
+        let row = Form.row([Form.text(L("Show")), Form.spacer()] + buttons)
+        row.spacing = 6
+        return row
     }
 
     private func clockColours(_ clock: ClockStyle, _ change: @escaping (@escaping (inout ClockStyle) -> Void) -> Void) -> NSView {
