@@ -5,17 +5,37 @@ import Vision
 /// (light, colours, calm places, the sky, what draws attention) and scores a
 /// number of looks. Everything happens on this Mac, without the internet.
 enum ClockMatch {
+    /// What is known of a wallpaper: from several moments of it, so also of what moves or changes.
+    struct Study {
+        let scene: Scene, moments: ClockCheck.Moments
+
+        /// Takes a moment, so not on the main thread.
+        init?(_ pictures: [CGImage], free: CGImage?, aspect: CGFloat) {
+            moments = ClockCheck.Moments(pictures, free: free, aspect: aspect)
+            guard let scene = Scene(pictures, free, aspect) else { return nil }
+            self.scene = scene
+        }
+    }
+
     /// The best clocks first, each of another look. What the clock tells stays the same.
-    static func ideas(for picture: CGImage, sky: CGImage?, aspect: CGFloat, keeping style: ClockStyle, families: [String] = ClockDrawing.families) -> [ClockStyle] {
-        guard let scene = Scene(picture, sky, aspect) else { return [] }
-        return Recipe.all(families).compactMap { recipe in
+    /// Every idea is drawn and measured; one that is hard to read is improved or left out. On the main thread.
+    static func ideas(for study: Study, keeping style: ClockStyle, families: [String] = ClockDrawing.families) -> [ClockStyle] {
+        let scene = study.scene
+        let all = Recipe.all(families).compactMap { recipe -> (styles: [ClockStyle], score: Float)? in
             guard scene.sky != nil else { return best(recipe, scene, style) }
             // Behind the landscape, smaller if there is little sky; otherwise just in front.
+            var found: (styles: [ClockStyle], score: Float)?
             for part in [1, 0.8, 0.6] {
-                if let idea = best(recipe, scene, style, part, isBehind: true) { return (idea.style, idea.score - Float(1 - part)) }
+                guard let idea = best(recipe, scene, style, part, isBehind: true) else { continue }
+                found = (idea.styles, idea.score - Float(1 - part))
+                break
             }
-            return best(recipe, scene, style).map { ($0.style, $0.score - 1.2) }
-        }.sorted { $0.score > $1.score }.map(\.style)
+            guard let front = best(recipe, scene, style) else { return found }
+            return found.map { ($0.styles + front.styles.prefix(1), $0.score) } ?? (front.styles, front.score - 1.2)
+        }.sorted { $0.score > $1.score }
+        let check = ClockCheck(study.moments), good = all.compactMap { check.approve($0.styles) }
+        // A very restless wallpaper: then what comes closest.
+        return good.isEmpty ? Array(all.compactMap(\.styles.first).sorted { check.result($0).trouble < check.result($1).trouble }.prefix(3)) : good
     }
 
     // MARK: - The picture
@@ -24,29 +44,37 @@ enum ClockMatch {
     struct Scene {
         static let wide = 96
         let high: Int, aspect: CGFloat
-        var colours: [SIMD3<Float>] = [], light: [Float] = [], rough: [Float] = [], attention: [Float] = []
+        var colours: [SIMD3<Float>] = [], light: [Float] = [], darkest: [Float] = [], lightest: [Float] = [], rough: [Float] = [], attention: [Float] = []
         /// How much of each cell is sky; `nil` without a clear sky.
         var sky: [Float]?
         /// Hues in the wallpaper, strongest first.
         var hues: [CGFloat] = []
         var brightness: Float = 0, colourful: Float = 0, busy: Float = 0
 
-        init?(_ picture: CGImage, _ mask: CGImage?, _ aspect: CGFloat) {
+        init?(_ pictures: [CGImage], _ mask: CGImage?, _ aspect: CGFloat) {
             let wide = Self.wide, high = max(Int(CGFloat(wide) / max(aspect, 0.3)), 8), count = wide * high
             self.high = high
             self.aspect = aspect
-            guard let pixels = Self.cells(picture, wide, high) else { return nil }
-            colours = (0..<count).map { SIMD3(Float(pixels[$0 * 4]), Float(pixels[$0 * 4 + 1]), Float(pixels[$0 * 4 + 2])) / 255 }
-            light = colours.map(Self.luminance)
             rough = [Float](repeating: 0, count: count)
-            for y in 0..<high {
-                for x in 0..<wide {
-                    let i = y * wide + x, right = colours[x < wide - 1 ? i + 1 : i], up = colours[y < high - 1 ? i + wide : i]
-                    rough[i] = abs(colours[i] - right).max() + abs(colours[i] - up).max()
+            colours = [SIMD3<Float>](repeating: .zero, count: count)
+            (light, darkest, lightest) = (rough, [Float](repeating: 1, count: count), rough)
+            let moments = pictures.compactMap { Self.cells($0, wide, high) }, part = 1 / Float(max(moments.count, 1))
+            guard !moments.isEmpty else { return nil }
+            for pixels in moments {
+                let now = (0..<count).map { SIMD3(Float(pixels[$0 * 4]), Float(pixels[$0 * 4 + 1]), Float(pixels[$0 * 4 + 2])) / 255 }
+                for y in 0..<high {
+                    for x in 0..<wide {
+                        let i = y * wide + x, right = now[x < wide - 1 ? i + 1 : i], up = now[y < high - 1 ? i + wide : i], value = Self.luminance(now[i])
+                        rough[i] += (abs(now[i] - right).max() + abs(now[i] - up).max()) * part
+                        colours[i] += now[i] * part
+                        light[i] += value * part
+                        darkest[i] = min(darkest[i], value)
+                        lightest[i] = max(lightest[i], value)
+                    }
                 }
             }
             if let mask, let cells = Self.cells(mask, wide, high) { sky = (0..<count).map { Float(cells[$0 * 4 + 3]) / 255 } }
-            attention = Self.attention(picture, wide, high, aspect) ?? [Float](repeating: 0, count: count)
+            attention = Self.attention(pictures[pictures.count / 2], wide, high, aspect) ?? [Float](repeating: 0, count: count)
 
             var weights = [Float](repeating: 0, count: 12), turns = [SIMD2<Float>](repeating: .zero, count: 12)
             for colour in colours {
@@ -66,7 +94,7 @@ enum ClockMatch {
         }
 
         /// Filled the way a wallpaper fills the screen.
-        private static func cells(_ image: CGImage, _ wide: Int, _ high: Int) -> [UInt8]? {
+        static func cells(_ image: CGImage, _ wide: Int, _ high: Int) -> [UInt8]? {
             var bytes = [UInt8](repeating: 0, count: wide * high * 4)
             let done = bytes.withUnsafeMutableBytes { buffer -> Bool in
                 guard let context = CGContext(data: buffer.baseAddress, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -81,7 +109,7 @@ enum ClockMatch {
             return done ? bytes : nil
         }
 
-        private static func filled(_ image: CGImage, _ wide: Int, _ high: Int) -> CGRect {
+        static func filled(_ image: CGImage, _ wide: Int, _ high: Int) -> CGRect {
             let scale = max(CGFloat(wide) / CGFloat(image.width), CGFloat(high) / CGFloat(image.height)), size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
             return CGRect(x: (CGFloat(wide) - size.width) / 2, y: (CGFloat(high) - size.height) / 2, width: size.width, height: size.height)
         }
@@ -153,7 +181,7 @@ enum ClockMatch {
 
     // MARK: - Trying
 
-    private static func best(_ recipe: Recipe, _ scene: Scene, _ old: ClockStyle, _ part: Double = 1, isBehind: Bool = false) -> (style: ClockStyle, score: Float)? {
+    private static func best(_ recipe: Recipe, _ scene: Scene, _ old: ClockStyle, _ part: Double = 1, isBehind: Bool = false) -> (styles: [ClockStyle], score: Float)? {
         var style = old
         (style.kind, style.letters, style.family, style.thickness, style.size) = (recipe.kind, recipe.letters, recipe.family, recipe.thickness, recipe.size * part)
         (style.glows, style.shadow, style.isOutlined, style.opacity, style.plate) = (recipe.glows, recipe.shadow, false, 1, .none)
@@ -166,28 +194,30 @@ enum ClockMatch {
         guard part.width < 0.96, part.height + line < 0.9 else { return nil }
         func mean(_ values: [Float], _ cells: [Int]) -> Float { cells.reduce(0) { $0 + values[$1] } / Float(max(cells.count, 1)) }
         /// The best place; with a sky the clock may stand partly behind the landscape.
-        func place(_ sky: [Float]?) -> (score: Float, x: Double, y: Double, cells: [Int])? {
-            var top: (score: Float, x: Double, y: Double, cells: [Int])?
+        func places(_ sky: [Float]?) -> [(score: Float, x: Double, y: Double, cells: [Int])] {
+            var all: [(score: Float, x: Double, y: Double, cells: [Int])] = []
             for x in stride(from: 0.14, through: 0.86, by: 0.06) {
                 for y in stride(from: 0.2, through: 0.9, by: 0.03) {
                     let whole = CGRect(x: x - part.width / 2, y: y - (part.height + line) / 2, width: part.width, height: part.height + line)
                     // Room for the menu bar and the Dock.
                     guard whole.minX > 0.03, whole.maxX < 0.97, whole.minY > 0.1, whole.maxY < 0.95 else { continue }
-                    let area = CGRect(x: whole.minX, y: whole.minY, width: part.width, height: part.height), all = scene.cells(area)
-                    var score = -0.7 * Float(abs(x - 0.5)) - 0.8 * Float(abs(y - 0.72)), seen = all
+                    let area = CGRect(x: whole.minX, y: whole.minY, width: part.width, height: part.height), inside = scene.cells(area)
+                    var score = -0.7 * Float(abs(x - 0.5)) - 0.8 * Float(abs(y - 0.72)), seen = inside
                     if let sky {
                         // The upper part free, and the lower edge just behind the mountains.
-                        let upper = mean(sky, scene.cells(CGRect(x: area.minX, y: area.minY + area.height * 0.45, width: area.width, height: area.height * 0.55))), free = mean(sky, all)
+                        let upper = mean(sky, scene.cells(CGRect(x: area.minX, y: area.minY + area.height * 0.45, width: area.width, height: area.height * 0.55))), free = mean(sky, inside)
                         // So much hidden that nobody can read it.
                         guard upper > 0.93, free > (style.kind == .words ? 0.95 : style.kind == .stacked ? 0.88 : 0.76) else { continue }
                         score -= 6 * max(0, 0.97 - upper) + 5 * max(0, 0.82 - free)
                         if (0.82...0.97).contains(free), upper > 0.95 { score += style.kind == .hands || style.kind == .words ? 0 : 0.7 }
                         if style.kind == .hands || style.kind == .words { score -= 4 * max(0, 0.96 - free) }
-                        seen = all.filter { sky[$0] > 0.5 }
+                        seen = inside.filter { sky[$0] > 0.5 }
                     } else {
-                        score -= 1.2 * mean(scene.attention, all) + 2.5 * mean(scene.rough, all)
+                        score -= 1.2 * mean(scene.attention, inside)
                     }
                     guard seen.count > 4 else { continue }
+                    // Restless, or something that comes by.
+                    score -= 2.5 * mean(scene.rough, seen) + 1.5 * (mean(scene.lightest, seen) - mean(scene.darkest, seen))
                     let light = mean(scene.light, seen)
                     func uneven(_ cells: [Int]) -> Float { (cells.reduce(0) { $0 + (scene.light[$1] - light) * (scene.light[$1] - light) } / Float(max(cells.count, 1))).squareRoot() }
                     score -= 3 * uneven(seen)
@@ -198,20 +228,31 @@ enum ClockMatch {
                         score -= 3 * uneven(cells)
                         if let sky { score -= 12 * max(0, 0.99 - mean(sky, cells)) }
                     }
-                    if score > (top?.score ?? -.infinity) { top = (score, x, y, seen) }
+                    all.append((score, x, y, seen))
                 }
             }
-            return top
+            // The best ones that are not next to each other.
+            var chosen: [(score: Float, x: Double, y: Double, cells: [Int])] = []
+            for place in all.sorted(by: { $0.score > $1.score }) where !chosen.contains(where: { abs($0.x - place.x) < 0.11 && abs($0.y - place.y) < 0.08 }) {
+                chosen.append(place)
+                if chosen.count == 4 { break }
+            }
+            return chosen
         }
 
-        guard let top = place(isBehind ? scene.sky : nil) else { return nil }
-        (style.x, style.y) = (abs(top.x - 0.5) < 0.02 ? 0.5 : top.x, top.y)
-        let ink = colour(recipe, scene, top.cells)
-        (style.colour, style.fadesTo) = (ink.first, ink.second)
-        // Hard to read: more shadow, or a plate behind it.
-        if ink.contrast < 2.2 { style.shadow = max(style.shadow, 0.6) }
-        if ink.contrast < 1.6 { style.plate = Scene.luminance(rgb(ink.first)) > 0.4 ? .dark : .light }
-        return (style, recipe.suits(scene) + top.score + min(ink.contrast, 5) * 0.12)
+        let found = places(isBehind ? scene.sky : nil)
+        guard let top = found.first else { return nil }
+        var styles: [ClockStyle] = [], readable: Float = 0
+        for place in found {
+            (style.x, style.y) = (abs(place.x - 0.5) < 0.02 ? 0.5 : place.x, place.y)
+            let ink = colour(recipe, scene, place.cells)
+            (style.colour, style.fadesTo) = (ink.first, ink.second)
+            // Hard to read: more shadow.
+            style.shadow = ink.contrast < 2.2 ? max(recipe.shadow, 0.6) : recipe.shadow
+            if styles.isEmpty { readable = min(ink.contrast, 5) }
+            styles.append(style)
+        }
+        return (styles, recipe.suits(scene) + top.score + readable * 0.12)
     }
 
     /// White, dark, or a colour of the wallpaper itself: what is easy to read wins.
@@ -219,8 +260,8 @@ enum ClockMatch {
         // Readable everywhere, not only on average.
         func contrast(_ hex: String) -> Float {
             let own = Scene.luminance(rgb(hex)), all = cells.map { cell -> Float in
-                let other = scene.light[cell]
-                return (max(own, other) + 0.05) / (min(own, other) + 0.05)
+                // At the worst moment.
+                [scene.darkest[cell], scene.lightest[cell]].map { (max(own, $0) + 0.05) / (min(own, $0) + 0.05) }.min()!
             }.sorted()
             return all[all.count / 5]
         }

@@ -963,7 +963,6 @@ final class SelfTest {
         // A file that is gone: say so, and do not keep looking.
         let away = saved.playlist.first!, path = away.path, hidden = path + ".away"
         click(card(.video(away.id)), "a video")
-        VideoThumbnails.forget()
         try? FileManager.default.moveItem(atPath: path, toPath: hidden)
         press("clockMatch")
         wait(5) { self.control("clockMatch", NSButton.self)?.isEnabled == true && self.texts().contains(L("Nothing found for this wallpaper")) }
@@ -976,26 +975,36 @@ final class SelfTest {
         var choices = WallpaperTemplates.all.map { "template:\($0.id)" }
         choices += saved.playlist.map(\.id.uuidString)
         for (number, choice) in choices.enumerated() {
-            var picture: CGImage?, sky: CGImage?, isReady = false
-            WallpaperTab.loadPicture(of: choice, saved) { picture = $0; isReady = true }
+            guard let content = saved.content(of: choice) else { check(false, "content of \(choice)"); continue }
+            var study: ClockMatch.Study?, isReady = false, begin = Date()
+            WallpaperTab.study(content, saved, 1.6) { study = $0; isReady = true }
             wait(20) { isReady }
-            if let movie = saved.content(of: choice)?.movie {
-                isReady = false
-                VideoSky.find(URL(fileURLWithPath: movie.path), from: movie.trimStart, to: movie.trimEnd) { sky = $0; isReady = true }
-                wait(20) { isReady }
-            }
-            guard let picture else { check(false, "picture of \(choice)"); continue }
+            guard let study else { check(false, "study of \(choice)"); continue }
+            let looked = Date().timeIntervalSince(begin)
             var usual = ClockStyle()
             usual.isOn = true
-            let begin = Date(), ideas = ClockMatch.ideas(for: picture, sky: sky, aspect: 1.6, keeping: usual), took = Date().timeIntervalSince(begin)
-            check(ideas.count >= 5 && Set(ideas.map { "\($0.kind)\($0.letters)\($0.family ?? "")\($0.thickness)" }).count == ideas.count, "\(choice): \(ideas.count) ideas in \(Int(took * 1000)) ms")
+            begin = Date()
+            let ideas = ClockMatch.ideas(for: study, keeping: usual), took = Date().timeIntervalSince(begin), measure = ClockCheck(study.moments), results = ideas.map(measure.result)
+            check(ideas.count >= 4 && Set(ideas.map { "\($0.kind)\($0.letters)\($0.family ?? "")\($0.thickness)" }).count == ideas.count, "\(choice): \(ideas.count) ideas, \(study.moments.light.count) moments; looked \(Int(looked * 1000)) ms, measured \(Int(took * 1000)) ms")
+            check(results.allSatisfy(\.isFine), "\(choice): every idea can be read at every moment")
+            var pictures: [CGImage] = [], sky: CGImage?
+            if out != nil {
+                if let movie = content.movie {
+                    let url = URL(fileURLWithPath: movie.path)
+                    pictures = SkyFinder.frames(url, from: movie.trimStart, to: movie.trimEnd, width: 800)
+                    isReady = false
+                    VideoSky.find(url, from: movie.trimStart, to: movie.trimEnd) { sky = $0; isReady = true }
+                    wait(20) { isReady }
+                } else { WallpaperTab.loadPicture(of: choice, saved) { if let picture = $0 { pictures = [picture] } }; wait(3) { !pictures.isEmpty } }
+            }
             let area = CGRect(x: 0, y: 0, width: 800, height: 500)
             for (index, idea) in ideas.enumerated() {
                 let face = ClockFace()
                 face.show(idea)
                 face.resize(to: area, scale: 1)
                 if !area.contains(face.digitsFrame) || !area.contains(face.lineFrame ?? .zero) { check(false, "\(choice): idea \(index) fits on the screen") }
-                guard let out, index < 4 else { continue }
+                guard let out, index < 4, !pictures.isEmpty else { continue }
+                let picture = pictures[index * 2 % pictures.count]
                 let image = ClockDrawing.picture(area.size, 1) { context in
                     let scale = max(area.width / CGFloat(picture.width), area.height / CGFloat(picture.height)), size = CGSize(width: CGFloat(picture.width) * scale, height: CGFloat(picture.height) * scale)
                     let place = CGRect(x: (area.width - size.width) / 2, y: (area.height - size.height) / 2, width: size.width, height: size.height)

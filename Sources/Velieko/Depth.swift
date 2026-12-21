@@ -51,6 +51,17 @@ struct PhotoLayers {
         return PhotoLayers(front: front, back: back)
     }
 
+    /// What a clock behind the figure or the landscape is not covered by; `nil` when nothing is in front.
+    static func free(_ photo: CGImage) -> CGImage? {
+        guard let front = cutOut(photo) ?? underSky(photo) else { return nil }
+        let area = CGRect(x: 0, y: 0, width: photo.width, height: photo.height)
+        return ClockDrawing.picture(area.size, 1) { context in
+            context.fill(area)
+            context.setBlendMode(.destinationOut)
+            context.draw(front, in: area)
+        }
+    }
+
     /// The photo without its sky.
     private static func underSky(_ photo: CGImage) -> CGImage? {
         guard let sky = SkyFinder.mask([photo]) else { return nil }

@@ -236,6 +236,12 @@ enum SkyFinder {
 
     /// The same for a video: some moments between start and end.
     static func mask(video url: URL, from start: Double, to end: Double) -> CGImage? {
+        let frames = frames(url, from: start, to: end)
+        return frames.count > 5 ? mask(frames) : nil
+    }
+
+    /// Nine moments of a video. Takes a moment, so not on the main thread.
+    static func frames(_ url: URL, from start: Double, to end: Double, width: Int = width) -> [CGImage] {
         let asset = AVURLAsset(url: url), ready = DispatchSemaphore(value: 0)
         var whole = 0.0
         Task.detached {
@@ -243,15 +249,14 @@ enum SkyFinder {
             ready.signal()
         }
         ready.wait()
-        guard whole.isFinite, whole > 0.2 else { return nil }
+        guard whole.isFinite, whole > 0.2 else { return [] }
         let last = end > start && end <= whole ? end : whole, first = min(max(start, 0), last - 0.1)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: width, height: width)
-        let frames = (0..<9).compactMap { n -> CGImage? in
+        return (0..<9).compactMap { n -> CGImage? in
             try? generator.copyCGImage(at: CMTime(seconds: first + (last - first) * (Double(n) + 0.5) / 9, preferredTimescale: 600), actualTime: nil)
         }
-        return frames.count > 5 ? mask(frames) : nil
     }
 
     // MARK: - Pixels

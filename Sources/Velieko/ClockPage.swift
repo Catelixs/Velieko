@@ -132,25 +132,52 @@ extension WallpaperTab {
         isMatching = true
         host.change(refresh: true) { _ in }
         let content = shownContent, size = (NSScreen.main ?? NSScreen.screens.first)?.frame.size ?? CGSize(width: 16, height: 10), style = host.draft.clock
-        let look = { [weak self] (picture: CGImage?) in
-            let work = { (sky: CGImage?) in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let sky = sky ?? (content.movie == nil && content.video?.isPhoto == true ? picture.flatMap { SkyFinder.mask([$0]) } : nil)
-                    let ideas = picture.map { ClockMatch.ideas(for: $0, sky: sky, aspect: size.width / size.height, keeping: style) } ?? []
-                    DispatchQueue.main.async {
-                        guard let self else { return }
-                        self.isMatching = false
-                        // Another wallpaper was chosen meanwhile, or the clock was turned off.
-                        guard self.matchKey == wallpaper, self.host.draft.clock.isOn else { return self.host.change(refresh: true) { _ in } }
-                        self.match = (wallpaper, ideas, 0)
-                        if ideas.isEmpty { self.host.change(refresh: true) { _ in } } else { self.showIdea(0) }
-                    }
-                }
-            }
-            guard picture != nil, let movie = content.movie else { return work(nil) }
-            VideoSky.find(URL(fileURLWithPath: movie.path), from: movie.trimStart, to: movie.trimEnd, work)
+        Self.study(content, host.draft, size.width / size.height) { [weak self] study in
+            guard let self else { return }
+            self.isMatching = false
+            // Another wallpaper was chosen meanwhile, or the clock was turned off.
+            guard self.matchKey == wallpaper, self.host.draft.clock.isOn else { return self.host.change(refresh: true) { _ in } }
+            let ideas = study.map { ClockMatch.ideas(for: $0, keeping: style) } ?? []
+            self.match = (wallpaper, ideas, 0)
+            if ideas.isEmpty { self.host.change(refresh: true) { _ in } } else { self.showIdea(0) }
         }
-        Self.loadPicture(of: host.picked, host.draft, look, failed: { look(nil) })
+    }
+
+    /// Looks at the whole wallpaper: moments of a video, times of the day, and what is in front.
+    /// Answers on the main thread; `nil` without a picture.
+    static func study(_ content: WallpaperSettings.Content, _ settings: WallpaperSettings, _ aspect: CGFloat, _ answer: @escaping (ClockMatch.Study?) -> Void) {
+        func finish(_ make: @escaping () -> (pictures: [CGImage], free: CGImage?)) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let found = autoreleasepool { () -> ClockMatch.Study? in
+                    let (pictures, free) = make()
+                    return pictures.isEmpty ? nil : ClockMatch.Study(pictures, free: free, aspect: aspect)
+                }
+                DispatchQueue.main.async { answer(found) }
+            }
+        }
+        if let movie = content.movie {
+            let url = URL(fileURLWithPath: movie.path)
+            return VideoSky.find(url, from: movie.trimStart, to: movie.trimEnd) { sky in
+                finish { (SkyFinder.frames(url, from: movie.trimStart, to: movie.trimEnd, width: 640), sky) }
+            }
+        }
+        if let photo = content.video, photo.isPhoto {
+            return finish {
+                guard let picture = TemplateImages.picture(URL(fileURLWithPath: photo.path), pixels: 1024) else { return ([], nil) }
+                return ([picture], PhotoLayers.free(picture))
+            }
+        }
+        // An own video that is gone.
+        if settings.playlist.contains(where: { $0.id == content.video?.id }) { return answer(nil) }
+        let template = WallpaperTemplates.template(id: content.templateID)
+        guard !template.hasPicture else { return loadPicture(of: WallpaperSettings.Choice.template(content.templateID), settings) { picture in finish { (picture.map { [$0] } ?? [], nil) } } }
+        // Drawn, and some change with the time of the day.
+        let size = CGSize(width: 480, height: 480 / aspect), view = WallpaperView(frame: CGRect(origin: .zero, size: size), template: template)
+        let pictures = [8.0, 13, 19.5, 23.5].compactMap { hour -> CGImage? in
+            view.show(minute: hour * 60)
+            return view.snapshotImage(size: size)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        }
+        finish { (pictures, nil) }
     }
 
     private var matchKey: String { "\(host.picked)|\(shownContent.video.map { "\($0.trimStart)|\($0.trimEnd)" } ?? "")" }
