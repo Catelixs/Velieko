@@ -214,7 +214,7 @@ final class WallpaperTab: NSView {
             header.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        if !views.contains(rotationSwitch) {
+        if !views.contains(rotationSwitch), rotationSwitch.superview != nil { // a stack view stops the app otherwise
             header.removeArrangedSubview(rotationSwitch)
             rotationSwitch.removeFromSuperview()
         }

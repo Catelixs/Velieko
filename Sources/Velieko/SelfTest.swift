@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -863,6 +863,24 @@ final class SelfTest {
         check(read?.uiLook.accent == UILook.theme && read?.uiLook.corners == 24 && read?.uiLook.panels == 0 && read?.uiLook.background == .wallpaper
               && read?.uiLook.colour == UILook().colour && read?.uiTheme == .aurora, "strange values in a look")
         tab(0)
+    }
+
+    /// The window as someone sees it who just installed the app.
+    private func testEmpty() {
+        VideoStore.shared.update { $0 = WallpaperSettings() }
+        host.reloadFromStore()
+        for tab in SettingsWindowController.Tab.allCases {
+            host.languageChanged() // makes everything again
+            self.tab(tab.rawValue)
+            check(host.tab == tab, "no videos: tab \(tab)")
+        }
+        tab(0)
+        check(card(.add) != nil && card(.template("aurora")) != nil && control("rotation", NSSwitch.self) == nil, "no videos: templates and the add card")
+        for template in ["aurora", "space"] {
+            click(card(.template(template)), template)
+            press("save")
+            check(saved.templateID == template, "no videos: \(template) saved")
+        }
     }
 
     private func testLanguage() {

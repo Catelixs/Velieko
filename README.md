@@ -47,7 +47,6 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 - **Several screens**, each with its own wallpaper.
 - **Quality or battery**: choose Battery, Balanced or Quality, or set the sharpness and frames per second yourself.
 - **Your rules**: mute or pause when you use another app, another app plays sound, an app fills the screen, you are on battery, the screen is locked or you are away. You can also set a rule for one particular app, such as a game.
-- **Themes** for the window itself: Blur, Frost & Snow, Space, Aurora, Sunset, Midnight, Blue and Green, light and dark.
 - **Share** with a code, link or file.
 - **Lives in the menu bar**, not in the Dock.
 - **Updates with one click**, from the menu bar.
