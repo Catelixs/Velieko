@@ -51,6 +51,7 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 - **Share** with a code, link or file.
 - **Lives in the menu bar**, not in the Dock.
 - **Updates with one click**, from the menu bar.
+- **A look of your own**: nine themes, your own colours (or those of your wallpaper), round or straight corners, letters and effects. Or click **Surprise me**.
 - **English and Dutch**, to choose under Settings.
 
 <img src="docs/images/sjablonen.jpg" alt="The templates">
