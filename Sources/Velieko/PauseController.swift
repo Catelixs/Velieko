@@ -44,8 +44,12 @@ final class PauseController {
 
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
-    private(set) var screenLocked = false
-    private var saverRuns = false
+    private(set) var screenLocked = false { didSet { if screenLocked { coveredSince = Date() } } }
+    private var saverRuns = false { didSet { if saverRuns { coveredSince = Date() } } }
+    /// The display itself is off.
+    private var displaySleeps = false { didSet { if displaySleeps { coveredSince = Date() } } }
+    private var coveredSince = Date.distantPast
+    private var isLockTest = false
     /// The lock screen or the screen saver is showing.
     var isCovered: Bool { screenLocked || saverRuns }
     private var lastNotified: String?
@@ -54,14 +58,14 @@ final class PauseController {
     private init() {}
 
     func start() {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        screenLocked = (session?["CGSSessionScreenIsLocked"] as? Bool) ?? false
+        screenLocked = Self.isSessionLocked
 
         #if DEBUG
         // `--simulate-lock <file>`: behave as if the lock screen is showing until the file exists.
         if let i = CommandLine.arguments.firstIndex(of: "--simulate-lock"), i + 1 < CommandLine.arguments.count {
             let key = CommandLine.arguments[i + 1]
             screenLocked = true
+            isLockTest = true
             Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] timer in
                 guard FileManager.default.fileExists(atPath: key) else { return }
                 timer.invalidate()
@@ -83,6 +87,7 @@ final class PauseController {
         ) { [weak self] _ in
             self?.screenLocked = false
             self?.saverRuns = false
+            self?.displaySleeps = false
             self?.refresh(force: true)
             self?.onReturn?()
         })
@@ -110,14 +115,45 @@ final class PauseController {
                 self?.refresh(force: true)
             })
         }
+        observers.append(workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.displaySleeps = true
+            self?.refresh(force: true)
+        })
+        // Another user takes over the Mac: nobody sees or should hear this one.
+        observers.append(workspace.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.screenLocked = true
+            self?.refresh(force: true)
+        })
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.refresh(force: true)
-                self?.onReturn?()
+                guard let self else { return }
+                if name != NSWorkspace.didWakeNotification { self.displaySleeps = false }
+                if name == NSWorkspace.sessionDidBecomeActiveNotification { self.screenLocked = Self.isSessionLocked }
+                self.refresh(force: true)
+                self.onReturn?()
             })
         }
 
         refresh(force: true)
+    }
+
+    private static var isSessionLocked: Bool {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
+    /// macOS tells when the screen locks, sleeps and comes back. Should such a
+    /// message ever get lost, the wallpaper would stand still for good, so what
+    /// was heard a while ago is checked.
+    private func checkCover() {
+        guard screenLocked || saverRuns || displaySleeps, !isLockTest, Date().timeIntervalSince(coveredSince) > 10 else { return }
+        let locked = Self.isSessionLocked || (CGSessionCopyCurrentDictionary() as? [String: Any])?[kCGSessionOnConsoleKey] as? Bool == false
+        let asleep = CGDisplayIsAsleep(CGMainDisplayID()) != 0
+        let was = (screenLocked, saverRuns, displaySleeps)
+        if screenLocked, !locked { screenLocked = false }
+        if displaySleeps, !asleep { displaySleeps = false }
+        // Any key or movement ends the screen saver.
+        if saverRuns, !locked, !asleep, Self.idleSeconds() < 5 { saverRuns = false }
+        if was != (screenLocked, saverRuns, displaySleeps) { DispatchQueue.main.async { [weak self] in self?.onReturn?() } }
     }
 
     /// Polling is only needed for rules that cannot be event-driven. When all
@@ -125,7 +161,7 @@ final class PauseController {
     private func syncTimer() {
         let s = VideoStore.shared.settings
         let pollingNeeded = [.battery, .fullScreen, .away, .otherSound].contains { (s[$0] as Reaction) != .keep }
-        if pollingNeeded {
+        if pollingNeeded || isCovered || displaySleeps {
             guard timer == nil else { return }
             // 3 s with 1 s tolerance keeps wakeups low while still reacting
             // quickly to a fullscreen app appearing.
@@ -158,6 +194,7 @@ final class PauseController {
 
     /// Re-evaluates the pause conditions and notifies when something changed.
     func refresh(force: Bool = false) {
+        checkCover()
         syncTimer()
         let settings = VideoStore.shared.settings
         // Only situations with a reaction are checked, so the rest costs nothing.
@@ -184,6 +221,9 @@ final class PauseController {
         } else if autoPaused && !forcePlay {
             paused = true
             cause = autoReason
+        } else if displaySleeps, settings[.locked] != .keep {
+            paused = true
+            cause = Situation.away.reason
         }
 
         isPaused = paused
@@ -254,8 +294,9 @@ final class PauseController {
         return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyEvent)
     }
 
-    /// True when a normal window of another app covers a screen: full screen, or
-    /// as large as the menu bar and Dock allow.
+    /// True when normal windows of other apps cover every screen: full screen, or
+    /// as large as the menu bar and Dock allow. With a second screen the
+    /// wallpaper can still be seen there, so it keeps playing.
     private static func isScreenFilled() -> Bool {
         guard let list = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
@@ -268,6 +309,8 @@ final class PauseController {
             return CGRect(x: f.minX, y: mainHeight - f.maxY, width: f.width, height: f.height)
         }
 
+        var free = screenRects
+        guard !free.isEmpty else { return false }
         for window in list {
             guard let layer = window[kCGWindowLayer as String] as? Int, layer == 0 else { continue }
             if let pid = window[kCGWindowOwnerPID as String] as? Int32, pid == myPID { continue }
@@ -276,9 +319,8 @@ final class PauseController {
             if owner == "Dock" || owner == "Window Server" || owner == "Wallpaper" { continue }
             guard let boundsInfo = window[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsInfo as CFDictionary) else { continue }
-            for screen in screenRects {
-                if bounds.insetBy(dx: -8, dy: -8).contains(screen) { return true }
-            }
+            free.removeAll { bounds.insetBy(dx: -8, dy: -8).contains($0) }
+            if free.isEmpty { return true }
         }
         return false
     }

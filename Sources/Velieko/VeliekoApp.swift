@@ -249,7 +249,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Quitting from the menu first asks about unsaved changes.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !mayQuit, settingsWindow?.hasChanges == true, settingsWindow.window?.isVisible == true else { return .terminateNow }
+        // The Mac shuts down or you log out: never hold that up with a question.
+        let why = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: 0x7768793F) // 'why?'
+        guard why == nil, !mayQuit, settingsWindow?.hasChanges == true, settingsWindow.window?.isVisible == true else { return .terminateNow }
         settingsWindow.show()
         settingsWindow.confirmChanges { [weak self] in
             self?.mayQuit = true
@@ -283,6 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if DropView.isPackage(url) {
                     settingsWindow.importPackage(at: url)
                 } else if DropView.isVideo(url) || DropView.isPhoto(url) {
+                    if settingsWindow.window?.isVisible != true { settingsWindow.show(.wallpaper) }
                     settingsWindow.importVideos([url])
                 }
             } else {
@@ -604,7 +607,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func rotate(forward: Bool, automatic: Bool) {
         let s = VideoStore.shared.settings
-        let list = s.rotationEnabled ? s.turns : s.playlist
+        let list = (s.rotationEnabled ? s.turns : s.playlist).filter(\.fileExists)
         guard s.mode == .video, list.contains(where: { $0.id != s.selectedVideo?.id }) else { return }
         // Not in the list (any more): begin with the first or last one.
         let currentIndex = list.firstIndex { $0.id == s.selectedVideo?.id } ?? (forward ? -1 : 0)

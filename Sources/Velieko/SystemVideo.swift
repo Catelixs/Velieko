@@ -164,6 +164,8 @@ final class WallpaperMovieExporter {
         // Runs on the main queue in small steps so the app stays responsive.
         func step() {
             guard !cancelled else { view.stop(); writer.cancelWriting(); return }
+            // A full disk, for example: it would wait for ever.
+            guard writer.status == .writing else { view.stop(); return completion(false) }
             for _ in 0..<2 where input.isReadyForMoreMediaData && frame < total {
                 var buffer: CVPixelBuffer?
                 var wrapped: CVMetalTexture?

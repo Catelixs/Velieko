@@ -395,6 +395,12 @@ enum WallpaperSharing {
         guard fm.fileExists(atPath: resolved.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
             return (payload, nil)
         }
+        // A real video or photo, not a reference to another file on this Mac.
+        guard (try? fm.attributesOfItem(atPath: resolved.path))?[.type] as? FileAttributeType == .typeRegular,
+              resolved.resolvingSymlinksInPath().path.hasPrefix(extractDir.resolvingSymlinksInPath().path + "/"),
+              DropView.isVideo(resolved) || DropView.isPhoto(resolved) else {
+            throw ShareError.invalidPackage(L("invalid video path"))
+        }
         var outName = sanitizeFileName(video.name.isEmpty ? resolved.lastPathComponent : video.name)
         if (outName as NSString).pathExtension.isEmpty, !resolved.pathExtension.isEmpty {
             outName += "." + resolved.pathExtension

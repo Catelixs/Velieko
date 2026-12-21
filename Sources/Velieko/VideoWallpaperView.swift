@@ -136,6 +136,8 @@ final class VideoWallpaperView: NSView, PausableWallpaper {
     }
 
     private func setupPlayer() {
+        // A wallpaper must not keep the screen on, as a film does.
+        player.preventsDisplaySleepDuringVideoPlayback = false
         player.isMuted = muted || Self.isSilentTest
         player.volume = muted ? 0 : Float(volume)
 

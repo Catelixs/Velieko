@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import UniformTypeIdentifiers
 
 /// The app's window: two tabs and one Save button.
@@ -364,51 +365,63 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Videos
 
-    /// Videos, photos and GIFs. Large photos and GIFs take a moment, so they are
-    /// made ready in the background first.
+    private enum Added { case known(UUID), new(VideoItem), problem(String) }
+    /// One after the other, so two files never get the same name.
+    private static var lastImport: Task<Void, Never>?
+
+    /// Videos, photos and GIFs. Checking, copying and converting takes a moment,
+    /// so all of it happens in the background.
     func importVideos(_ urls: [URL]) {
-        let photos = urls.filter(DropView.isPhoto)
-        guard !photos.isEmpty else { return addFiles(urls.map { ($0, $0) }) }
+        let files = urls.filter { DropView.isVideo($0) || DropView.isPhoto($0) }
+        guard !files.isEmpty else { return setStatus(L("No supported video or photo found")) }
         setStatus(L("Adding…"))
         let screen = (window?.screen ?? NSScreen.main)?.frame.size ?? CGSize(width: 16, height: 10)
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let ready = urls.map { url -> (URL, URL) in
-                guard photos.contains(url) else { return (url, url) }
-                let name = WallpaperSharing.sanitizeFileName(url.deletingPathExtension().lastPathComponent)
-                // A moving GIF becomes a video; one that stands still, a photo.
-                if GIFMovie.isAnimated(url) {
-                    let file = WallpaperSharing.temporaryFile(named: name + ".mov")
-                    return (url, GIFMovie.make(from: url, to: file, screenShape: screen.width / screen.height) ? file : url)
-                }
-                let file = WallpaperSharing.temporaryFile(named: name + ".jpg")
-                return (url, VideoStore.writePhoto(url, to: file) ? file : url)
-            }
-            DispatchQueue.main.async {
-                self?.addFiles(ready)
-                for (url, file) in ready where url != file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-            }
+        let shape = screen.width / max(screen.height, 1)
+        let known = Dictionary(store.settings.playlist.map { ($0.path, $0.id) }, uniquingKeysWith: { first, _ in first })
+        let before = Self.lastImport
+        Self.lastImport = Task.detached(priority: .userInitiated) { [weak self] in
+            await before?.value
+            var added: [Added] = []
+            for url in files { added.append(await Self.makeReady(url, known, shape)) }
+            await self?.finishImport(added)
         }
     }
 
-    private func addFiles(_ files: [(url: URL, ready: URL)]) {
-        let library = store.importedVideosDirectory().standardizedFileURL.path
-        var chosen: UUID?
-        for (url, ready) in files where DropView.isVideo(url) || DropView.isPhoto(url) {
-            let path = url.standardizedFileURL.path
-            if let known = store.settings.playlist.first(where: { $0.path == path }) {
-                chosen = chosen ?? known.id
-            } else if let item = path.hasPrefix(library + "/") && url == ready ? VideoItem(path: path, name: url.lastPathComponent) : store.importVideo(from: ready, isReady: url != ready) {
+    private static func makeReady(_ url: URL, _ known: [String: UUID], _ shape: Double) async -> Added {
+        let store = VideoStore.shared, path = url.standardizedFileURL.path, name = url.lastPathComponent
+        if let id = known[path] { return .known(id) }
+        let failed = Added.problem(L("Could not add %@", name))
+        // A moving GIF becomes a video; one that stands still, a photo.
+        if GIFMovie.isAnimated(url) {
+            let stem = WallpaperSharing.sanitizeFileName(url.deletingPathExtension().lastPathComponent)
+            let file = WallpaperSharing.temporaryFile(named: stem + ".mov")
+            defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            if GIFMovie.make(from: url, to: file, screenShape: shape) { return store.importVideo(from: file).map(Added.new) ?? failed }
+        }
+        if DropView.isPhoto(url) { return store.importVideo(from: url).map(Added.new) ?? failed }
+        // Some files look like a video but cannot be played by macOS (.mkv, .avi),
+        // or only hold sound. Better to say so now than to show a black screen.
+        let asset = AVURLAsset(url: url)
+        guard (try? await asset.load(.isPlayable)) == true, (try? await asset.loadTracks(withMediaType: .video))?.isEmpty == false else {
+            return .problem(L("macOS can't play %@. Use an .mp4 or .mov video.", name))
+        }
+        if path.hasPrefix(store.importedVideosDirectory().standardizedFileURL.path + "/") { return .new(VideoItem(path: path, name: name)) }
+        return store.importVideo(from: url).map(Added.new) ?? failed
+    }
+
+    @MainActor private func finishImport(_ added: [Added]) {
+        var chosen: UUID?, problem: String?
+        for one in added {
+            switch one {
+            case let .known(id): if store.settings.playlist.contains(where: { $0.id == id }) { chosen = chosen ?? id }
+            case let .new(item):
                 addToLibrary(item)
                 chosen = chosen ?? item.id
-            } else {
-                setStatus(L("Could not add %@", url.lastPathComponent))
+            case let .problem(text): problem = text
             }
         }
-        guard let chosen else {
-            if !files.contains(where: { DropView.isVideo($0.url) || DropView.isPhoto($0.url) }) { setStatus(L("No supported video or photo found")) }
-            return
-        }
-        present(chosen.uuidString)
+        if let chosen { present(chosen.uuidString) }
+        if let problem { setStatus(problem) }
     }
 
     /// The library changes right away; what is on the desktop does not.
@@ -511,9 +524,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func setPaused(_ text: String) {
+        guard text != pauseText else { return }
         pauseText = text
-        statusTimer?.invalidate()
-        showRestingStatus()
+        // A message that was just shown ("Saved") gets its time first.
+        if statusTimer?.isValid != true { showRestingStatus() }
     }
 
     // MARK: - Look

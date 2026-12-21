@@ -218,6 +218,8 @@ enum Translations {
         // Adding and sharing
         "Choose one or more videos or photos": "Kies een of meer video's of foto's",
         "Adding…": "Toevoegen…",
+        "Saving…": "Bewaren…",
+        "macOS can't play %@. Use an .mp4 or .mov video.": "macOS kan %@ niet afspelen. Gebruik een .mp4- of .mov-video.",
         "Added. Click Save to use it.": "Toegevoegd. Klik op Bewaar om hem te gebruiken.",
         "Could not add %@": "Kon %@ niet toevoegen",
         "No supported video or photo found": "Geen ondersteunde video of foto gevonden",

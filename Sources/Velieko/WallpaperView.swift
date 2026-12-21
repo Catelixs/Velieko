@@ -99,9 +99,28 @@ final class WallpaperView: NSView, PausableWallpaper {
     }
 
     /// Freezes or resumes the Core Animation animations.
+    /// The layer's clock stops where it is and goes on from there: with only
+    /// the speed at 0 everything would jump to its beginning.
     func setPaused(_ paused: Bool) {
-        layer?.speed = paused ? 0 : 1
+        guard let layer, (layer.speed == 0) != paused else { return }
+        let now = CACurrentMediaTime()
+        if paused {
+            let moment = layer.convertTime(now, from: nil)
+            layer.speed = 0
+            layer.timeOffset = moment
+        } else {
+            let moment = layer.timeOffset
+            layer.speed = 1
+            layer.timeOffset = 0
+            layer.beginTime = 0
+            layer.beginTime = layer.convertTime(now, from: nil) - moment
+        }
     }
+
+    #if DEBUG
+    /// How far a photo has moved, as seen on screen.
+    var movementForTest: CGFloat? { imageLayer.presentation().map { $0.transform.m11 * 1000 + $0.transform.m41 } }
+    #endif
 
     /// Stops timers and animations (used for throwaway snapshot views).
     func stop() {

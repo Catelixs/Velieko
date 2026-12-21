@@ -145,8 +145,9 @@ final class DesktopWindowController {
         }
     }
 
-    private func videoFailed(_ item: VideoItem) {
-        failures[item.path, default: 0] += 1
+    private func videoFailed(_ item: VideoItem, _ file: URL) {
+        // The lighter copy may be damaged: then the original gets its turn first.
+        if file.path == item.path || !VideoOptimizer.shared.discard(file) { failures[item.path, default: 0] += 1 }
         NSLog("Video could not be played (%d): %@", failures[item.path] ?? 0, item.name)
         let signature = lastSignature
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -242,7 +243,7 @@ final class DesktopWindowController {
                     frame: contentFrame
                 )
                 videoView.autoresizingMask = [.width, .height]
-                videoView.onFailed = { [weak self] in self?.videoFailed(item) }
+                videoView.onFailed = { [weak self] in self?.videoFailed(item, url) }
                 videoView.setPaused(paused)
                 window.contentView = videoView
             } else {

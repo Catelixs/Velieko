@@ -82,12 +82,15 @@ enum GIFMovie {
         outer: for _ in 0..<repeats {
             for index in 0..<count {
                 let end = start + delays[index]
-                guard let image = autoreleasepool(invoking: { CGImageSourceCreateImageAtIndex(source, index, nil) }),
-                      let buffer = canvas.map({ $0.draw(image, adaptor.pixelBufferPool) }) ?? pixelBuffer(image, adaptor.pixelBufferPool, Int(width), Int(height))
-                else { ok = false; break outer }
+                let drawn = autoreleasepool { () -> CVPixelBuffer? in
+                    guard let image = CGImageSourceCreateImageAtIndex(source, index, nil) else { return nil }
+                    guard let canvas else { return pixelBuffer(image, adaptor.pixelBufferPool, Int(width), Int(height)) }
+                    return canvas.draw(image, adaptor.pixelBufferPool)
+                }
+                guard let buffer = drawn else { ok = false; break outer }
                 // A picture that is shorter than one frame still shows once.
                 repeat {
-                    while !input.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.005) }
+                    while !input.isReadyForMoreMediaData, writer.status == .writing { Thread.sleep(forTimeInterval: 0.005) }
                     guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: CMTimeScale(fps))) else { ok = false; break outer }
                     frame += 1
                 } while Double(frame) / fps < end - 0.5 / fps

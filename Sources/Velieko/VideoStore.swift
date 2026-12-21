@@ -179,15 +179,19 @@ struct VideoItem: Codable, Identifiable, Equatable {
 extension VideoItem {
     var title: String { (name as NSString).deletingPathExtension }
 
+    /// A point in a video, in seconds. Shared codes come from outside: an absurd
+    /// number would stop the app.
+    static func moment(_ seconds: Double) -> Double { seconds.isFinite ? min(max(seconds, 0), 86_400) : 0 }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
         path = try c.decode(String.self, forKey: .path)
-        name = try c.decode(String.self, forKey: .name)
-        trimStart = try c.decodeIfPresent(Double.self, forKey: .trimStart) ?? 0
-        trimEnd = try c.decodeIfPresent(Double.self, forKey: .trimEnd) ?? 0
-        volume = (try c.decodeIfPresent(Double.self, forKey: .volume)).map { min(max($0, 0), 1) } ?? Self.missing
-        speed = (try c.decodeIfPresent(Double.self, forKey: .speed)).map { min(max($0, 0.25), 2) } ?? Self.missing
+        name = (try? c.decode(String.self, forKey: .name)) ?? (path as NSString).lastPathComponent
+        trimStart = Self.moment((try? c.decodeIfPresent(Double.self, forKey: .trimStart)) ?? 0)
+        trimEnd = Self.moment((try? c.decodeIfPresent(Double.self, forKey: .trimEnd)) ?? 0)
+        volume = (try? c.decodeIfPresent(Double.self, forKey: .volume)).map { min(max($0, 0), 1) } ?? Self.missing
+        speed = (try? c.decodeIfPresent(Double.self, forKey: .speed)).map { min(max($0, 0.25), 2) } ?? Self.missing
         effect = (try? c.decode(TemplateAnimation.self, forKey: .effect)) ?? .none
         amount = min(max((try? c.decode(Double.self, forKey: .amount)) ?? 1, 0.2), 2)
         zooms = (try? c.decode(Bool.self, forKey: .zooms)) ?? true
@@ -225,6 +229,12 @@ struct AppRule: Codable, Equatable {
     var action = Action.pauseInUse
 
     static func id(_ app: NSRunningApplication) -> String? { app.bundleIdentifier ?? (app.bundleURL ?? app.executableURL)?.path }
+}
+
+/// An item of a list that is skipped when it cannot be read.
+private struct Readable<Value: Decodable>: Decodable {
+    let value: Value?
+    init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
 }
 
 struct WallpaperSettings: Codable {
@@ -475,38 +485,40 @@ struct WallpaperSettings: Codable {
         try c.encode(uiTheme, forKey: .uiTheme)
     }
 
+    /// One value that cannot be read, for example from a newer version, must not
+    /// cost all the others: it gets its standard value.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
 
-        mode = try c.decodeIfPresent(Mode.self, forKey: .mode) ?? .animated
+        mode = (try? c.decodeIfPresent(Mode.self, forKey: .mode)) ?? .animated
         target = (try? c.decode(WallpaperTarget.self, forKey: .target)) ?? .desktop
 
-        if let list = try c.decodeIfPresent([VideoItem].self, forKey: .playlist) {
-            playlist = list
+        if let list = try c.decodeIfPresent([Readable<VideoItem>].self, forKey: .playlist) {
+            playlist = list.compactMap(\.value)
         } else if let oldPath = try c.decodeIfPresent(String.self, forKey: .videoPath) {
             let name = (oldPath as NSString).lastPathComponent
-            let start = try c.decodeIfPresent(Double.self, forKey: .trimStart) ?? 0
-            let end = try c.decodeIfPresent(Double.self, forKey: .trimEnd) ?? 0
+            let start = (try? c.decodeIfPresent(Double.self, forKey: .trimStart)) ?? 0
+            let end = (try? c.decodeIfPresent(Double.self, forKey: .trimEnd)) ?? 0
             playlist = [VideoItem(path: oldPath, name: name, trimStart: start, trimEnd: end)]
         }
-        selectedVideoID = try c.decodeIfPresent(UUID.self, forKey: .selectedVideoID)
+        selectedVideoID = try? c.decodeIfPresent(UUID.self, forKey: .selectedVideoID)
         if selectedVideoID == nil { selectedVideoID = playlist.first?.id }
 
-        perDisplay = try c.decodeIfPresent(Bool.self, forKey: .perDisplay) ?? false
-        screenAssignments = try c.decodeIfPresent([String: String].self, forKey: .screenAssignments) ?? [:]
-        lockWallpaper = try c.decodeIfPresent(String.self, forKey: .lockWallpaper)
-        saverWallpaper = try c.decodeIfPresent(String.self, forKey: .saverWallpaper)
+        perDisplay = (try? c.decodeIfPresent(Bool.self, forKey: .perDisplay)) ?? false
+        screenAssignments = (try? c.decodeIfPresent([String: String].self, forKey: .screenAssignments)) ?? [:]
+        lockWallpaper = try? c.decodeIfPresent(String.self, forKey: .lockWallpaper)
+        saverWallpaper = try? c.decodeIfPresent(String.self, forKey: .saverWallpaper)
 
-        appRules = (try? c.decode([AppRule].self, forKey: .appRules)) ?? []
+        appRules = ((try? c.decode([Readable<AppRule>].self, forKey: .appRules)) ?? []).compactMap(\.value)
 
-        rotationEnabled = try c.decodeIfPresent(Bool.self, forKey: .rotationEnabled) ?? false
-        rotationIntervalMinutes = try c.decodeIfPresent(Double.self, forKey: .rotationIntervalMinutes) ?? 10
-        rotationShuffle = try c.decodeIfPresent(Bool.self, forKey: .rotationShuffle) ?? false
+        rotationEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .rotationEnabled)) ?? false
+        rotationIntervalMinutes = min(max((try? c.decodeIfPresent(Double.self, forKey: .rotationIntervalMinutes)) ?? 10, 0.1), 1440)
+        rotationShuffle = (try? c.decodeIfPresent(Bool.self, forKey: .rotationShuffle)) ?? false
         skipped = (try? c.decodeIfPresent(Set<UUID>.self, forKey: .skipped)) ?? []
 
-        muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
-        let oldSpeed = try c.decodeIfPresent(Double.self, forKey: .speed)
-        let oldVolume = try c.decodeIfPresent(Double.self, forKey: .volume)
+        muted = (try? c.decodeIfPresent(Bool.self, forKey: .muted)) ?? false
+        let oldSpeed = try? c.decodeIfPresent(Double.self, forKey: .speed)
+        let oldVolume = try? c.decodeIfPresent(Double.self, forKey: .volume)
         for index in playlist.indices {
             if playlist[index].volume == VideoItem.missing { playlist[index].volume = muted ? 0 : min(max(oldVolume ?? 1, 0), 1) }
             if playlist[index].speed == VideoItem.missing { playlist[index].speed = min(max(((oldSpeed ?? 1) * 20).rounded() / 20, 0.25), 2) }
@@ -515,26 +527,26 @@ struct WallpaperSettings: Codable {
         if oldSpeed != nil { muted = false }
 
         quality = (try? c.decodeIfPresent(Quality.self, forKey: .quality)) ?? Quality()
-        let stored = try c.decodeIfPresent([String: String].self, forKey: .reactions) ?? [:]
+        let stored = (try? c.decodeIfPresent([String: String].self, forKey: .reactions)) ?? [:]
         reactions = stored.compactMapValues(Reaction.init)
         for (key, situation) in [(CodingKeys.pauseOnBattery, Situation.battery), (.pauseOnFullscreen, .fullScreen),
                                  (.pauseOnLock, .locked), (.pauseWhenIdle, .away)] {
-            if reactions[situation.rawValue] == nil, let pause = try c.decodeIfPresent(Bool.self, forKey: key) {
+            if reactions[situation.rawValue] == nil, let pause = try? c.decodeIfPresent(Bool.self, forKey: key) {
                 self[situation] = pause ? .pause : .keep
             }
         }
 
-        liveLockScreen = try c.decodeIfPresent(Bool.self, forKey: .liveLockScreen) ?? true
-        useAsScreenSaver = try c.decodeIfPresent(Bool.self, forKey: .useAsScreenSaver) ?? false
-        checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? true
+        liveLockScreen = (try? c.decodeIfPresent(Bool.self, forKey: .liveLockScreen)) ?? true
+        useAsScreenSaver = (try? c.decodeIfPresent(Bool.self, forKey: .useAsScreenSaver)) ?? false
+        checkForUpdates = (try? c.decodeIfPresent(Bool.self, forKey: .checkForUpdates)) ?? true
 
-        let storedTemplate = try c.decodeIfPresent(String.self, forKey: .templateID) ?? WallpaperTemplates.defaultID
+        let storedTemplate = (try? c.decodeIfPresent(String.self, forKey: .templateID)) ?? WallpaperTemplates.defaultID
         templateID = WallpaperTemplates.template(id: storedTemplate).id
-        language = AppLanguage(rawValue: try c.decodeIfPresent(String.self, forKey: .language) ?? "") ?? .english
-        uiAppearance = try c.decodeIfPresent(UIAppearance.self, forKey: .uiAppearance) ?? .system
+        language = AppLanguage(rawValue: (try? c.decodeIfPresent(String.self, forKey: .language)) ?? "") ?? .english
+        uiAppearance = (try? c.decodeIfPresent(UIAppearance.self, forKey: .uiAppearance)) ?? .system
         // Renamed themes; unknown values fall back to Standard without
         // discarding the rest of the saved settings.
-        let storedTheme = try c.decodeIfPresent(String.self, forKey: .uiTheme) ?? ""
+        let storedTheme = (try? c.decodeIfPresent(String.self, forKey: .uiTheme)) ?? ""
         uiTheme = UITheme(rawValue: ["glass": "blur", "ocean": "blue", "forest": "green"][storedTheme] ?? storedTheme) ?? .standard
     }
 }
@@ -662,6 +674,7 @@ final class VideoStore: NSObject {
         if photo, !isReady {
             guard Self.writePhoto(url, to: dest) else { return nil }
         } else if (try? FileManager.default.copyItem(at: url, to: dest)) == nil {
+            try? FileManager.default.removeItem(at: dest) // half a copy, on a full disk
             return nil
         }
         return VideoItem(path: dest.path, name: dest.lastPathComponent)
@@ -680,7 +693,7 @@ final class VideoStore: NSObject {
     func removeFile(for item: VideoItem) {
         let dir = importedVideosDirectory().standardizedFileURL.path
         let path = URL(fileURLWithPath: item.path).standardizedFileURL.path
-        if path.hasPrefix(dir) {
+        if path.hasPrefix(dir + "/") {
             try? FileManager.default.removeItem(atPath: path)
         }
     }

@@ -47,7 +47,7 @@ final class SelfTest {
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
                              ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("language", testLanguage),
-                             ("add", testAddAndRemove), ("gif", testGIF), ("close", testClose)]
+                             ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
             // Someone closed or used the test window: the rest says nothing.
@@ -817,7 +817,7 @@ final class SelfTest {
         defer { try? FileManager.default.removeItem(at: copy) }
         let before = saved
         host.importVideos([copy])
-        wait()
+        wait(5) { self.host.pickedVideo?.title.hasPrefix("Self test") == true }
         guard let added = host.pickedVideo, added.title.hasPrefix("Self test") else { return check(false, "added video in preview") }
         check(saved.playlist.count == before.playlist.count + 1 && saved.selectedVideo?.id == before.selectedVideo?.id && saved.mode == before.mode, "added, desktop unchanged")
         check(added.volume == 0 && host.hasChanges && card(.video(added.id))?.isSelected == true, "new video is silent and selected")
@@ -832,6 +832,147 @@ final class SelfTest {
         confirm?.performClick(nil)
         wait(2) { self.saved.playlist.count == before.playlist.count }
         check(saved.playlist.map(\.id) == before.playlist.map(\.id) && !FileManager.default.fileExists(atPath: added.path) && !host.hasChanges, "removed again")
+    }
+
+    /// Files, codes and settings nobody should have, but someone will.
+    private func testStrangeInput() {
+        tab(0)
+        let before = saved
+        func status() -> String { host.diagnostics["status"] as? String ?? "" }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("strange \(getpid())")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Not a video, although the name says so, and sound without a picture.
+        let broken = dir.appendingPathComponent("broken.avi"), sound = dir.appendingPathComponent("sound.wav"), cut = dir.appendingPathComponent("cut.mp4")
+        try? Data(repeating: 7, count: 300_000).write(to: broken)
+        var wave = Data("RIFF".utf8)
+        wave.append(contentsOf: [36, 16, 0, 0] as [UInt8])
+        wave.append(Data("WAVEfmt ".utf8))
+        wave.append(contentsOf: [16, 0, 0, 0, 1, 0, 1, 0, 0x40, 0x1f, 0, 0, 0x80, 0x3e, 0, 0, 2, 0, 16, 0] as [UInt8])
+        wave.append(Data("data".utf8))
+        wave.append(contentsOf: [0, 16, 0, 0] as [UInt8])
+        wave.append(Data(count: 4096))
+        try? wave.write(to: sound)
+        if let video = saved.playlist.first(where: { !$0.isPhoto }), let handle = FileHandle(forReadingAtPath: video.path) {
+            try? handle.read(upToCount: 200_000)?.write(to: cut)
+        }
+        for file in [broken, sound] {
+            host.importVideos([file])
+            wait(5) { status().contains(file.lastPathComponent) }
+            check(status() == L("macOS can't play %@. Use an .mp4 or .mov video.", file.lastPathComponent) && saved.playlist == before.playlist, "\(file.lastPathComponent) is refused, and says so")
+        }
+        host.importVideos([cut])
+        wait(4) { !status().isEmpty && status() != L("Adding…") }
+        check(!host.hasChanges || host.pickedVideo != nil, "half a video does no harm: \(status())")
+        for item in saved.playlist where item.name.hasPrefix("cut") { host.remove(item) }
+        host.cancel()
+
+        // Codes from outside.
+        if let video = before.playlist.first(where: { !$0.isPhoto }) {
+            var shared = SharedWallpaper(video: SharedVideo(name: video.name, trimStart: 1e300, trimEnd: -1e300))
+            shared.speed = 1e300
+            host.handleShareText(WallpaperSharing.code(for: shared))
+            wait(1)
+            check(host.pickedVideo?.trimStart == 86_400 && host.pickedVideo?.speed == 2 && host.pickedVideo?.trimEnd == 0, "absurd numbers in a code are kept within limits")
+            host.cancel()
+            for code in ["LW1:%%%", "velieko://", "velieko://share?d=", "{", "LW1:" + String(repeating: "A", count: 40_000), "http://", "javascript:alert(1)"] { host.handleShareText(code) }
+            wait(0.3)
+            check(window.attachedSheet == nil && !host.hasChanges, "broken codes do nothing")
+        }
+
+        // There and back in a file; and a file that points somewhere else.
+        if let video = before.playlist.first(where: { !$0.isPhoto }) {
+            let file = dir.appendingPathComponent("there and back.lwp")
+            var one = before
+            one.choose(video.id.uuidString)
+            try? WallpaperSharing.makePackage(payload: WallpaperSharing.payload(from: one), videoFileURL: URL(fileURLWithPath: video.path), to: file)
+            host.importPackage(at: file)
+            wait(15) { self.saved.playlist.count == before.playlist.count + 1 }
+            check(saved.playlist.count == before.playlist.count + 1 && saved.playlist.last?.fileExists == true, "wallpaper file there and back")
+            host.cancel()
+            if saved.playlist.count > before.playlist.count { host.remove(saved.playlist.last!) }
+            wait()
+
+            let inside = dir.appendingPathComponent("inside"), trick = dir.appendingPathComponent("trick.lwp")
+            try? FileManager.default.createDirectory(at: inside.appendingPathComponent("video"), withIntermediateDirectories: true)
+            try? FileManager.default.createSymbolicLink(at: inside.appendingPathComponent("video/x.mp4"), withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
+            try? Data(#"{"version":1,"video":{"name":"x.mp4","trimStart":0,"trimEnd":0,"fileName":"video/x.mp4"}}"#.utf8).write(to: inside.appendingPathComponent("manifest.json"))
+            let zip = Process()
+            zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            zip.currentDirectoryURL = inside
+            zip.arguments = ["-qry", trick.path, "."]
+            try? zip.run()
+            zip.waitUntilExit()
+            host.importPackage(at: trick)
+            wait(5) { status() != L("Adding…") }
+            check(saved.playlist.count == before.playlist.count && FileManager.default.fileExists(atPath: trick.path), "a file that points elsewhere is refused: \(status())")
+        }
+
+        // Settings with parts this version does not know.
+        if let data = try? JSONEncoder().encode(before), var json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], var list = json["playlist"] as? [[String: Any]], !list.isEmpty {
+            json["mode"] = "hologram"
+            json["quality"] = "x"
+            json["rotationIntervalMinutes"] = 1e300
+            list[0]["volume"] = "loud"
+            list.append(["name": "no path"])
+            json["playlist"] = list
+            let read = (try? JSONSerialization.data(withJSONObject: json)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }
+            check(read?.playlist.map(\.id) == before.playlist.map(\.id) && read?.rotationIntervalMinutes == 1440 && read?.uiTheme == before.uiTheme, "one strange setting does not cost the others")
+        }
+
+        // What was just done stays readable.
+        click(card(.template(saved.templateID == "space" ? "aurora" : "space")), "another")
+        press("save")
+        wait(1.5)
+        check(status() == L("Saved"), "“Saved” can be read: \(status())")
+        VideoStore.shared.update { $0 = before }
+        host.reloadFromStore()
+        host.scheduleRefresh()
+        wait()
+    }
+
+    /// The display goes off, and macOS never tells that it came back.
+    private func testLostMessage() {
+        let before = saved
+        VideoStore.shared.update { $0.reactions = Dictionary(uniqueKeysWithValues: Situation.allCases.map { ($0.rawValue, $0 == .locked ? Reaction.pause : .keep) }) }
+        PauseController.shared.refresh(force: true)
+        wait(1)
+        check(!PauseController.shared.isPaused, "plays first")
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: NSWorkspace.shared)
+        wait(1)
+        check(PauseController.shared.isPaused, "pauses while the display is off")
+        wait(20) { !PauseController.shared.isPaused }
+        check(!PauseController.shared.isPaused, "notices by itself that the display is on again")
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: NSWorkspace.shared)
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidWakeNotification, object: NSWorkspace.shared)
+        wait(0.5)
+        check(!PauseController.shared.isPaused, "plays right after waking")
+        VideoStore.shared.update { $0 = before }
+        host.scheduleRefresh()
+        wait()
+    }
+
+    /// Pausing holds a photo where it is; going on starts from there.
+    private func testPauseKeepsPlace() {
+        tab(0)
+        click(card(.template("foto-forest")), "foto-forest")
+        press("save")
+        wait(4)
+        func place() -> Double? { (desktop as? WallpaperView)?.movementForTest.map(Double.init) }
+        guard let moving = place() else { return check(false, "photo on the desktop") }
+        PauseController.shared.toggleUserPause()
+        wait(0.5)
+        let still = place() ?? 0
+        wait(1.5)
+        let later = place() ?? 0
+        PauseController.shared.toggleUserPause()
+        wait(0.2)
+        let again = place() ?? 0
+        check(abs(still - moving) < 3 && still == later, "pause holds the picture still (\(moving), \(still), \(later))")
+        check(abs(again - later) < 3 && abs(moving - 1000) > 5, "and goes on from there (\(again))")
+        wait(1)
+        check(place() != again, "it moves again")
     }
 
     /// A moving GIF is added as a video that plays and loops; one picture is a photo.

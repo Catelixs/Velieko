@@ -35,16 +35,20 @@ extension SettingsWindowController {
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let self, var url = panel.url else { return }
             if url.pathExtension.lowercased() != "lwp" { url = url.appendingPathExtension("lwp") }
-            do {
-                try self.writePackage(shared, to: url)
-                self.setStatus(L("Saved as %@", url.lastPathComponent))
-            } catch {
-                self.fail(error)
+            // Packing a long video takes a while.
+            self.setStatus(L("Saving…"))
+            Task { @MainActor [url] in
+                do {
+                    try await Task.detached(priority: .userInitiated) { try Self.writePackage(shared, to: url) }.value
+                    self.setStatus(L("Saved as %@", url.lastPathComponent))
+                } catch {
+                    self.fail(error)
+                }
             }
         }
     }
 
-    private func writePackage(_ settings: WallpaperSettings, to url: URL, remoteVideoURL: String? = nil) throws {
+    private nonisolated static func writePackage(_ settings: WallpaperSettings, to url: URL, remoteVideoURL: String? = nil) throws {
         let video = settings.mode == .video ? settings.selectedVideo : nil
         let file = video.map { URL(fileURLWithPath: $0.path) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
         try WallpaperSharing.makePackage(payload: WallpaperSharing.payload(from: settings, videoURL: remoteVideoURL), videoFileURL: file, to: url)
@@ -105,7 +109,7 @@ extension SettingsWindowController {
                     if kind == .package {
                         let file = try await WallpaperSharing.downloadPackage(from: url)
                         defer { try? FileManager.default.removeItem(at: file) }
-                        try self?.openPackage(file)
+                        try await self?.openPackage(file)
                     } else {
                         let file = try await WallpaperSharing.downloadVideo(from: url, suggestedName: nil)
                         defer { try? FileManager.default.removeItem(at: file) }
@@ -120,11 +124,14 @@ extension SettingsWindowController {
 
     /// A `.lwp` file that was opened, dropped or chosen.
     func importPackage(at url: URL) {
-        do { try openPackage(url) } catch { fail(error) }
+        setStatus(L("Adding…"))
+        Task { @MainActor in
+            do { try await openPackage(url) } catch { fail(error) }
+        }
     }
 
-    private func openPackage(_ url: URL) throws {
-        let (payload, video) = try WallpaperSharing.extractPackage(at: url)
+    @MainActor private func openPackage(_ url: URL) async throws {
+        let (payload, video) = try await Task.detached(priority: .userInitiated) { try WallpaperSharing.extractPackage(at: url) }.value
         defer { if let video { try? FileManager.default.removeItem(at: video) } }
         apply(payload, videoFile: video)
     }
@@ -163,9 +170,9 @@ extension SettingsWindowController {
                 chosen = store.settings.playlist.first { $0.name == shared.name } ?? store.settings.playlist.first { $0.title.lowercased() == stem }
             }
             if var item = chosen {
-                let start = max(shared.trimStart, 0)
+                let start = VideoItem.moment(shared.trimStart), end = VideoItem.moment(shared.trimEnd)
                 item.trimStart = start
-                item.trimEnd = shared.trimEnd > start + 0.05 ? shared.trimEnd : 0
+                item.trimEnd = end > start + 0.05 ? end : 0
                 item.volume = min(max(shared.volume ?? 0, 0), 1)
                 item.speed = min(max(payload.speed ?? 1, 0.25), 2)
                 item.effect = shared.effect.flatMap(TemplateAnimation.init) ?? .none
@@ -195,7 +202,7 @@ extension SettingsWindowController {
             try JSONEncoder().encode(payload).write(to: directory.appendingPathComponent("share.json"))
             try write(WallpaperSharing.code(for: payload), "share-code.txt")
             try write(WallpaperSharing.link(for: payload), "share-link.txt")
-            try writePackage(store.settings, to: directory.appendingPathComponent("share.lwp"), remoteVideoURL: remoteVideoURL)
+            try Self.writePackage(store.settings, to: directory.appendingPathComponent("share.lwp"), remoteVideoURL: remoteVideoURL)
         } catch {
             fail(error)
         }

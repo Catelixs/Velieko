@@ -66,6 +66,14 @@ final class VideoOptimizer {
         return source
     }
 
+    /// A copy that does not play is not used again. False when it is not a copy.
+    func discard(_ file: URL) -> Bool {
+        guard file.deletingLastPathComponent().path == directory.path else { return false }
+        failed.insert(file)
+        try? FileManager.default.removeItem(at: file)
+        return true
+    }
+
     /// Anything up to 10% above the limit is not worth a copy.
     private func isHeavier(_ video: (height: Double, fps: Double), than quality: Quality) -> Bool {
         (quality.height > 0 && video.height > Double(quality.height) * 1.1) || (quality.fps > 0 && video.fps > Double(quality.fps) * 1.1)
