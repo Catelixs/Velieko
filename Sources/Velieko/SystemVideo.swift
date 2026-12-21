@@ -576,6 +576,10 @@ final class SystemVideoController {
         isUnfinished = false
         guard lock != nil || saver != nil else {
             cancelExport()
+            if !state.movies.isEmpty, isLocked() {
+                isUnfinished = true // once the screen is back
+                return
+            }
             onProblem?(nil)
             if !state.movies.isEmpty { commit(lock: nil, saver: nil) }
             library.empty()
@@ -697,7 +701,9 @@ final class SystemVideoController {
         isUnfinished = true
         endActivity()
         onProblem?(L("The lock screen or screen saver could not be changed. Velieko tries again later."))
-        onGaveUp?()
+        // Behind the lock screen the Mac may just be going to sleep: that says
+        // nothing about the movie, so it is made again when the screen is back.
+        if !isLocked() { onGaveUp?() }
     }
 
     private func cancelExport() {

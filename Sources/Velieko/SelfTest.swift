@@ -47,7 +47,7 @@ final class SelfTest {
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
                              ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
-                             ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("close", testClose)]
+                             ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
             // Someone closed or used the test window: the rest says nothing.
@@ -1588,6 +1588,131 @@ final class SelfTest {
         VideoStore.shared.update { $0 = before }
         host.scheduleRefresh()
         wait()
+    }
+
+    /// Things that went wrong before 1.3.1, away from the lock screen.
+    private func testHunt() {
+        let before = saved, videos = saved.playlist.filter { !$0.isPhoto && $0.fileExists }
+        guard videos.count > 1 else { return check(false, "hunt: needs two videos") }
+        func apply() { host.scheduleRefresh(); wait(0.3) }
+
+        // Other changes must not start the time until the next wallpaper again.
+        VideoStore.shared.update {
+            $0.mode = .video; $0.onDesktop = true; $0.selectedVideoID = videos[0].id
+            $0.perDisplay = false; $0.screenAssignments = [:]
+            $0.rotationEnabled = true; $0.rotationIntervalMinutes = 0.1; $0.skipped = []
+        }
+        apply()
+        let start = Date()
+        while Date().timeIntervalSince(start) < 9, saved.selectedVideoID == videos[0].id {
+            VideoStore.shared.update { $0.muted.toggle() }
+            host.scheduleRefresh()
+            wait(1)
+        }
+        check(saved.selectedVideoID != videos[0].id, "the next wallpaper comes on time, also when something else is changed")
+        VideoStore.shared.update { $0.rotationEnabled = false; $0.muted = false; $0.selectedVideoID = videos[0].id }
+        apply()
+
+        // Hidden, and then something is saved that needs no new windows.
+        tab(0)
+        let item = NSApp.mainMenu?.items.compactMap { $0.submenu?.items.first { $0.title == L("Show or hide wallpaper") } }.first
+        wait(1)
+        NSApp.sendAction(item!.action!, to: item!.target, from: item)
+        wait(0.6)
+        check(desktop == nil, "wallpaper hidden")
+        click(card(.video(videos[0].id)), "video")
+        slide("volume", 0.6)
+        press("save")
+        wait(1)
+        check(desktop != nil, "saving shows a hidden wallpaper again")
+
+        // Another file with the name of one that was removed.
+        let folder = WallpaperSharing.temporaryFile(named: "x").deletingLastPathComponent(), file = folder.appendingPathComponent("Same name.mp4")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func use(_ item: VideoItem) {
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.copyItem(atPath: item.path, toPath: file.path)
+        }
+        use(videos[0])
+        let first = VideoStore.shared.importVideo(from: file)!
+        VideoStore.shared.removeFile(for: first)
+        let second = VideoStore.shared.importVideo(from: file)!
+        check(first.path != second.path && second.title.hasPrefix("Same name"), "a name is not used again right after removing")
+        VideoStore.shared.removeFile(for: second)
+        func still() -> URL? {
+            var settings = WallpaperSettings(), url: URL?, done = false
+            let item = VideoItem(path: file.path, name: "x")
+            settings.playlist = [item]
+            settings.target = .both
+            settings.lockWallpaper = item.id.uuidString
+            StaticWallpaperRenderer.render(settings: settings) { url = $0; done = true }
+            wait(15) { done }
+            return url
+        }
+        let one = still()
+        use(videos[1])
+        let other = still()
+        check(one != nil && other != nil && one != other, "another file with the same name gets its own still picture")
+
+        // Two screens with a heavy video each: both lighter copies get made.
+        VideoStore.shared.update { $0.quality = Quality(height: 90, fps: 6) }
+        apply()
+        let light = PauseController.shared.quality
+        func ready(_ item: VideoItem) -> Bool { VideoOptimizer.shared.file(for: item, quality: light).path != item.path }
+        let end = Date().addingTimeInterval(30)
+        var both = false
+        while Date() < end, !both { both = videos.prefix(2).map(ready) == [true, true]; wait(0.1) }
+        check(both, "two heavy videos: both get a lighter copy")
+        VideoStore.shared.update { $0 = before }
+        apply()
+        host.reloadFromStore()
+    }
+
+    /// Nothing may change on the lock screen while it is showing: that leaves it black.
+    private func testHuntLock() {
+        guard let system = SystemVideoController.forTest, system.isSupported, let video = saved.playlist.first(where: { !$0.isPhoto }) else { return check(false, "hunt lock: not possible here") }
+        let before = saved, locked = system.isLocked, gaveUp = system.onGaveUp
+        var times = 0
+        system.onGaveUp = { times += 1; gaveUp?() }
+        defer { system.isLocked = locked; system.onGaveUp = gaveUp }
+        VideoStore.shared.update { $0.target = .both; $0.liveLockScreen = true; $0.useAsScreenSaver = false; $0.lockWallpaper = video.id.uuidString }
+        host.scheduleRefresh()
+        wait(40) { system.lockKey != nil && !system.isBusy }
+        let key = system.lockKey
+        check(key != nil, "hunt lock: a movie on the lock screen")
+
+        system.isLocked = { true }
+        VideoStore.shared.update { $0.liveLockScreen = false }
+        host.scheduleRefresh()
+        wait(1.5)
+        check(system.lockKey == key, "hunt lock: switched off behind the lock screen changes nothing yet")
+        system.isLocked = { false }
+        PauseController.shared.onReturn?()
+        wait(3) { system.lockKey == nil }
+        check(system.lockKey == nil, "hunt lock: and it does once the screen is back")
+
+        // Making the movie fails while locked, as when the Mac goes to sleep.
+        let broken = WallpaperSharing.temporaryFile(named: "Broken.mov")
+        defer { try? FileManager.default.removeItem(at: broken.deletingLastPathComponent()) }
+        try? Data("nothing".utf8).write(to: broken)
+        let item = VideoItem(path: broken.path, name: "Broken.mov")
+        system.isLocked = { true }
+        VideoStore.shared.update { $0.playlist.append(item); $0.liveLockScreen = true; $0.lockWallpaper = item.id.uuidString }
+        host.scheduleRefresh()
+        wait(2) { system.isBusy }
+        wait(25) { !system.isBusy }
+        check(!system.isBusy && times == 0 && system.isUnfinished, "hunt lock: does not give up behind the lock screen (\(times))")
+        // Meanwhile the video is there again.
+        try? FileManager.default.removeItem(at: broken)
+        try? FileManager.default.copyItem(atPath: video.path, toPath: broken.path)
+        system.isLocked = { false }
+        PauseController.shared.onReturn?()
+        wait(20) { system.lockKey != nil }
+        check(system.lockKey?.contains("Broken.mov") == true, "hunt lock: tries again once the screen is back")
+        VideoStore.shared.update { $0 = before }
+        host.scheduleRefresh()
+        host.reloadFromStore()
+        wait(1)
     }
 
     /// Pausing holds a photo where it is; going on starts from there.

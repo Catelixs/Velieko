@@ -271,6 +271,12 @@ enum WallpaperSharing {
         return dir.appendingPathComponent(name)
     }
 
+    /// Together with the folder that `temporaryFile` made for it.
+    static func removeTemporary(_ file: URL) {
+        let folder = file.deletingLastPathComponent()
+        try? FileManager.default.removeItem(at: folder.lastPathComponent.hasPrefix("Velieko-Share-") ? folder : file)
+    }
+
     static func downloadPackage(from url: URL) async throws -> URL {
         let out = temporaryFile(named: "package.lwp")
         try await download(from: url, to: out)

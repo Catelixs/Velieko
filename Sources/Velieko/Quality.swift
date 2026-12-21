@@ -51,6 +51,7 @@ final class VideoOptimizer {
     private var waiting: [(source: URL, quality: Quality, target: URL)] = []
     private var copy: LighterCopy?
     private var busy: URL?
+    private var busySource: URL?
     private var failed: Set<URL> = []
 
     /// The file to play now for this video.
@@ -101,7 +102,8 @@ final class VideoOptimizer {
         guard !failed.contains(target), busy != target, !waiting.contains(where: { $0.target == target }) else { return }
         // Only the newest choice matters when someone is trying out options.
         waiting.removeAll { $0.source == source }
-        if busy != nil { copy?.cancel() }
+        // Another video (on a second screen) waits for its turn.
+        if busySource == source { copy?.cancel() }
         waiting.append((source, quality, target))
         next()
     }
@@ -110,12 +112,14 @@ final class VideoOptimizer {
         guard busy == nil, let job = waiting.first else { return }
         waiting.removeFirst()
         busy = job.target
+        busySource = job.source
         onStatus?(L("Making a lighter version of your video…"))
         Task { @MainActor [weak self] in
             guard let self else { return }
             let result = await self.make(job.source, job.quality, job.target)
             self.copy = nil
             self.busy = nil
+            self.busySource = nil
             switch result {
             case .done:
                 self.onStatus?(L("The lighter version is ready"))

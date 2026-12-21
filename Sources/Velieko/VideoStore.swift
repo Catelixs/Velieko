@@ -596,6 +596,18 @@ struct WallpaperScreen {
     }
 }
 
+/// A value that is used from more than one thread.
+final class Guarded<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+    init(_ value: Value) { self.value = value }
+    func withLock<Result>(_ use: (inout Value) -> Result) -> Result {
+        lock.lock()
+        defer { lock.unlock() }
+        return use(&value)
+    }
+}
+
 final class VideoStore: NSObject {
     static let shared = VideoStore()
 
@@ -664,6 +676,10 @@ final class VideoStore: NSObject {
         return dir
     }
 
+    /// Files removed since the app started. Pictures and movies of a wallpaper are
+    /// remembered by its file, so a new one does not get the name of an old one.
+    private let removed = Guarded<Set<String>>([])
+
     /// Copies a user video into the app's library folder and returns an item.
     /// `preferredName` lets an imported share keep its original display name.
     func importVideo(from url: URL, preferredName: String? = nil, isReady: Bool = false) -> VideoItem? {
@@ -678,7 +694,7 @@ final class VideoStore: NSObject {
         }
         var dest = dir.appendingPathComponent(ext.isEmpty ? baseName : "\(baseName).\(ext)")
         var counter = 1
-        while FileManager.default.fileExists(atPath: dest.path) {
+        while FileManager.default.fileExists(atPath: dest.path) || removed.withLock({ $0.contains(dest.path) }) {
             dest = dir.appendingPathComponent("\(baseName) \(counter).\(ext)")
             counter += 1
         }
@@ -705,6 +721,7 @@ final class VideoStore: NSObject {
         let dir = importedVideosDirectory().standardizedFileURL.path
         let path = URL(fileURLWithPath: item.path).standardizedFileURL.path
         if path.hasPrefix(dir + "/") {
+            _ = removed.withLock { $0.insert(path) }
             try? FileManager.default.removeItem(atPath: path)
         }
     }

@@ -99,7 +99,7 @@ extension SettingsWindowController {
                 }
                 confirmDownload(payload.name, from: url) { [weak self] in
                     let file = try await WallpaperSharing.downloadVideo(from: url, suggestedName: payload.video?.name)
-                    defer { try? FileManager.default.removeItem(at: file) }
+                    defer { WallpaperSharing.removeTemporary(file) }
                     self?.apply(payload, videoFile: file)
                 }
             case .remote(let url):
@@ -108,11 +108,11 @@ extension SettingsWindowController {
                 confirmDownload(name, from: url) { [weak self] in
                     if kind == .package {
                         let file = try await WallpaperSharing.downloadPackage(from: url)
-                        defer { try? FileManager.default.removeItem(at: file) }
+                        defer { WallpaperSharing.removeTemporary(file) }
                         try await self?.openPackage(file)
                     } else {
                         let file = try await WallpaperSharing.downloadVideo(from: url, suggestedName: nil)
-                        defer { try? FileManager.default.removeItem(at: file) }
+                        defer { WallpaperSharing.removeTemporary(file) }
                         self?.apply(SharedWallpaper(video: SharedVideo(name: name)), videoFile: file)
                     }
                 }
@@ -132,7 +132,7 @@ extension SettingsWindowController {
 
     @MainActor private func openPackage(_ url: URL) async throws {
         let (payload, video) = try await Task.detached(priority: .userInitiated) { try WallpaperSharing.extractPackage(at: url) }.value
-        defer { if let video { try? FileManager.default.removeItem(at: video) } }
+        defer { if let video { WallpaperSharing.removeTemporary(video) } }
         apply(payload, videoFile: video)
     }
 

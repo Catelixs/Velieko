@@ -45,6 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var stillLockFor: String?
     private var statusItem: NSStatusItem?
     private var rotationTimer: Timer?
+    /// The wallpaper and the time that `rotationTimer` counts for.
+    private var rotationKey: String?
     private var dayTimer: Timer?
     private var diagnosticsTimer: Timer?
     private var pendingOpenURLs: [URL] = []
@@ -548,7 +550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController.recover()
         guard !PauseController.shared.isCovered else { return }
         if systemVideo.isUnfinished {
-            systemVideo.apply(settings: VideoStore.shared.settings, now: true)
+            applyLockScreen(VideoStore.shared.settings, now: true)
         } else if systemVideo.isBroken {
             applyLockScreen(VideoStore.shared.settings)
         }
@@ -561,7 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Lock screen and screen saver. Only the newest request counts, so quickly
     /// switching between wallpapers always ends on the last one picked.
-    private func applyLockScreen(_ s: WallpaperSettings) {
+    private func applyLockScreen(_ s: WallpaperSettings, now: Bool = false) {
         stillRequest += 1
         let request = stillRequest
         if stillLockFor != s.choice(at: .lock) { stillLockFor = nil }
@@ -574,7 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         var system = s
         if gaveUp { system.liveLockScreen = false }
-        systemVideo.apply(settings: system)
+        systemVideo.apply(settings: system, now: now)
         if s.onLock && !live {
             StaticWallpaperRenderer.render(settings: s) { [weak self] url in
                 guard let self, request == self.stillRequest else { return }
@@ -589,11 +591,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         systemVideo.discardBackupIfUnused(desktopInUse: systemWallpaper.isInUse)
     }
 
+    /// Starts the time until the next wallpaper. Goes on counting when only
+    /// something else changed, such as the sound or a screen.
     private func restartRotationTimer() {
+        let s = VideoStore.shared.settings
+        let turns = s.rotationEnabled && s.mode == .video && s.onDesktop && s.turns.contains { $0.id != s.selectedVideo?.id }
+        let wanted = turns ? "\(s.rotationIntervalMinutes)|\(s.selectedVideo?.id.uuidString ?? "")" : nil
+        guard wanted != rotationKey else { return }
+        rotationKey = wanted
         rotationTimer?.invalidate()
         rotationTimer = nil
-        let s = VideoStore.shared.settings
-        guard s.rotationEnabled, s.mode == .video, s.onDesktop, s.turns.contains(where: { $0.id != s.selectedVideo?.id }) else { return }
+        guard turns else { return }
         let interval = max(0.1, s.rotationIntervalMinutes) * 60
         let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             self?.rotate(forward: true, automatic: true)

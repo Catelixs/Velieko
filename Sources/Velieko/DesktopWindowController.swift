@@ -77,6 +77,8 @@ final class DesktopWindowController {
                 (window.contentView as? VideoWallpaperView)?.update(muted: !heard.insert(item.id).inserted || isSilent, volume: item.volume, speed: item.speed)
             }
             showClock()
+            // Hidden before, and shown again because something was saved.
+            if isVisible { windows.filter { !$0.isVisible }.forEach { $0.orderFrontRegardless() } }
             setPaused(PauseController.shared.isPaused)
             return
         }
@@ -102,7 +104,8 @@ final class DesktopWindowController {
             guard let self else { return }
             let before = self.windows.map { ($0.contentView as? VideoWallpaperView)?.position }
             let built = self.windows
-            self.after(1) { [weak self] in
+            // Not a whole second: a video of one second is back where it was then.
+            self.after(0.73) { [weak self] in
                 // Built again or paused meanwhile: that is already a fresh start.
                 guard let self, self.windows == built else { return }
                 let stuck = zip(built, before).contains { window, position in

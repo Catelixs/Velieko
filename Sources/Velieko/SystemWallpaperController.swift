@@ -112,7 +112,7 @@ enum StaticWallpaperRenderer {
         let video = content.movie, drawn = content.drawn, part = DayPart.now
         let key: String
         if let video {
-            key = "video|\(video.path)|\(video.trimStart)"
+            key = "video|\(video.path)|\(stamp(video.path))|\(video.trimStart)"
         } else {
             let light = drawn.livesThroughDay ? part.rawValue : "off"
             key = "animated|renderer=4|\(drawn.id)|\(drawn.animation.rawValue)|\(drawn.amount)|\(light)"
@@ -156,6 +156,12 @@ enum StaticWallpaperRenderer {
 
     private static func modified(_ url: URL) -> Date {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    }
+
+    /// Another file under the same name is another picture.
+    private static func stamp(_ path: String) -> String {
+        let info = try? FileManager.default.attributesOfItem(atPath: path)
+        return "\(info?[.size] as? Int ?? 0)|\(Int((info?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0))"
     }
 
     /// FNV-1a: unlike `hashValue` it is the same after a restart.
