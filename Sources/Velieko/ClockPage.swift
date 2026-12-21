@@ -1,11 +1,12 @@
 import AppKit
 
-/// Everything you can change about the clock, on four small pages.
+/// Everything you can change about the clock, on small pages.
 enum ClockPage: Int, CaseIterable {
-    case style, colour, date, more
+    case style, place, colour, date, more
     var label: String {
         switch self {
         case .style: return L("Style")
+        case .place: return L("Place")
         case .colour: return L("Colour")
         case .date: return L("Date")
         case .more: return L("More")
@@ -42,6 +43,7 @@ extension WallpaperTab {
         let rows: [NSView]
         switch clockPage {
         case .style: rows = stylePage(clock, change, update)
+        case .place: rows = placePage(clock)
         case .colour: rows = colourPage(clock, change)
         case .date: rows = datePage(clock, change, update)
         case .more: rows = morePage(clock, change)
@@ -81,14 +83,13 @@ extension WallpaperTab {
     }
 
     private func datePage(_ clock: ClockStyle, _ change: @escaping (@escaping Edit) -> Void, _ update: @escaping (@escaping Edit) -> Void) -> [NSView] {
-        let places = ClockStyle.DatePlace.allCases, forms = ClockStyle.DateForm.allCases, today = Date()
+        let forms = ClockStyle.DateForm.allCases, today = Date()
         let examples = forms.map { form -> String in
             var style = ClockStyle()
             style.dateForm = form
             return ClockFace.texts(today, style: style).date
         }
         return [showRow(clock, update),
-                menu("clockDatePlace", L("Place"), places.map(\.label), places.firstIndex(of: clock.datePlace) ?? 0) { $0.datePlace = places[$1] },
                 menu("clockDateForm", L("Date"), examples, forms.firstIndex(of: clock.dateForm) ?? 0) { $0.dateForm = forms[$1] },
                 slider("clockDateSize", L("Size"), 0.5...3, clock.dateSize) { value in change { $0.dateSize = value } },
                 swatches("clockDateColour", L("Colour"), Array(ClockStyle.colours[0...4]), clock.dateColour) { hex in change { $0.dateColour = hex } }]
@@ -107,6 +108,57 @@ extension WallpaperTab {
             rows.append(Form.toggle("clockMoves", L("3D: moves with the mouse"), clock.moves) { control in change { $0.moves = control.state == .on } })
         }
         return rows
+    }
+
+    // MARK: - Place
+
+    /// Dragging is quick, this is precise: a slider, a number and small steps for every direction.
+    private func placePage(_ clock: ClockStyle) -> [NSView] {
+        let places = ClockStyle.DatePlace.allCases, hasLine = ClockFace.measured(clock, in: preview.bounds.size).lineFrame != nil
+        placeRows = ClockPlaceRow.Part.allCases.map { part in
+            let row = ClockPlaceRow(part) { [weak self] in self?.move(part, to: $0) }
+            row.isEnabled = !part.isDate || hasLine
+            return row
+        }
+        let menu = menu("clockDatePlace", L("Date"), places.map(\.label), places.firstIndex(of: clock.datePlace) ?? 0) { [weak self] clock, index in
+            clock = ClockFace.measured(clock, in: self?.preview.bounds.size ?? .zero).putting(places[index])
+        }
+        datePlaceMenu = menu.arrangedSubviews.last as? NSPopUpButton
+        datePlaceMenu?.isEnabled = hasLine
+        showPlaces()
+        return [placeRows[0], placeRows[1], menu, placeRows[2], placeRows[3]]
+    }
+
+    private func move(_ part: ClockPlaceRow.Part, to value: Double) {
+        var face = ClockFace.measured(host.draft.clock, in: preview.bounds.size), style = face.style
+        if part.isDate, style.datePlace != .own {
+            style = face.putting(.own)
+            face = ClockFace.measured(style, in: preview.bounds.size)
+        }
+        let screen = face.size, frame = part.isDate ? face.lineFrame ?? .zero : face.layer.frame
+        func inside(_ length: CGFloat, _ whole: CGFloat) -> Double { length >= whole ? 0.5 : min(max(value, Double(length / whole / 2)), 1 - Double(length / whole / 2)) }
+        switch part {
+        case .clockX: style.x = inside(frame.width, screen.width)
+        case .clockY: style.y = inside(frame.height, screen.height)
+        case .dateX: style.dateX = inside(frame.width, screen.width)
+        case .dateY: style.dateY = inside(frame.height, screen.height)
+        }
+        host.change { $0.clock = style }
+    }
+
+    /// The numbers go along with dragging, and with each other.
+    func showPlaces() {
+        guard !placeRows.isEmpty, let face = preview.face, face.size.width > 0 else { return }
+        let clock = face.layer.frame, date = face.lineFrame ?? .zero, size = face.size
+        for row in placeRows {
+            switch row.part {
+            case .clockX: row.value = clock.midX / size.width
+            case .clockY: row.value = clock.midY / size.height
+            case .dateX: row.value = date.midX / size.width
+            case .dateY: row.value = date.midY / size.height
+            }
+        }
+        datePlaceMenu?.selectItem(withTag: ClockStyle.DatePlace.allCases.firstIndex(of: face.style.datePlace) ?? 0)
     }
 
     // MARK: - Find match
@@ -131,8 +183,8 @@ extension WallpaperTab {
         if let found = match, found.wallpaper == wallpaper, !found.ideas.isEmpty { return showIdea((found.index + 1) % found.ideas.count) }
         isMatching = true
         host.change(refresh: true) { _ in }
-        let content = shownContent, size = (NSScreen.main ?? NSScreen.screens.first)?.frame.size ?? CGSize(width: 16, height: 10), style = host.draft.clock
-        Self.study(content, host.draft, size.width / size.height) { [weak self] study in
+        let content = shownContent, style = host.draft.clock
+        Self.study(content, host.draft, screenShape) { [weak self] study in
             guard let self else { return }
             self.isMatching = false
             // Another wallpaper was chosen meanwhile, or the clock was turned off.
@@ -180,7 +232,11 @@ extension WallpaperTab {
         finish { (pictures, nil) }
     }
 
-    private var matchKey: String { "\(host.picked)|\(shownContent.video.map { "\($0.trimStart)|\($0.trimEnd)" } ?? "")" }
+    /// Another wallpaper, or a longer line: then other ideas suit.
+    private var matchKey: String {
+        let clock = host.draft.clock
+        return "\(host.picked)|\(screenShape)|\(shownContent.video.map { "\($0.trimStart)|\($0.trimEnd)" } ?? "")|\(clock.showsDate)|\(clock.dateForm)|\(clock.showsWeather)|\(clock.showsBattery)|\(clock.hours)|\(clock.showsSeconds)"
+    }
 
     private func showIdea(_ index: Int) {
         guard let idea = match?.ideas[index] else { return }
@@ -262,6 +318,100 @@ extension WallpaperTab {
         let row = Form.row([Form.text(L("Show")), Form.spacer()] + buttons)
         row.spacing = 6
         return row
+    }
+}
+
+/// One direction of the clock or the date: a slider, a number to type and small steps.
+final class ClockPlaceRow: NSStackView, NSTextFieldDelegate {
+    enum Part: String, CaseIterable {
+        case clockX, clockY, dateX, dateY
+        var isDate: Bool { self == .dateX || self == .dateY }
+        var isSideways: Bool { self == .clockX || self == .dateX }
+    }
+
+    let part: Part
+    private let move: (Double) -> Void
+    private let slider = NSSlider(value: 0.5, minValue: 0, maxValue: 1, target: nil, action: nil), field = NSTextField(string: ""), stepper = NSStepper()
+    private var before = 0.5
+
+    /// The middle, as a part of the screen.
+    var value = 0.5 {
+        didSet { show() }
+    }
+    private func show() {
+        slider.doubleValue = value
+        stepper.doubleValue = value
+        // Not while someone is typing in it.
+        if field.currentEditor() == nil { field.stringValue = Self.text(value) }
+    }
+    var isEnabled = true { didSet { [slider, field, stepper].forEach { $0.isEnabled = isEnabled } } }
+
+    init(_ part: Part, _ move: @escaping (Double) -> Void) {
+        self.part = part
+        self.move = move
+        super.init(frame: .zero)
+        let title = part.isDate ? L("Date") : L("Clock"), name = Form.text(title + (part.isSideways ? "  ↔" : "  ↕"))
+        let label = title + ", " + (part.isSideways ? L("from left to right") : L("from bottom to top"))
+        slider.trackFillColor = Look.accent
+        slider.controlSize = .small
+        // The middle is easy to find here too; the number goes everywhere.
+        slider.onUse("place-" + part.rawValue) { [weak self] control in self?.move(abs(control.doubleValue - 0.5) < 0.008 ? 0.5 : control.doubleValue) }
+        (stepper.minValue, stepper.maxValue, stepper.increment, stepper.valueWraps) = (0, 1, 0.001, false)
+        stepper.controlSize = .small
+        stepper.onUse("placeStep-" + part.rawValue) { [weak self] control in
+            self?.field.abortEditing()
+            self?.move(control.doubleValue)
+        }
+        field.identifier = NSUserInterfaceItemIdentifier("placeNumber-" + part.rawValue)
+        field.delegate = self
+        field.alignment = .right
+        field.controlSize = .small
+        field.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        field.toolTip = L("Percent of the screen; 50 is the middle")
+        for control in [slider, field, stepper] { control.setAccessibilityLabel(label) }
+        name.widthAnchor.constraint(equalToConstant: 76).isActive = true
+        field.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        [name, slider, field, stepper].forEach(addArrangedSubview)
+        spacing = 8
+        alignment = .centerY
+        setCustomSpacing(3, after: field)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private static func text(_ value: Double) -> String { String(format: "%.1f", locale: Locale(identifier: VideoStore.shared.settings.language.code), value * 100) }
+    /// With a comma or a point, with or without %.
+    static func number(_ text: String) -> Double? {
+        let plain = text.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespaces)
+        return Double(plain).flatMap { $0.isFinite ? min(max($0 / 100, 0), 1) : nil }
+    }
+
+    func controlTextDidBeginEditing(_ note: Notification) { before = value }
+    // Right away, so Save never misses what was typed.
+    func controlTextDidChange(_ note: Notification) { if let new = Self.number(field.stringValue) { move(new) } }
+    func controlTextDidEndEditing(_ note: Notification) { DispatchQueue.main.async { [weak self] in self?.show() } }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        func step(_ size: Double) {
+            move(min(max(value + size, 0), 1))
+            textView.string = Self.text(value)
+            textView.selectAll(nil)
+        }
+        switch command {
+        case #selector(NSResponder.insertNewline(_:)): // not the Save button
+            window?.makeFirstResponder(nil)
+        case #selector(NSResponder.cancelOperation(_:)):
+            move(before)
+            field.abortEditing()
+            window?.makeFirstResponder(nil)
+            show()
+        case #selector(NSResponder.moveUp(_:)): step(0.001)
+        case #selector(NSResponder.moveDown(_:)): step(-0.001)
+        case #selector(NSResponder.moveUpAndModifySelection(_:)): step(0.01)
+        case #selector(NSResponder.moveDownAndModifySelection(_:)): step(-0.01)
+        default: return false
+        }
+        return true
     }
 }
 

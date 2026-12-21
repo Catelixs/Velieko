@@ -131,7 +131,9 @@ enum TownQuestion {
                     status?.stringValue = failed ? L("No internet. Try again later.") : L("Can't find that place.")
                     return
                 }
-                popover?.close()
+                // Clicked away meanwhile: then it was not wanted after all.
+                guard let popover, popover.isShown else { return }
+                popover.close()
                 choose(town)
             }
         }

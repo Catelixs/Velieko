@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("depth", testDepth), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -790,7 +790,7 @@ final class SelfTest {
         slide("clockOpacity", 0.5)
         let style = host.draft.clock
         check(style.isOutlined && style.glows && style.shadow > 0.9 && (0.4...0.7).contains(style.opacity) && abs(Double(face?.layer.opacity ?? 0) - style.opacity) < 0.01, "outline, glow and opacity")
-        clockPage(.date)
+        clockPage(.place)
         let before = face?.digitsFrame ?? .zero
         for (index, place) in ClockStyle.DatePlace.allCases.enumerated() {
             pick("clockDatePlace", index)
@@ -806,6 +806,7 @@ final class SelfTest {
             wait(0.2)
             check(control("clockDatePlace", NSPopUpButton.self)?.indexOfSelectedItem == 2, "the menu follows")
         }
+        clockPage(.date)
         for (index, form) in ClockStyle.DateForm.allCases.enumerated() {
             pick("clockDateForm", index)
             check(host.draft.clock.dateForm == form && isInside(), "date \(form)")
@@ -924,6 +925,107 @@ final class SelfTest {
         testClockExtras()
         let strange = try? JSONDecoder().decode(ClockStyle.self, from: Data(#"{"isOn":true,"x":7,"y":"a","size":-3,"colour":"red","letters":4,"kind":"cuckoo","thickness":99,"family":7,"fadesTo":"x","opacity":0,"datePlace":3,"dateX":-4,"plate":"glass"}"#.utf8))
         check(strange?.isOn == true && strange?.x == 1 && strange?.y == ClockStyle().y && strange?.size == 0.05 && strange?.colour == "#FFFFFF" && strange?.kind == .digital && strange?.thickness == 8 && strange?.fadesTo == nil && strange?.opacity == 0.1 && strange?.dateX == 0, "strange values in a clock")
+    }
+
+    /// The clock and the date exactly where you want them: sliders, numbers, small steps and dragging.
+    private func testPlace() {
+        tab(0)
+        click(card(.template("sunrise-lake")), "sunrise")
+        flip("clock")
+        host.change(refresh: true) { $0.clock.showsBattery = true }
+        wait(0.3)
+        press("clockOptions")
+        clockPage(.place)
+        var face: ClockFace? { clock(preview?.content) }
+        var style: ClockStyle { host.draft.clock }
+        func number(_ part: String) -> NSTextField? { control("placeNumber-" + part, NSTextField.self) }
+        func shown(_ part: String) -> Double { number(part).flatMap { ClockPlaceRow.number($0.stringValue) } ?? -1 }
+        func type(_ text: String, _ part: String, end: Selector = #selector(NSResponder.insertNewline(_:))) {
+            guard let field = number(part) else { return check(false, "number \(part)") }
+            window.makeFirstResponder(field)
+            field.currentEditor()?.selectAll(nil)
+            (field.currentEditor() as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            wait(0.1)
+            field.currentEditor()?.doCommand(by: end)
+            wait(0.2)
+        }
+        guard let preview else { return check(false, "preview") }
+        let size = preview.bounds.size
+        // Numbers.
+        type("40,5", "clockX")
+        check(abs(style.x - 0.405) < 0.0005 && abs((face?.digitsFrame.midX ?? 0) / size.width - 0.405) < 0.003, "typed 40,5: \(style.x)")
+        check(host.hasChanges && saved.clock != style, "Return in a number does not save")
+        type("60.2%", "clockY")
+        check(abs(style.y - 0.602) < 0.0005 && abs(shown("clockY") - 0.602) < 0.0006, "typed 60.2%")
+        type("abc", "clockX")
+        check(abs(style.x - 0.405) < 0.0005 && abs(shown("clockX") - 0.405) < 0.0006, "nonsense changes nothing")
+        type("70", "clockX", end: #selector(NSResponder.cancelOperation(_:)))
+        check(abs(style.x - 0.405) < 0.0005 && abs(shown("clockX") - 0.405) < 0.0006, "Escape brings it back: \(style.x)")
+        type("999", "clockX")
+        check(style.x < 1 && abs((face?.layer.frame.maxX ?? 0) - size.width) < 1.5 && abs(shown("clockX") - style.x) < 0.001, "too far is the edge, and the number says so: \(style.x)")
+        // Small steps.
+        type("50", "clockX")
+        if let step = control("placeStep-clockX", NSStepper.self) {
+            step.doubleValue += step.increment
+            step.sendAction(step.action, to: step.target)
+            check(abs(style.x - 0.501) < 0.0002, "one step: \(style.x)")
+        } else { check(false, "steps") }
+        // Sliders.
+        slide("place-clockX", 0.3)
+        check((0.2...0.4).contains(style.x) && abs(shown("clockX") - style.x) < 0.001, "slider: \(style.x)")
+        slide("place-clockX", 0.5)
+        check(style.x == 0.5, "the slider finds the middle: \(style.x)")
+        // The date comes loose, the digits stay.
+        let digits = face?.digitsFrame ?? .zero
+        slide("place-dateY", 0.2)
+        let loose = face?.digitsFrame ?? .zero
+        check(style.datePlace == .own && abs(style.dateY - 0.2) < 0.05 && abs(loose.midY - digits.midY) < 2 && abs(loose.midX - digits.midX) < 2, "the date alone: \(digits), \(loose)")
+        check(control("clockDatePlace", NSPopUpButton.self)?.indexOfSelectedItem == 2, "the menu follows")
+        type("25", "dateX")
+        check(abs(style.dateX - 0.25) < 0.0005, "a number for the date")
+        // The menu keeps the digits where they are.
+        for (index, place) in ClockStyle.DatePlace.allCases.enumerated().reversed() {
+            pick("clockDatePlace", index)
+            let now = face?.digitsFrame ?? .zero
+            check(style.datePlace == place && abs(now.midX - loose.midX) < 2 && abs(now.midY - loose.midY) < 2, "\(place): the digits stay")
+        }
+        // Dragging: to the middle of the clock, and back to its usual place.
+        type("35", "clockX")
+        if let line = face?.lineFrame, let now = face?.digitsFrame {
+            drag(preview, from: NSPoint(x: line.midX, y: line.midY), to: NSPoint(x: now.midX + 5, y: size.height * 0.2))
+            check(style.datePlace == .own && abs(style.dateX * size.width - now.midX) < 0.6, "the date finds the middle of the clock")
+            check(abs(shown("dateY") - style.dateY) < 0.001 && preview.guidesForTest == 0, "numbers follow, lines gone")
+            if let far = face?.lineFrame, let home = face?.lineSpot(.above) {
+                drag(preview, from: NSPoint(x: far.midX, y: far.midY), to: NSPoint(x: home.x + 4, y: home.y - 3))
+                check(style.datePlace == .above && abs((face?.digitsFrame.midY ?? 0) - now.midY) < 2, "and sticks to the clock again")
+            }
+        } else { check(false, "line with date and battery") }
+        host.change(refresh: true) { ($0.clock.showsDate, $0.clock.showsBattery) = (false, false) }
+        wait(0.3)
+        check(control("place-dateX", NSSlider.self)?.isEnabled == false && control("place-clockX", NSSlider.self)?.isEnabled == true, "no date: nothing to place")
+        host.cancel()
+        wait(0.2)
+
+        // The preview shows what the desktop will show.
+        let screen = window.screen!.frame.size
+        if (1.5...1.77).contains(screen.width / screen.height), !CommandLine.arguments.contains("--two-screens") { check(abs(size.width / size.height - screen.width / screen.height) < 0.01, "the preview has the shape of the screen: \(size)") }
+
+        // Many clocks at many places: a new place for the date never moves the digits.
+        var worst: CGFloat = 0
+        for kind in ClockStyle.Kind.allCases {
+            for plate in ClockStyle.Plate.allCases {
+                for place in ClockStyle.DatePlace.allCases {
+                    var one = ClockStyle()
+                    (one.isOn, one.kind, one.plate, one.datePlace, one.y, one.dateY) = (true, kind, plate, place, 0.55, 0.3)
+                    let screen = CGSize(width: 1600, height: 900), old = ClockFace.measured(one, in: screen)
+                    for next in ClockStyle.DatePlace.allCases {
+                        let new = ClockFace.measured(old.putting(next), in: screen)
+                        worst = max(worst, abs(new.digitsFrame.midY - old.digitsFrame.midY), abs(new.digitsFrame.midX - old.digitsFrame.midX))
+                    }
+                }
+            }
+        }
+        check(worst < 2, "digits move at most \(worst)")
     }
 
     /// The menu shows a font before it is chosen, and the app looks for a clock that suits.

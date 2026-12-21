@@ -22,12 +22,14 @@ final class ClockCheck {
                 light.append((0..<Self.wide * high).map { ClockCheck.luminance(pixels[$0 * 4], pixels[$0 * 4 + 1], pixels[$0 * 4 + 2]) })
             }
             if let mask, let cells = ClockMatch.Scene.cells(mask, Self.wide, high) { free = (0..<Self.wide * high).map { Float(cells[$0 * 4 + 3]) / 255 } }
-            guard let picture = pictures.first else { return }
-            let request = VNDetectFaceRectanglesRequest()
-            try? VNImageRequestHandler(cgImage: picture).perform([request])
-            // From the picture to the screen.
-            let place = ClockMatch.Scene.filled(picture, Self.wide, high), toScreen = CGAffineTransform(scaleX: 1 / CGFloat(Self.wide), y: 1 / CGFloat(high)).translatedBy(x: place.minX, y: place.minY).scaledBy(x: place.width, y: place.height)
-            faces = (request.results ?? []).map { $0.boundingBox.applying(toScreen) }
+            // Someone can walk into the picture: look at the start, the middle and the end.
+            for picture in Set([0, pictures.count / 2, pictures.count - 1]).filter(pictures.indices.contains).map({ pictures[$0] }) {
+                let request = VNDetectFaceRectanglesRequest()
+                try? VNImageRequestHandler(cgImage: picture).perform([request])
+                // From the picture to the screen.
+                let place = ClockMatch.Scene.filled(picture, Self.wide, high), toScreen = CGAffineTransform(scaleX: 1 / CGFloat(Self.wide), y: 1 / CGFloat(high)).translatedBy(x: place.minX, y: place.minY).scaledBy(x: place.width, y: place.height)
+                faces += (request.results ?? []).map { $0.boundingBox.applying(toScreen) }
+            }
         }
     }
 

@@ -189,19 +189,21 @@ enum ClockMatch {
         style.isBehind = isBehind
 
         // As on a screen of 1000 high.
-        let height = 1000 * style.size, digits = ClockDrawing(style: style, moment: .init(time: style.showsSeconds ? "10:09:36" : "10:09", language: VideoStore.shared.settings.language.code)).size(height)
-        let part = CGSize(width: digits.width / (1000 * scene.aspect), height: digits.height / 1000), line = style.showsDate || style.showsWeather || style.showsBattery ? style.size * 0.24 : 0
-        guard part.width < 0.96, part.height + line < 0.9 else { return nil }
+        let height = 1000 * style.size, drawing = ClockDrawing(style: style, moment: .init(time: style.showsSeconds ? "10:09:36" : "10:09", language: VideoStore.shared.settings.language.code)), digits = drawing.size(height)
+        // The whole line: with the weather and the battery it can be wider than the digits.
+        let words = drawing.line(style.showsDate ? ClockFace.texts(Date(), style: style).date : "", ClockFace.extras(style), 1000 * min(style.size, 0.34) * 0.2), under = words.length > 0 ? words.size() : .zero
+        let part = CGSize(width: digits.width / (1000 * scene.aspect), height: digits.height / 1000), line = under.height * 0.9 / 1000, lineWidth = under.width / (1000 * scene.aspect), widest = max(part.width, lineWidth)
+        guard widest < 0.94, part.height + line < 0.9 else { return nil }
         func mean(_ values: [Float], _ cells: [Int]) -> Float { cells.reduce(0) { $0 + values[$1] } / Float(max(cells.count, 1)) }
         /// The best place; with a sky the clock may stand partly behind the landscape.
         func places(_ sky: [Float]?) -> [(score: Float, x: Double, y: Double, cells: [Int])] {
             var all: [(score: Float, x: Double, y: Double, cells: [Int])] = []
             for x in stride(from: 0.14, through: 0.86, by: 0.06) {
                 for y in stride(from: 0.2, through: 0.9, by: 0.03) {
-                    let whole = CGRect(x: x - part.width / 2, y: y - (part.height + line) / 2, width: part.width, height: part.height + line)
+                    let whole = CGRect(x: x - widest / 2, y: y - (part.height + line) / 2, width: widest, height: part.height + line)
                     // Room for the menu bar and the Dock.
                     guard whole.minX > 0.03, whole.maxX < 0.97, whole.minY > 0.1, whole.maxY < 0.95 else { continue }
-                    let area = CGRect(x: whole.minX, y: whole.minY, width: part.width, height: part.height), inside = scene.cells(area)
+                    let area = CGRect(x: x - part.width / 2, y: whole.minY, width: part.width, height: part.height), inside = scene.cells(area)
                     var score = -0.7 * Float(abs(x - 0.5)) - 0.8 * Float(abs(y - 0.72)), seen = inside
                     if let sky {
                         // The upper part free, and the lower edge just behind the mountains.
@@ -223,8 +225,7 @@ enum ClockMatch {
                     score -= 3 * uneven(seen)
                     // The date has the same colour, and is never behind anything.
                     if line > 0 {
-                        let width = max(part.width, style.size * 2.1 / scene.aspect)
-                        let cells = scene.cells(CGRect(x: x - width / 2, y: area.maxY, width: width, height: line))
+                        let cells = scene.cells(CGRect(x: x - lineWidth / 2, y: area.maxY, width: lineWidth, height: line))
                         score -= 3 * uneven(cells)
                         if let sky { score -= 12 * max(0, 0.99 - mean(sky, cells)) }
                     }

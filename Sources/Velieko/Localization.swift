@@ -140,7 +140,7 @@ enum Translations {
         "Digital": "Digitaal", "Under each other": "Onder elkaar", "Hands": "Wijzers", "Hands with numbers": "Wijzers met cijfers", "In words": "In woorden", "12 hours": "12 uur",
         "24 hours": "24 uur", "Above the clock": "Boven de klok", "Below the clock": "Onder de klok", "Own place": "Eigen plek", "Style": "Stijl", "More": "Meer",
         "Thickness": "Dikte", "Fades to": "Verloopt naar", "Filled": "Gevuld", "Outline": "Omlijnd", "Shadow": "Schaduw", "Glow": "Gloed",
-        "Strength": "Sterkte", "Opacity": "Zichtbaar", "Seconds": "Seconden", "Hours": "Uren", "Place": "Plek",
+        "Strength": "Sterkte", "Opacity": "Zichtbaar", "Seconds": "Seconden", "Hours": "Uren", "Place": "Plek", "from left to right": "van links naar rechts", "from bottom to top": "van onder naar boven", "Percent of the screen; 50 is the middle": "Procent van het scherm; 50 is het midden",
         "Find match": "Zoek een match", "Looking at your wallpaper…": "Kijkt naar je wallpaper…", "Idea %d of %d": "Idee %d van %d",
         "Experiment": "Experiment", "Looks for a clock that suits your wallpaper": "Zoekt een klok die bij je wallpaper past", "Nothing found for this wallpaper": "Niets gevonden voor deze wallpaper",
         "Show": "Toon", "Weather": "Weer", "Your town": "Je woonplaats", "Searching…": "Zoeken…",

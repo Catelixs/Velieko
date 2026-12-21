@@ -41,7 +41,8 @@ final class WallpaperPreviewView: NSView {
         window?.invalidateCursorRects(for: self)
     }
 
-    private var face: ClockFace? { clock.isOn ? (content as? ClockWallpaper)?.clock : nil }
+    /// The clock as it is in the preview now.
+    var face: ClockFace? { clock.isOn ? (content as? ClockWallpaper)?.clock : nil }
     private var clockFrames: [CGRect] { face.map { [$0.digitsFrame, $0.lineFrame].compactMap { $0 }.filter { $0.width > 0 } } ?? [] }
 
     // Dragging the clock moves the clock, everywhere else it moves the window.
@@ -65,22 +66,60 @@ final class WallpaperPreviewView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let grip, bounds.width > 0, bounds.height > 0 else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        func part(_ value: CGFloat, _ whole: CGFloat) -> Double {
-            let part = Double(min(max(value / whole, 0), 1))
-            return abs(part - 0.5) < 0.015 ? 0.5 : part // the middle is easy to find
+        guard let grip, let face, bounds.width > 0, bounds.height > 0 else { return }
+        let point = convert(event.locationInWindow, from: nil), aim = CGPoint(x: point.x - grip.offset.x, y: point.y - grip.offset.y)
+        let near: CGFloat = 7, digits = face.digitsFrame
+        /// The middle is easy to find; a thin line tells that it is there.
+        func snap(_ value: CGFloat, _ spots: [CGFloat]) -> (value: CGFloat, spot: CGFloat?) {
+            let spot = spots.min { abs($0 - value) < abs($1 - value) }.flatMap { abs($0 - value) < near ? $0 : nil }
+            return (spot ?? value, spot)
         }
-        let x = part(point.x - grip.offset.x, bounds.width), y = part(point.y - grip.offset.y, bounds.height)
-        guard grip.isDate else { onMoveClock? { ($0.x, $0.y) = (x, y) }; return }
-        let digits = face.map { CGPoint(x: $0.digitsFrame.midX / bounds.width, y: $0.digitsFrame.midY / bounds.height) }
-        onMoveClock? { style in
-            if style.datePlace != .own, let digits { (style.datePlace, style.x, style.y) = (.own, digits.x, digits.y) }
-            (style.dateX, style.dateY) = (x, y)
+        /// Never further than where it is shown.
+        func inside(_ value: CGFloat, _ length: CGFloat, _ whole: CGFloat) -> Double { Double(length >= whole ? 0.5 : min(max(value, length / 2), whole - length / 2) / whole) }
+
+        guard grip.isDate, let line = face.lineFrame else {
+            let x = snap(aim.x, [bounds.midX]), y = snap(aim.y, [bounds.midY]), size = face.layer.frame.size
+            showGuides(x: x.spot, y: y.spot)
+            onMoveClock? { [bounds] in ($0.x, $0.y) = (inside(x.value, size.width, bounds.width), inside(y.value, size.height, bounds.height)) }
+            return
+        }
+        // Close to its usual place it sticks to the clock again.
+        for place in [ClockStyle.DatePlace.above, .below] {
+            guard let spot = face.lineSpot(place), abs(spot.x - aim.x) < near * 1.5, abs(spot.y - aim.y) < near else { continue }
+            showGuides(x: digits.midX, y: nil)
+            let new = face.putting(place)
+            onMoveClock? { $0 = new }
+            return
+        }
+        let x = snap(aim.x, [bounds.midX, digits.midX]), y = snap(aim.y, [bounds.midY, digits.midY]), loose = face.putting(.own)
+        showGuides(x: x.spot, y: y.spot)
+        onMoveClock? { [bounds] style in
+            style = loose
+            (style.dateX, style.dateY) = (inside(x.value, line.width, bounds.width), inside(y.value, line.height, bounds.height))
         }
     }
 
-    override func mouseUp(with event: NSEvent) { grip = nil }
+    override func mouseUp(with event: NSEvent) {
+        grip = nil
+        showGuides(x: nil, y: nil)
+    }
+
+    private let guides = [CALayer(), CALayer()]
+    private func showGuides(x: CGFloat?, y: CGFloat?) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for guide in guides {
+            if guide.superlayer == nil { layer?.addSublayer(guide) }
+            guide.zPosition = 10
+            guide.backgroundColor = Look.accent.cgColor
+        }
+        guides[0].frame = x.map { CGRect(x: $0 - 0.5, y: 0, width: 1, height: bounds.height) } ?? .zero
+        guides[1].frame = y.map { CGRect(x: 0, y: $0 - 0.5, width: bounds.width, height: 1) } ?? .zero
+        CATransaction.commit()
+    }
+    #if DEBUG
+    var guidesForTest: Int { guides.filter { $0.frame.width > 0 }.count }
+    #endif
 
     private var last: (shown: WallpaperSettings.Content, audible: Bool)?
 

@@ -188,6 +188,37 @@ final class ClockFace {
     var digitsFrame: CGRect { box(time.frame, in: layer).insetBy(dx: edge, dy: edge) }
     var lineFrame: CGRect? { line.isHidden ? nil : box(line.frame, in: front) }
     private var edge: CGFloat = 0
+    /// How much higher the whole is with the line above or below the digits.
+    private var gap: CGFloat = 0
+
+    /// A clock that is only measured, in a screen of this size.
+    static func measured(_ style: ClockStyle, in size: CGSize) -> ClockFace {
+        let face = ClockFace()
+        face.isPaused = true
+        face.show(style)
+        face.resize(to: CGRect(origin: .zero, size: size.width > 0 && size.height > 0 ? size : CGSize(width: 1600, height: 900)), scale: 1)
+        return face
+    }
+
+    var size: CGSize { bounds.size }
+
+    /// Where the middle of the line is when it sticks to the digits.
+    func lineSpot(_ place: ClockStyle.DatePlace) -> CGPoint? {
+        guard let line = lineFrame, place != .own else { return nil }
+        let digits = digitsFrame, height = ceil(digits.height + gap), half = ceil(line.height) / 2
+        return CGPoint(x: digits.midX, y: place == .above ? digits.minY + height - half : digits.maxY - height + half)
+    }
+
+    /// The line goes to another place; the digits stay where they are.
+    func putting(_ place: ClockStyle.DatePlace) -> ClockStyle {
+        var new = style
+        guard place != style.datePlace, style.isOn, bounds.width > 0, bounds.height > 0 else { return new }
+        let digits = digitsFrame, height = ceil(digits.height + gap)
+        let middle = place == .own ? digits.midY : place == .above ? digits.minY + height / 2 : digits.maxY - height / 2
+        (new.datePlace, new.x, new.y) = (place, digits.midX / bounds.width, middle / bounds.height)
+        if place == .own, let line = lineFrame { (new.dateX, new.dateY) = (line.midX / bounds.width, line.midY / bounds.height) }
+        return new
+    }
     private func box(_ frame: CGRect, in parent: CALayer) -> CGRect { frame.offsetBy(dx: parent.frame.minX, dy: parent.frame.minY) }
 
     /// `j` follows the 12 or 24 hours of the Mac; the language is the one of the app.
@@ -214,10 +245,15 @@ final class ClockFace {
     private func extras(_ now: Date) -> [(symbol: String, text: String)] {
         let minute = Int(now.timeIntervalSinceReferenceDate / 60)
         if let known, known.minute == minute { return known.extras }
+        let found = Self.extras(style)
+        known = (minute, found)
+        return found
+    }
+
+    static func extras(_ style: ClockStyle) -> [(symbol: String, text: String)] {
         var found: [(symbol: String, text: String)] = []
         if style.showsWeather, let town = style.town, let weather = Weather.shared.now(in: town) { found.append((weather.symbol, Weather.degrees(weather.celsius))) }
         if style.showsBattery, let level = Battery.level { found.append((Battery.symbol(level), "\(level.percent)%")) }
-        known = (minute, found)
         return found
     }
 
@@ -257,7 +293,9 @@ final class ClockFace {
             return CGRect(origin: CGPoint(x: inside(x, size.width, bounds.width), y: inside(y, size.height, bounds.height)), size: size)
         }
         edge = drawing.edge(height)
-        let isLoose = style.datePlace == .own, room = isLoose ? 0 : under.height * 0.9 + (under.height == 0 ? 0 : style.plate != .none ? edge : style.kind.hasHands ? height * 0.12 : 0)
+        let isLoose = style.datePlace == .own
+        gap = under.height == 0 ? 0 : under.height * 0.9 + (style.plate != .none ? edge : style.kind.hasHands ? height * 0.12 : 0)
+        let room = isLoose ? 0 : gap
         let size = CGSize(width: ceil(max(big.width, isLoose ? 0 : under.width)) + 4, height: ceil(big.height + room))
         layer.frame = place(style.x, style.y, size)
         let digits = CGRect(x: (size.width - big.width) / 2, y: style.datePlace == .below ? size.height - big.height : 0, width: big.width, height: big.height)

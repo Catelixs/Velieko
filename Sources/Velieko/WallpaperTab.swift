@@ -30,6 +30,9 @@ final class WallpaperTab: NSView {
     /// The panel shows the options of the clock instead of those of the wallpaper.
     private var showsClock = false
     var clockPage = ClockPage.style
+    /// The controls for the places, while that page is open.
+    var placeRows: [ClockPlaceRow] = []
+    weak var datePlaceMenu: NSPopUpButton?
     /// The clocks that suit the wallpaper, and which of them is shown.
     var match: (wallpaper: String, ideas: [ClockStyle], index: Int)?
     var isMatching = false
@@ -64,20 +67,13 @@ final class WallpaperTab: NSView {
 
         preview.onMoveClock = { [weak self] edit in
             guard let self else { return }
-            let before = self.host.draft.clock.datePlace
-            var after = self.host.draft.clock
-            edit(&after)
-            self.host.change(refresh: before != after.datePlace) { $0.clock = after }
+            self.host.change { edit(&$0.clock) }
         }
 
         [preview, panel, gallery, listenButton].forEach(addSubview)
-        let share = preview.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.54)
-        share.priority = .init(490)
         NSLayoutConstraint.activate([
             preview.topAnchor.constraint(equalTo: topAnchor),
             preview.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
-            preview.heightAnchor.constraint(equalTo: preview.widthAnchor, multiplier: 9.0 / 16.0),
-            share,
             panel.topAnchor.constraint(equalTo: preview.topAnchor),
             panel.bottomAnchor.constraint(equalTo: preview.bottomAnchor),
             panel.leadingAnchor.constraint(equalTo: preview.trailingAnchor, constant: 16),
@@ -92,12 +88,37 @@ final class WallpaperTab: NSView {
             listenButton.widthAnchor.constraint(equalToConstant: 30),
             listenButton.heightAnchor.constraint(equalToConstant: 30)
         ])
+        fitPreview()
+    }
+
+    /// Width divided by height of the screen that is being changed.
+    var screenShape: CGFloat {
+        let screens = WallpaperScreen.all
+        var chosen = screens.first
+        if case .screen(let key) = host.place { chosen = screens.first { $0.key == key } ?? chosen }
+        guard let size = chosen?.frame.size, size.width > 0, size.height > 0 else { return 16.0 / 10 }
+        return size.width / size.height
+    }
+
+    private var shape: (value: CGFloat, limits: [NSLayoutConstraint])?
+    /// The preview has the shape of the screen: then everything is where it will be. Always equally
+    /// high, for the options next to it, so very wide or upright screens do not fit completely.
+    private func fitPreview() {
+        let widest: CGFloat = 16.0 / 9, value = min(max(screenShape, 1.5), widest)
+        guard value != shape?.value else { return }
+        NSLayoutConstraint.deactivate(shape?.limits ?? [])
+        let share = preview.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.54 * value / widest)
+        share.priority = .init(490)
+        let limits = [share, preview.widthAnchor.constraint(equalTo: preview.heightAnchor, multiplier: value)]
+        NSLayoutConstraint.activate(limits)
+        shape = (value, limits)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     /// Shows the draft after another wallpaper was chosen or Cancel was pressed.
     func refresh() {
+        fitPreview()
         let draft = host.draft
         let library = draft.playlist.map { "\($0.id)\($0.path)" }
         if library != shownLibrary {
@@ -133,6 +154,7 @@ final class WallpaperTab: NSView {
         var clock = host.draft.clock
         if !showsOptions { clock.isOn = false }
         preview.show(clock: clock)
+        showPlaces()
         preview.alphaValue = host.isPlaceOn ? 1 : 0.3
         listenButton.isHidden = !showsOptions || host.pickedVideo == nil || shown.movie == nil || shown.movie?.volume == 0
         listenButton.image = NSImage(systemSymbolName: host.isListening ? "speaker.wave.2.fill" : "speaker.slash.fill", accessibilityDescription: nil)
@@ -253,6 +275,7 @@ final class WallpaperTab: NSView {
 
     private func buildOptions() {
         options.subviews.forEach { $0.removeFromSuperview() }
+        placeRows = []
         let isOn = host.isPlaceOn
         let video = host.pickedVideo
         let template = WallpaperTemplates.template(id: String(host.picked.dropFirst(9)))
