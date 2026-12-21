@@ -241,6 +241,14 @@ final class SwatchButton: NSButton {
         NSColor.labelColor.withAlphaComponent(0.18).setStroke()
         circle.lineWidth = 1
         circle.stroke()
+        if value?.isEmpty == true { // none: a line through it
+            let line = NSBezierPath()
+            line.move(to: NSPoint(x: bounds.midX - 6, y: bounds.midY + 6))
+            line.line(to: NSPoint(x: bounds.midX + 6, y: bounds.midY - 6))
+            line.lineWidth = 1.5
+            NSColor.secondaryLabelColor.setStroke()
+            line.stroke()
+        }
         if on {
             let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 1.5, dy: 1.5))
             ring.lineWidth = 2
@@ -266,7 +274,9 @@ final class SwatchRow: NSStackView {
             choose(hex)
             SwatchButton.mark(self?.all(SwatchButton.self) ?? [], hex)
         }
-        colours.forEach { hex in addArrangedSubview(SwatchButton(id + hex, value: hex, colours: [NSColor(hex: hex)!], tip: nil) { _ in use(hex) }) }
+        colours.forEach { hex in 
+            addArrangedSubview(SwatchButton(id + (hex.isEmpty ? "None" : hex), value: hex, colours: [NSColor(hex: hex) ?? .clear], tip: hex.isEmpty ? L("None") : nil) { _ in use(hex) })
+        }
         addArrangedSubview(SwatchButton(id + "Own", value: nil, colours: [.systemRed, .systemYellow, .systemGreen, .systemBlue, .systemPurple], tip: L("Your own colour")) { button in
             pick(NSColor(hex: button.value ?? "")) { use($0.hex) }
         })

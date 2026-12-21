@@ -4,7 +4,7 @@ import AVFoundation
 /// Preview with its options on top, all wallpapers below. Everything here only
 /// changes the draft; the desktop follows after Save.
 final class WallpaperTab: NSView {
-    private unowned let host: SettingsWindowController
+    unowned let host: SettingsWindowController
     let preview = WallpaperPreviewView()
     private let gallery = GalleryView()
     private let options = NSView()
@@ -29,6 +29,7 @@ final class WallpaperTab: NSView {
     }()
     /// The panel shows the options of the clock instead of those of the wallpaper.
     private var showsClock = false
+    var clockPage = ClockPage.style
     private lazy var clockSwitch: AccentSwitch = {
         let toggle = AccentSwitch()
         toggle.setAccessibilityLabel(L("Clock"))
@@ -58,7 +59,13 @@ final class WallpaperTab: NSView {
         listenButton.translatesAutoresizingMaskIntoConstraints = false
         listenButton.onUse("listen") { [weak host] _ in host.map { $0.isListening.toggle() } }
 
-        preview.onMoveClock = { [weak self] x, y in self?.host.change { ($0.clock.x, $0.clock.y) = (x, y) } }
+        preview.onMoveClock = { [weak self] edit in
+            guard let self else { return }
+            let before = self.host.draft.clock.datePlace
+            var after = self.host.draft.clock
+            edit(&after)
+            self.host.change(refresh: before != after.datePlace) { $0.clock = after }
+        }
 
         [preview, panel, gallery, listenButton].forEach(addSubview)
         let share = preview.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.54)
@@ -99,7 +106,7 @@ final class WallpaperTab: NSView {
             shownHeader = headerKey
             fillHeader(draft)
         }
-        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(draft.clock)|\(showsClock)"
+        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(draft.clock)|\(showsClock)|\(clockPage)"
         if key != shownOptions {
             shownOptions = key
             buildOptions()
@@ -332,7 +339,7 @@ final class WallpaperTab: NSView {
         column.pin(to: options)
     }
 
-    private func placeClockSwitch(in row: NSStackView) {
+    func placeClockSwitch(in row: NSStackView) {
         clockSwitch.removeFromSuperview()
         let state: NSControl.StateValue = host.draft.clock.isOn ? .on : .off
         if clockSwitch.state != state { clockSwitch.state = state }
@@ -352,70 +359,13 @@ final class WallpaperTab: NSView {
         return row
     }
 
-    private func turnPage(_ clock: Bool) {
+    func turnPage(_ clock: Bool) {
         showsClock = clock
         DispatchQueue.main.async { [weak self] in self?.refresh() }
     }
 
-    private func clockOptions() -> [NSView] {
-        let clock = host.draft.clock
-        // Weak, or the controls would keep this tab and its video alive.
-        let change = { [weak self] (edit: @escaping (inout ClockStyle) -> Void) in _ = self?.host.change { edit(&$0.clock) } }
-        let back = icon("clockBack", "chevron.left", L("Back")) { [weak self] _ in self?.turnPage(false) }
-        let heading = Form.row([back, title(L("Clock")), Form.text(L("Drag it in the preview"), size: 11, secondary: true), Form.spacer()])
-        placeClockSwitch(in: heading)
-        let size = Form.slider("clockSize", L("Size"), ClockStyle.sizes, clock.size, shown: percent(clock.size / 0.16)) { raw in
-            change { $0.size = raw }
-            return "\(Int((raw / 0.16 * 100).rounded()))%"
-        }
-        let kinds = UILook.Letters.allCases
-        let letters = Form.popup("clockLetters", kinds.map(\.label), selected: kinds.firstIndex(of: clock.letters) ?? 0) { index in change { $0.letters = kinds[index] } }
-        letters.controlSize = .small
-        letters.font = Look.font(11)
-        letters.setAccessibilityLabel(L("Letters"))
-        var rows = [heading, size.row, clockColours(clock, change), Form.row(L("Letters"), letters), showRow(clock, change), behindRow(clock, change)]
-        // A photo has its own switch, next to its effects.
-        if shownContent.movie != nil {
-            rows.append(Form.toggle("clockMoves", L("3D: moves with the mouse"), clock.moves) { control in change { $0.moves = control.state == .on } })
-        }
-        return rows
-    }
-
-    /// What the line above the digits tells.
-    private func showRow(_ clock: ClockStyle, _ change: @escaping (@escaping (inout ClockStyle) -> Void) -> Void) -> NSView {
-        func pick(_ id: String, _ title: String, _ isOn: Bool, _ use: @escaping (NSControl) -> Void) -> NSButton {
-            let button = Form.button(id, title, use)
-            button.setButtonType(.pushOnPushOff)
-            button.state = isOn ? .on : .off
-            button.controlSize = .small
-            button.font = Look.font(11)
-            button.bezelColor = isOn ? Look.accent : nil
-            return button
-        }
-        let update = { [weak self] (edit: @escaping (inout ClockStyle) -> Void) in
-            change(edit)
-            DispatchQueue.main.async { self?.refresh() }
-        }
-        var buttons = [pick("clockDate", L("Date"), clock.showsDate) { _ in update { $0.showsDate.toggle() } }]
-        buttons.append(pick("clockWeather", L("Weather"), clock.showsWeather) { button in
-            guard !clock.showsWeather else { return update { $0.showsWeather = false } }
-            (button as? NSButton)?.state = .off
-            TownQuestion.ask(from: button, clock.town) { town in update { ($0.town, $0.showsWeather) = (town, true) } }
-        })
-        if Battery.level != nil { buttons.append(pick("clockBattery", L("Battery"), clock.showsBattery) { _ in update { $0.showsBattery.toggle() } }) }
-        let row = Form.row([Form.text(L("Show")), Form.spacer()] + buttons)
-        row.spacing = 6
-        return row
-    }
-
-    private func clockColours(_ clock: ClockStyle, _ change: @escaping (@escaping (inout ClockStyle) -> Void) -> Void) -> NSView {
-        SwatchRow("clockColour", ClockStyle.colours, selected: clock.colour, pick: { [weak self] start, use in self?.host.pickColour(start, use) }) { hex in
-            change { $0.colour = hex }
-        }
-    }
-
     /// Only with something clear in front; otherwise it says why not.
-    private func behindRow(_ clock: ClockStyle, _ change: @escaping (@escaping (inout ClockStyle) -> Void) -> Void) -> NSView {
+    func behindRow(_ clock: ClockStyle, _ change: @escaping (@escaping (inout ClockStyle) -> Void) -> Void) -> NSView {
         let name = Form.text("")
         let toggle = AccentSwitch()
         toggle.state = .off
@@ -434,7 +384,7 @@ final class WallpaperTab: NSView {
         return Form.row([name, DepthHelp.button(), Form.spacer(), toggle])
     }
 
-    private var shownContent: WallpaperSettings.Content { host.draft.content(of: host.picked) ?? host.draft.mainContent }
+    var shownContent: WallpaperSettings.Content { host.draft.content(of: host.picked) ?? host.draft.mainContent }
 
     /// Whether the wallpaper in the preview has something to stand behind.
     private func checkFront(_ show: @escaping (Bool, String) -> Void) {
@@ -449,7 +399,7 @@ final class WallpaperTab: NSView {
         }
     }
 
-    private func icon(_ id: String, _ symbol: String, _ title: String, _ action: @escaping (NSControl) -> Void) -> NSButton {
+    func icon(_ id: String, _ symbol: String, _ title: String, _ action: @escaping (NSControl) -> Void) -> NSButton {
         let button = Form.button(id, "", action)
         button.isBordered = false
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
@@ -460,7 +410,7 @@ final class WallpaperTab: NSView {
         return button
     }
 
-    private func title(_ string: String) -> NSTextField {
+    func title(_ string: String) -> NSTextField {
         let label = Form.text(string, size: 16, weight: .semibold)
         label.toolTip = string
         return label

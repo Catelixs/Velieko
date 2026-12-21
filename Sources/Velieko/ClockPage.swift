@@ -1,0 +1,217 @@
+import AppKit
+
+/// Everything you can change about the clock, on four small pages.
+enum ClockPage: Int, CaseIterable {
+    case style, colour, date, more
+    var label: String {
+        switch self {
+        case .style: return L("Style")
+        case .colour: return L("Colour")
+        case .date: return L("Date")
+        case .more: return L("More")
+        }
+    }
+}
+
+extension WallpaperTab {
+    private typealias Edit = (inout ClockStyle) -> Void
+
+    func clockOptions() -> [NSView] {
+        let clock = host.draft.clock
+        // Weak, or the controls would keep this tab and its video alive.
+        let change = { [weak self] (edit: @escaping Edit) in _ = self?.host.change { edit(&$0.clock) } }
+        // Other controls follow: build them again after the click.
+        let update = { [weak self] (edit: @escaping Edit) in _ = self?.host.change(refresh: true) { edit(&$0.clock) } }
+
+        let back = icon("clockBack", "chevron.left", L("Back")) { [weak self] _ in self?.turnPage(false) }
+        let surprise = icon("clockSurprise", "dice", L("Surprise me")) { _ in update { $0.surprise() } }
+        let reset = icon("clockReset", "arrow.counterclockwise", L("Reset")) { _ in update { $0.reset() } }
+        let heading = Form.row([back, title(L("Clock")), Form.text(L("Drag it in the preview"), size: 11, secondary: true), Form.spacer(), surprise, reset])
+        placeClockSwitch(in: heading)
+
+        let pages = NSSegmentedControl(labels: ClockPage.allCases.map(\.label), trackingMode: .selectOne, target: nil, action: nil)
+        pages.selectedSegment = clockPage.rawValue
+        pages.segmentDistribution = .fillEqually
+        pages.controlSize = .small
+        pages.font = Look.font(11)
+        pages.setAccessibilityLabel(L("Clock"))
+        pages.onUse("clockPages") { [weak self] control in
+            self?.clockPage = ClockPage(rawValue: (control as! NSSegmentedControl).selectedSegment) ?? .style
+            self?.turnPage(true)
+        }
+        let rows: [NSView]
+        switch clockPage {
+        case .style: rows = stylePage(clock, change, update)
+        case .colour: rows = colourPage(clock, change)
+        case .date: rows = datePage(clock, change, update)
+        case .more: rows = morePage(clock, change)
+        }
+        return [heading, pages] + rows
+    }
+
+    private func stylePage(_ clock: ClockStyle, _ change: @escaping (@escaping Edit) -> Void, _ update: @escaping (@escaping Edit) -> Void) -> [NSView] {
+        let kinds = NSStackView(views: ClockStyle.Kind.allCases.map { kind in ClockKindButton(kind, clock) { update { $0.kind = kind } } })
+        kinds.distribution = .fillEqually
+        kinds.spacing = 6
+        let own = UILook.Letters.allCases, families = ClockDrawing.families
+        let selected = clock.family.flatMap(families.firstIndex).map { $0 + own.count } ?? own.firstIndex(of: clock.letters) ?? 0
+        let letters = menu("clockLetters", L("Letters"), own.map(\.label) + families, selected) { index in
+            change {
+                if index < own.count { ($0.letters, $0.family) = (own[index], nil) } else { $0.family = families[index - own.count] }
+            }
+        }
+        (letters.arrangedSubviews.last as? NSPopUpButton)?.menu?.insertItem(.separator(), at: own.count)
+        let most = Double(ClockDrawing.weights.count - 1)
+        let thickness = Form.slider("clockThickness", L("Thickness"), 0...most, Double(clock.thickness), shown: "\(clock.thickness + 1)") { raw in
+            let step = Int(raw.rounded())
+            change { $0.thickness = step }
+            return "\(step + 1)"
+        }
+        return [kinds, slider("clockSize", L("Size"), ClockStyle.sizes, clock.size, of: 0.16) { value in change { $0.size = value } }, letters, thickness.row]
+    }
+
+    private func colourPage(_ clock: ClockStyle, _ change: @escaping (@escaping Edit) -> Void) -> [NSView] {
+        let fill = popup("clockFill", [L("Filled"), L("Outline")], clock.isOutlined ? 1 : 0) { index in change { $0.isOutlined = index == 1 } }
+        fill.setAccessibilityLabel(L("Letters"))
+        let effect = popup("clockEffect", [L("Shadow"), L("Glow")], clock.glows ? 1 : 0) { index in change { $0.glows = index == 1 } }
+        effect.setAccessibilityLabel(L("Effect"))
+        return [swatches("clockColour", nil, ClockStyle.colours, clock.colour) { hex in change { $0.colour = hex ?? "#FFFFFF" } },
+                swatches("clockFade", L("Fades to"), Array(ClockStyle.colours[1...5]), clock.fadesTo) { hex in change { $0.fadesTo = hex } },
+                Form.row([Form.text(L("Effect")), Form.spacer(), fill, effect]),
+                slider("clockShadow", L("Strength"), 0...1, clock.shadow) { value in change { $0.shadow = value } },
+                slider("clockOpacity", L("Opacity"), 0.1...1, clock.opacity) { value in change { $0.opacity = value } }]
+    }
+
+    private func datePage(_ clock: ClockStyle, _ change: @escaping (@escaping Edit) -> Void, _ update: @escaping (@escaping Edit) -> Void) -> [NSView] {
+        let places = ClockStyle.DatePlace.allCases, forms = ClockStyle.DateForm.allCases, today = Date()
+        let examples = forms.map { form -> String in
+            var style = ClockStyle()
+            style.dateForm = form
+            return ClockFace.texts(today, style: style).date
+        }
+        return [showRow(clock, update),
+                menu("clockDatePlace", L("Place"), places.map(\.label), places.firstIndex(of: clock.datePlace) ?? 0) { index in change { $0.datePlace = places[index] } },
+                menu("clockDateForm", L("Date"), examples, forms.firstIndex(of: clock.dateForm) ?? 0) { index in change { $0.dateForm = forms[index] } },
+                slider("clockDateSize", L("Size"), 0.5...3, clock.dateSize) { value in change { $0.dateSize = value } },
+                swatches("clockDateColour", L("Colour"), Array(ClockStyle.colours[0...4]), clock.dateColour) { hex in change { $0.dateColour = hex } }]
+    }
+
+    private func morePage(_ clock: ClockStyle, _ change: @escaping (@escaping Edit) -> Void) -> [NSView] {
+        let hours = ClockStyle.Hours.allCases, plates = ClockStyle.Plate.allCases
+        var rows: [NSView] = [
+            menu("clockHours", L("Hours"), hours.map(\.label), hours.firstIndex(of: clock.hours) ?? 0) { index in change { $0.hours = hours[index] } },
+            menu("clockPlate", L("Background"), plates.map(\.label), plates.firstIndex(of: clock.plate) ?? 0) { index in change { $0.plate = plates[index] } },
+            Form.toggle("clockSeconds", L("Seconds"), clock.showsSeconds) { control in change { $0.showsSeconds = control.state == .on } },
+            behindRow(clock, change)
+        ]
+        // A photo has its own switch, next to its effects.
+        if shownContent.movie != nil {
+            rows.append(Form.toggle("clockMoves", L("3D: moves with the mouse"), clock.moves) { control in change { $0.moves = control.state == .on } })
+        }
+        return rows
+    }
+
+    // MARK: - Rows
+
+    private func slider(_ id: String, _ title: String, _ range: ClosedRange<Double>, _ value: Double, of usual: Double = 1, _ use: @escaping (Double) -> Void) -> NSView {
+        func percent(_ value: Double) -> String { "\(Int((value / usual * 100).rounded()))%" }
+        return Form.slider(id, title, range, value, shown: percent(value)) { raw in
+            use(raw)
+            return percent(raw)
+        }.row
+    }
+
+    private func popup(_ id: String, _ titles: [String], _ selected: Int, _ use: @escaping (Int) -> Void) -> NSPopUpButton {
+        let popup = Form.popup(id, titles, selected: selected, use)
+        popup.controlSize = .small
+        popup.font = Look.font(11)
+        popup.widthAnchor.constraint(lessThanOrEqualToConstant: 190).isActive = true
+        return popup
+    }
+
+    private func menu(_ id: String, _ title: String, _ titles: [String], _ selected: Int, _ use: @escaping (Int) -> Void) -> NSStackView {
+        let popup = popup(id, titles, selected, use)
+        popup.setAccessibilityLabel(title)
+        return Form.row(title, popup)
+    }
+
+    /// With a title there is also "none": the first, empty circle.
+    private func swatches(_ id: String, _ title: String?, _ colours: [String], _ selected: String?, _ use: @escaping (String?) -> Void) -> NSView {
+        let row = SwatchRow(id, (title == nil ? [] : [""]) + colours, selected: selected ?? "", pick: { [weak self] start, use in self?.host.pickColour(start, use) }) { use($0.isEmpty ? nil : $0) }
+        guard let title else { return row }
+        let name = Form.text(title)
+        name.widthAnchor.constraint(equalToConstant: 76).isActive = true
+        let whole = NSStackView(views: [name, row])
+        whole.distribution = .fill
+        row.setHuggingPriority(.init(1), for: .horizontal)
+        return whole
+    }
+
+    /// What the line with the date tells.
+    private func showRow(_ clock: ClockStyle, _ update: @escaping (@escaping Edit) -> Void) -> NSView {
+        func pick(_ id: String, _ title: String, _ isOn: Bool, _ use: @escaping (NSControl) -> Void) -> NSButton {
+            let button = Form.button(id, title, use)
+            button.setButtonType(.pushOnPushOff)
+            button.state = isOn ? .on : .off
+            button.controlSize = .small
+            button.font = Look.font(11)
+            button.bezelColor = isOn ? Look.accent : nil
+            return button
+        }
+        var buttons = [pick("clockDate", L("Date"), clock.showsDate) { _ in update { $0.showsDate.toggle() } }]
+        buttons.append(pick("clockWeather", L("Weather"), clock.showsWeather) { button in
+            guard !clock.showsWeather else { return update { $0.showsWeather = false } }
+            (button as? NSButton)?.state = .off
+            TownQuestion.ask(from: button, clock.town) { town in update { ($0.town, $0.showsWeather) = (town, true) } }
+        })
+        if Battery.level != nil { buttons.append(pick("clockBattery", L("Battery"), clock.showsBattery) { _ in update { $0.showsBattery.toggle() } }) }
+        let row = Form.row([Form.text(L("Show")), Form.spacer()] + buttons)
+        row.spacing = 6
+        return row
+    }
+}
+
+/// A small picture of a kind of clock, in the letters that were chosen.
+final class ClockKindButton: NSButton {
+    private let face: CGImage?
+
+    init(_ kind: ClockStyle.Kind, _ style: ClockStyle, _ choose: @escaping () -> Void) {
+        var small = ClockStyle()
+        (small.kind, small.letters, small.family, small.thickness) = (kind, style.letters, style.family, max(style.thickness, 3))
+        let drawing = ClockDrawing(style: small, moment: .init(language: VideoStore.shared.settings.language.code)), wish = drawing.size(40)
+        let height = 40 * min(50 / wish.width, 30 / wish.height)
+        let edge = drawing.edge(height)
+        face = drawing.picture(height, scale: 2)
+        faceSize = CGSize(width: drawing.size(height).width + 2 * edge, height: drawing.size(height).height + 2 * edge)
+        super.init(frame: .zero)
+        title = ""
+        isBordered = false
+        setButtonType(.momentaryChange)
+        toolTip = kind.label
+        setAccessibilityLabel(kind.label)
+        isChosen = kind == style.kind
+        setAccessibilityValue(isChosen ? 1 : 0)
+        heightAnchor.constraint(equalToConstant: 40).isActive = true
+        onUse("clockKind" + kind.rawValue) { _ in choose() }
+    }
+
+    private let faceSize: CGSize
+    private var isChosen = false
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: min(Look.corner(), 10), yRadius: min(Look.corner(), 10))
+        NSColor.black.withAlphaComponent(0.45).setFill()
+        box.fill()
+        if isChosen {
+            Look.accent.setStroke()
+            box.lineWidth = 2
+            box.stroke()
+        }
+        guard let face else { return }
+        NSImage(cgImage: face, size: faceSize).draw(in: NSRect(x: bounds.midX - faceSize.width / 2, y: bounds.midY - faceSize.height / 2, width: faceSize.width, height: faceSize.height))
+    }
+}

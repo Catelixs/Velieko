@@ -133,6 +133,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     /// Pauses/resumes playback (used by the smart-pause controller).
     func setPaused(_ paused: Bool) {
         isPaused = paused
+        clock.isPaused = paused
         if paused {
             player.pause()
         } else if hasStarted {

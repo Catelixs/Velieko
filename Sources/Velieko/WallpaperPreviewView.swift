@@ -30,10 +30,10 @@ final class WallpaperPreviewView: NSView {
             }
         }
     }
-    /// The clock was dragged to another place.
-    var onMoveClock: ((_ x: Double, _ y: Double) -> Void)?
+    /// The clock or the date was dragged to another place.
+    var onMoveClock: ((_ edit: @escaping (inout ClockStyle) -> Void) -> Void)?
     private var clock = ClockStyle()
-    private var grip: CGPoint?
+    private var grip: (offset: CGPoint, isDate: Bool)?
 
     func show(clock style: ClockStyle) {
         clock = style
@@ -41,21 +41,27 @@ final class WallpaperPreviewView: NSView {
         window?.invalidateCursorRects(for: self)
     }
 
-    private var clockFrame: CGRect? {
-        guard clock.isOn, let frame = (content as? ClockWallpaper)?.clock.layer.frame, frame.width > 0 else { return nil }
-        return frame
-    }
+    private var face: ClockFace? { clock.isOn ? (content as? ClockWallpaper)?.clock : nil }
+    private var clockFrames: [CGRect] { face.map { [$0.digitsFrame, $0.lineFrame].compactMap { $0 }.filter { $0.width > 0 } } ?? [] }
 
     // Dragging the clock moves the clock, everywhere else it moves the window.
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { if let clockFrame { addCursorRect(clockFrame.intersection(bounds), cursor: .openHand) } }
+    override func resetCursorRects() { clockFrames.forEach { addCursorRect($0.intersection(bounds), cursor: .openHand) } }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        guard let frame = clockFrame, frame.insetBy(dx: -6, dy: -6).contains(point) else { window?.performDrag(with: event); return }
-        grip = CGPoint(x: point.x - frame.midX, y: point.y - frame.midY)
+        // The date comes loose by dragging it; the digits stay where they are.
+        if let face, let line = face.lineFrame, line.insetBy(dx: -4, dy: -2).contains(point) {
+            grip = (CGPoint(x: point.x - line.midX, y: point.y - line.midY), true)
+        } else if let frame = face?.digitsFrame, frame.insetBy(dx: -6, dy: -6).contains(point) {
+            // With the date on top the middle of the whole is somewhere else.
+            let whole = clock.datePlace == .own ? frame : face!.layer.frame
+            grip = (CGPoint(x: point.x - whole.midX, y: point.y - whole.midY), false)
+        } else {
+            window?.performDrag(with: event)
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -65,7 +71,13 @@ final class WallpaperPreviewView: NSView {
             let part = Double(min(max(value / whole, 0), 1))
             return abs(part - 0.5) < 0.015 ? 0.5 : part // the middle is easy to find
         }
-        onMoveClock?(part(point.x - grip.x, bounds.width), part(point.y - grip.y, bounds.height))
+        let x = part(point.x - grip.offset.x, bounds.width), y = part(point.y - grip.offset.y, bounds.height)
+        guard grip.isDate else { onMoveClock? { ($0.x, $0.y) = (x, y) }; return }
+        let digits = face.map { CGPoint(x: $0.digitsFrame.midX / bounds.width, y: $0.digitsFrame.midY / bounds.height) }
+        onMoveClock? { style in
+            if style.datePlace != .own, let digits { (style.datePlace, style.x, style.y) = (.own, digits.x, digits.y) }
+            (style.dateX, style.dateY) = (x, y)
+        }
     }
 
     override func mouseUp(with event: NSEvent) { grip = nil }

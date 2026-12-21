@@ -751,6 +751,111 @@ final class SelfTest {
         }
     }
 
+    private func clockPage(_ page: ClockPage) { click(control("clockPages", NSSegmentedControl.self), x: (CGFloat(page.rawValue) + 0.5) / CGFloat(ClockPage.allCases.count), "clock page \(page)") }
+
+    /// Every option of the clock, one by one. Leaves the clock as it was at first, on.
+    private func testClockStyles() {
+        let words = [(10, 0, "Tien uur", "Ten o'clock"), (10, 7, "Vijf over tien", "Five past ten"), (10, 20, "Tien voor half elf", "Twenty past ten"), (10, 31, "Half elf", "Half past ten"),
+                     (10, 36, "Vijf over half elf", "Twenty-five to eleven"), (11, 45, "Kwart voor twaalf", "Quarter to twelve"), (23, 58, "Twaalf uur", "Twelve o'clock"),
+                     (0, 15, "Kwart over twaalf", "Quarter past twelve"), (12, 40, "Tien over half één", "Twenty to one")]
+        for (hour, minute, dutch, english) in words {
+            let found = (ClockDrawing.words(hour, minute, "nl").joined(separator: " "), ClockDrawing.words(hour, minute, "en").joined(separator: " "))
+            check(found == (dutch, english), "\(hour):\(minute) in words: \(found)")
+        }
+        check((0..<1440).allSatisfy { ClockDrawing.words($0 / 60, $0 % 60, "nl").count == 2 && ClockDrawing.words($0 / 60, $0 % 60, "en").count == 2 }, "every minute in words")
+        var face: ClockFace? { clock(preview?.content) }
+        func isInside() -> Bool { [face?.digitsFrame, face?.lineFrame].compactMap { $0 }.allSatisfy { preview!.bounds.insetBy(dx: -2, dy: -2).contains($0) } }
+        clockPage(.style)
+        for kind in ClockStyle.Kind.allCases.reversed() {
+            press("clockKind" + kind.rawValue)
+            check(host.draft.clock.kind == kind && (face?.digitsFrame.width ?? 0) > 20 && isInside(), "kind \(kind)")
+        }
+        slide("clockThickness", 0.99)
+        check(host.draft.clock.thickness == 8, "thickness")
+        if let index = ClockDrawing.families.firstIndex(of: "Georgia") {
+            pick("clockLetters", index + UILook.Letters.allCases.count + 1)
+            check(host.draft.clock.family == "Georgia" && face?.style.family == "Georgia", "a font of this Mac: \(host.draft.clock.family ?? "none")")
+            host.change(refresh: true) { _ in }
+            wait(0.2)
+            check(control("clockLetters", NSPopUpButton.self)?.titleOfSelectedItem == "Georgia", "and the menu shows it")
+        }
+        clockPage(.colour)
+        press("clockFade#FF5CA8")
+        check(host.draft.clock.fadesTo == "#FF5CA8", "two colours")
+        press("clockFadeNone")
+        check(host.draft.clock.fadesTo == nil, "one colour")
+        pick("clockFill", 1)
+        pick("clockEffect", 1)
+        slide("clockShadow", 0.99)
+        slide("clockOpacity", 0.5)
+        let style = host.draft.clock
+        check(style.isOutlined && style.glows && style.shadow > 0.9 && (0.4...0.7).contains(style.opacity) && abs(Double(face?.layer.opacity ?? 0) - style.opacity) < 0.01, "outline, glow and opacity")
+        clockPage(.date)
+        let before = face?.digitsFrame ?? .zero
+        for (index, place) in ClockStyle.DatePlace.allCases.enumerated() {
+            pick("clockDatePlace", index)
+            let digits = face?.digitsFrame ?? .zero, line = face?.lineFrame ?? .zero
+            check(host.draft.clock.datePlace == place && isInside() && (place == .above ? line.midY > digits.midY : place == .below ? line.midY < digits.midY : true), "date \(place)")
+        }
+        pick("clockDatePlace", 0)
+        if let preview, let line = face?.lineFrame {
+            drag(preview, from: NSPoint(x: line.midX, y: line.midY), to: NSPoint(x: preview.bounds.width * 0.3, y: preview.bounds.height * 0.2))
+            let style = host.draft.clock, digits = face?.digitsFrame ?? .zero
+            check(style.datePlace == .own && abs(style.dateX - 0.3) < 0.03 && abs(style.dateY - 0.2) < 0.03, "date dragged to its own place")
+            check(abs(digits.midX - before.midX) < 2 && abs(digits.midY - before.midY) < 2, "the digits stay where they were: \(before), \(digits)")
+            wait(0.2)
+            check(control("clockDatePlace", NSPopUpButton.self)?.indexOfSelectedItem == 2, "the menu follows")
+        }
+        for (index, form) in ClockStyle.DateForm.allCases.enumerated() {
+            pick("clockDateForm", index)
+            check(host.draft.clock.dateForm == form && isInside(), "date \(form)")
+        }
+        slide("clockDateSize", 0.9)
+        press("clockDateColour#FFD43B")
+        check(host.draft.clock.dateSize > 2 && host.draft.clock.dateColour == "#FFD43B" && isInside(), "size and colour of the date")
+        clockPage(.more)
+        for index in 0..<3 {
+            pick("clockHours", index)
+            pick("clockPlate", index)
+        }
+        let evening = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 5, hour: 21, minute: 7, second: 8))!
+        var hours = ClockStyle()
+        (hours.hours, hours.showsSeconds) = (.twelve, true)
+        let twelve = ClockFace.texts(evening, locale: Locale(identifier: "nl_NL"), language: "nl", style: hours).time
+        check(twelve == "9:07:08" && host.draft.clock.hours == .twentyFour && host.draft.clock.plate == .light, "12 hours, seconds: \(twelve)")
+        flip("clockSeconds")
+        check(preview?.isActive == false || face?.isPaused == false, "the clock runs when the preview does")
+        (preview?.content as? PausableWallpaper)?.setPaused(false) // another window can be in front
+        var picture: AnyObject? { face?.layer.sublayers?.first?.contents as AnyObject? }
+        var changes = 0, last = picture
+        for _ in 0..<25 {
+            wait(0.1)
+            if picture !== last { (changes, last) = (changes + 1, picture) }
+        }
+        check(changes >= 2, "seconds go on: \(changes)")
+        (preview?.content as? PausableWallpaper)?.setPaused(true)
+        wait(0.2)
+        last = picture
+        wait(1.5)
+        check(picture === last, "no seconds while paused")
+        (preview?.content as? PausableWallpaper)?.setPaused(false)
+        for _ in 0..<12 {
+            press("clockSurprise")
+            wait(0.1)
+            if !isInside() { check(false, "surprise stays on the screen: \(host.draft.clock)") }
+        }
+        press("save")
+        wait(0.5)
+        check(saved.clock == host.draft.clock && clock(desktop)?.style == saved.clock, "saved and shown")
+        let data = try? JSONEncoder().encode(saved.clock)
+        check(data.flatMap { try? JSONDecoder().decode(ClockStyle.self, from: $0) } == saved.clock, "read back the same")
+        press("clockReset")
+        var fresh = ClockStyle()
+        fresh.isOn = true
+        check(host.draft.clock == fresh, "reset")
+        press("save")
+    }
+
     private func testClock() {
         let locale24 = Locale(identifier: "nl_NL"), locale12 = Locale(identifier: "en_US")
         let evening = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 5, hour: 21, minute: 7))!
@@ -773,17 +878,23 @@ final class SelfTest {
         click(card(.video(video.id)), "video")
         flip("clock")
         press("clockOptions")
-        check(control("volume", NSSlider.self) == nil && control("clockBehind", NSSwitch.self) != nil && control("clockMoves", NSSwitch.self) != nil, "options of the clock")
+        check(control("volume", NSSlider.self) == nil && control("clockSize", NSSlider.self) != nil, "options of the clock")
+        testClockStyles()
+        clockPage(.style)
         slide("clockSize", 0.9)
         check(host.draft.clock.size > 0.28, "size")
+        clockPage(.colour)
         press("clockColour#FFD43B")
         check(host.draft.clock.colour == "#FFD43B", "colour")
+        clockPage(.style)
         for (index, kind) in UILook.Letters.allCases.enumerated() {
             pick("clockLetters", index)
             check(host.draft.clock.letters == kind, "letters \(kind.rawValue)")
         }
+        clockPage(.date)
         press("clockDate")
         check(!host.draft.clock.showsDate, "without date")
+        clockPage(.style)
         slide("clockSize", 0.3)
         if let preview, let frame = clock(preview.content)?.layer.frame {
             let place = window.frame.origin
@@ -797,6 +908,7 @@ final class SelfTest {
         press("save")
         wait(1)
         let playing = desktop
+        clockPage(.date)
         press("clockDate")
         press("save")
         wait(0.5)
@@ -810,8 +922,8 @@ final class SelfTest {
         host.cancel()
         check(host.draft.clock.isOn && clock(preview?.content)?.layer.isHidden == false, "cancel brings the clock back")
         testClockExtras()
-        let strange = try? JSONDecoder().decode(ClockStyle.self, from: Data(#"{"isOn":true,"x":7,"y":"a","size":-3,"colour":"red","letters":4}"#.utf8))
-        check(strange?.isOn == true && strange?.x == 1 && strange?.y == ClockStyle().y && strange?.size == 0.06 && strange?.colour == "#FFFFFF", "strange values in a clock")
+        let strange = try? JSONDecoder().decode(ClockStyle.self, from: Data(#"{"isOn":true,"x":7,"y":"a","size":-3,"colour":"red","letters":4,"kind":"cuckoo","thickness":99,"family":7,"fadesTo":"x","opacity":0,"datePlace":3,"dateX":-4,"plate":"glass"}"#.utf8))
+        check(strange?.isOn == true && strange?.x == 1 && strange?.y == ClockStyle().y && strange?.size == 0.05 && strange?.colour == "#FFFFFF" && strange?.kind == .digital && strange?.thickness == 8 && strange?.fadesTo == nil && strange?.opacity == 0.1 && strange?.dateX == 0, "strange values in a clock")
     }
 
     /// A video with a still camera and a clear sky, and one without. Leaves the options of the clock open.
@@ -820,6 +932,7 @@ final class SelfTest {
         click(card(.template("sunrise-lake")), "sunrise")
         flip("clock")
         press("clockOptions")
+        clockPage(.more)
         wait(20) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
         check(control("clockBehind", NSSwitch.self)?.state == .on && texts().contains(L("Behind the landscape")), "sky found in a video")
         wait(5) { shown?.clockIsBehind == true }
@@ -867,6 +980,7 @@ final class SelfTest {
         let names = (0...99).flatMap { [Weather.symbol($0, isDay: true), Weather.symbol($0, isDay: false)] } + (0...100).flatMap { [Battery.symbol(.init(percent: $0, isCharging: false)), Battery.symbol(.init(percent: $0, isCharging: true))] }
         check(Set(names).allSatisfy { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }, "every symbol exists")
         press("clockOptions")
+        clockPage(.date)
         press("clockWeather")
         wait(0.5)
         check(TownQuestion.shown?.isShown == true && !host.draft.clock.showsWeather, "asks for the town first")

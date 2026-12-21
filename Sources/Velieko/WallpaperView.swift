@@ -110,6 +110,7 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     /// The layer's clock stops where it is and goes on from there: with only
     /// the speed at 0 everything would jump to its beginning.
     func setPaused(_ paused: Bool) {
+        clock.isPaused = paused
         guard let layer, (layer.speed == 0) != paused else { return }
         let now = CACurrentMediaTime()
         if paused {

@@ -231,7 +231,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // For pictures: presses buttons by their id, one after the other.
         for (index, argument) in CommandLine.arguments.enumerated() where argument == "--press" && index + 1 < CommandLine.arguments.count {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + Double(index) * 0.3) { [weak self] in
-                self?.settingsWindow.window?.contentView?.all(NSButton.self).first { $0.identifier?.rawValue == CommandLine.arguments[index + 1] }?.performClick(nil)
+                let wish = CommandLine.arguments[index + 1].split(separator: ":"), all = self?.settingsWindow.window?.contentView
+                if wish.count == 2, let part = Int(wish[1]), let control = all?.all(NSSegmentedControl.self).first(where: { $0.identifier?.rawValue == String(wish[0]) }) {
+                    control.selectedSegment = part
+                    control.sendAction(control.action, to: control.target)
+                } else {
+                    all?.all(NSButton.self).first { $0.identifier?.rawValue == String(wish[0]) }?.performClick(nil)
+                }
             }
         }
         // For pictures of the lower part of a tab.
