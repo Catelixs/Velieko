@@ -269,7 +269,7 @@ final class WallpaperTab: NSView {
             }
             if host.place == .lock, !VideoStore.shared.settings.liveLockScreen {
                 rows = [note(L("The lock screen now shows a still picture of it.")),
-                        Form.button("makeItMove", L("Make it move")) { [weak self] _ in self?.host.setLiveLockScreen() }]
+                        Form.button("makeItMove", L("Make it move")) { [weak self] _ in self?.host.setLiveLockScreen(true) }]
             } else if #unavailable(macOS 14) {
                 rows = [note(host.place == .lock ? L("Moving wallpapers need macOS 14 or newer, so the lock screen shows a still picture.")
                                                  : L("Moving wallpapers need macOS 14 or newer, so the screen saver cannot show it."))]
@@ -277,6 +277,10 @@ final class WallpaperTab: NSView {
                 rows = [note(host.place == .lock ? L("This Mac cannot show a moving lock screen yet. Choose a moving wallpaper in System Settings once, then open Velieko again.")
                                                  : L("This Mac cannot show it as screen saver yet. Choose a moving wallpaper in System Settings once, then open Velieko again.")),
                         settingsButton]
+            } else if host.place == .lock {
+                // The app cannot see the lock screen itself, so this is the way out.
+                let still = Form.button("keepItStill", L("Show a still picture")) { [weak self] _ in self?.host.setLiveLockScreen(false) }
+                rows += [Form.row([Form.text(L("Lock screen black or wrong?"), size: 12, secondary: true), still, Form.spacer()])]
             }
         }
         let line = Form.row([subtitle, Form.spacer()])

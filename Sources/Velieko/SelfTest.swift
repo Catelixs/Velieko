@@ -287,6 +287,14 @@ final class SelfTest {
             host.scheduleRefresh()
             wait()
         }
+        if saved.liveLockScreen, possible {
+            press("keepItStill")
+            wait(1) { self.control("makeItMove", NSButton.self) != nil }
+            check(!saved.liveLockScreen && control("makeItMove", NSButton.self) != nil && at(.lock) == video.id.uuidString, "lock screen kept still; the choice stays")
+            press("makeItMove")
+            wait(1) { self.control("keepItStill", NSButton.self) != nil }
+            check(saved.liveLockScreen && control("keepItStill", NSButton.self) != nil, "and moving again")
+        }
         press("screenSaver")
         flip("placeOn")
         check(at(.saver) != nil && host.isPlaceOn, "switched on with the wallpaper in the preview")

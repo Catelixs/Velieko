@@ -255,9 +255,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// From the lock screen panel: the same as the option under Settings.
-    func setLiveLockScreen() {
-        store.update { $0.liveLockScreen = true }
-        setStatus(L("The lock screen moves after a moment"))
+    func setLiveLockScreen(_ moves: Bool) {
+        store.update { $0.liveLockScreen = moves }
+        setStatus(moves ? L("The lock screen moves after a moment") : L("The lock screen shows a still picture"))
         scheduleRefresh()
     }
 

@@ -11,6 +11,13 @@ enum AppInfo {
     }
 
     private static let home = FileManager.default.homeDirectoryForCurrentUser
+    /// False when a test runs with a home folder of its own. The desktop picture
+    /// and macOS' wallpaper process are shared by everything on the Mac, so such
+    /// a test must leave them alone.
+    static let isRealHome: Bool = {
+        guard let folder = getpwuid(getuid())?.pointee.pw_dir else { return true }
+        return URL(fileURLWithPath: String(cString: folder)).resolvingSymlinksInPath().path == home.resolvingSymlinksInPath().path
+    }()
     static let supportDirectory = home.appendingPathComponent("Library/Application Support/Velieko", isDirectory: true)
     /// Can be made again at any time.
     static let cacheDirectory = home.appendingPathComponent("Library/Caches/Velieko", isDirectory: true)

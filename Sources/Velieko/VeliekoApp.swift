@@ -531,7 +531,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The screen is back after sleep, the lock screen or the screen saver.
     private func screenReturned() {
         windowController.recover()
-        if systemVideo.isUnfinished, !PauseController.shared.isCovered { systemVideo.apply(settings: VideoStore.shared.settings, now: true) }
+        guard !PauseController.shared.isCovered else { return }
+        if systemVideo.isUnfinished {
+            systemVideo.apply(settings: VideoStore.shared.settings, now: true)
+        } else if systemVideo.isBroken {
+            applyLockScreen(VideoStore.shared.settings)
+        }
     }
 
     @objc private func checkTime() {

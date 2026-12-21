@@ -178,7 +178,7 @@ Nuttig voor ontwikkelaars en geautomatiseerd testen:
 - `--import-share <tekst>` — deelcode of link importeren; `--import-package <pad>` — `.lwp` importeren.
 - `--auto-confirm` — vragen overslaan en een import meteen bewaren (alleen voor tests).
 - `--two-screens` — doen alsof er twee schermen zijn (alleen in debug-builds).
-- `--self-test <rapport>` — klikt alle knoppen, sjablonen, video's en thema's langs en schrijft per onderdeel OK of FAIL (alleen in debug-builds). `SELFTEST=volume` draait één onderdeel. **Let op**: dit wijzigt instellingen en de bureaubladachtergrond; gebruik een aparte testmap via `CFFIXED_USER_HOME`.
+- `--self-test <rapport>` — klikt alle knoppen, sjablonen, video's en thema's langs en schrijft per onderdeel OK of FAIL (alleen in debug-builds). `SELFTEST=volume` draait één onderdeel. **Let op**: dit wijzigt instellingen en de bureaubladachtergrond; gebruik een aparte testmap via `CFFIXED_USER_HOME`. Met zo'n testmap blijven de echte achtergrond en het achtergrondproces van macOS met rust (`AppInfo.isRealHome`); versies t/m 1.0.3 doen dat nog niet.
 
 ## Beperkingen
 

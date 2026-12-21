@@ -50,7 +50,7 @@ final class SystemWallpaperController {
     /// macOS sometimes forgets a picture that follows quickly on another, so it
     /// looks a moment later whether it is there.
     private func setPicture(triesLeft: Int = 3) {
-        guard let imageURL else { return }
+        guard let imageURL, AppInfo.isRealHome else { return }
         let wait = 2 - Date().timeIntervalSince(WallpaperIndex.lastWrite)
         guard wait <= 0 else {
             DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.1) { [weak self] in self?.setPicture(triesLeft: triesLeft) }
@@ -85,6 +85,7 @@ final class SystemWallpaperController {
     }
 
     private func restoreOriginals() {
+        guard AppInfo.isRealHome else { return }
         let map = (try? Data(contentsOf: originalsURL)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
         for screen in NSScreen.screens {
             if let path = map[displayID(for: screen)], FileManager.default.fileExists(atPath: path) {

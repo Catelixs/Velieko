@@ -250,6 +250,7 @@ enum WallpaperIndex {
     static func write(_ node: Node) -> Bool {
         guard let data = try? PropertyListSerialization.data(fromPropertyList: node, format: .binary, options: 0),
               (try? data.write(to: url, options: .atomic)) != nil else { return false }
+        guard AppInfo.isRealHome else { return true }
         // The agent restarts by itself and reads the new choice.
         let kill = Process()
         kill.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
@@ -715,16 +716,37 @@ final class SystemVideoController {
         }
     }
 
-    /// False when the user picked something else in System Settings.
+    /// False when anything else than our movie is chosen: something the user
+    /// picked in System Settings, or a still picture of ours that stayed behind.
     private func isStillSelected() -> Bool {
         guard let index = WallpaperIndex.read() else { return false }
         var ok = true
         _ = WallpaperIndex.mapEntries(index) { entry, _ in
             for slot in [WallpaperIndex.Slot.desktop, .idle]
-            where state[slot] != nil && (entry[slot.rawValue] != nil || entry["Linked"] != nil) && !isOurs(entry, slot) { ok = false }
+            where state[slot] != nil && (entry[slot.rawValue] != nil || entry["Linked"] != nil) && !hasMovie(entry, slot) { ok = false }
             return entry
         }
         return ok
+    }
+
+    private func hasMovie(_ entry: WallpaperIndex.Node, _ slot: WallpaperIndex.Slot) -> Bool {
+        WallpaperIndex.configuration(WallpaperIndex.content(entry, slot))?.values["assetID"] as? String == state[slot]?.assetID
+    }
+
+    /// Something broke without the user choosing it: our movie is gone, a still
+    /// picture of ours came in its place, or the chosen picture does not exist
+    /// any more (macOS then shows nothing). A picture the user picked stays.
+    var isBroken: Bool {
+        guard pending == nil, !state.movies.isEmpty, let index = WallpaperIndex.read() else { return false }
+        var broken = !state.movies.allSatisfy { AssetFile.isOurs(file($0.assetID)) }
+        _ = WallpaperIndex.mapEntries(index) { entry, _ in
+            for slot in [WallpaperIndex.Slot.desktop, .idle] where state[slot] != nil {
+                guard let content = WallpaperIndex.content(entry, slot), !hasMovie(entry, slot) else { continue }
+                if isOurs(entry, slot) || !hasPicture(content) { broken = true }
+            }
+            return entry
+        }
+        return broken
     }
 
     private func isOurs(_ entry: WallpaperIndex.Node?, _ slot: WallpaperIndex.Slot) -> Bool {
