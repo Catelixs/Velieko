@@ -62,7 +62,7 @@ final class VideoOptimizer {
         if let known = size[item.path] {
             if isHeavier(known, than: quality) { enqueue(source, quality, target) }
         } else {
-            measure(source)
+            measure(source, as: item.path)
         }
         return source
     }
@@ -88,12 +88,13 @@ final class VideoOptimizer {
         return directory.appendingPathComponent("\(hash)-\(quality.height)-\(quality.fps).mp4")
     }
 
-    private func measure(_ source: URL) {
-        size[source.path] = (0, 0) // asked only once
+    /// `key`: the path exactly as the video has it, so it is asked only once, also when it is written another way.
+    private func measure(_ source: URL, as key: String) {
+        size[key] = (0, 0)
         Task { @MainActor [weak self] in
             guard let track = try? await AVURLAsset(url: source).loadTracks(withMediaType: .video).first,
                   let (natural, fps) = try? await track.load(.naturalSize, .nominalFrameRate) else { return }
-            self?.size[source.path] = (Double(min(natural.width, natural.height)), Double(fps))
+            self?.size[key] = (Double(min(natural.width, natural.height)), Double(fps))
             self?.onReady?()
         }
     }

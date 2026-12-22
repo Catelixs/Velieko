@@ -75,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         settingsWindow.onListening = { [weak self] in self?.windowController.isPreviewAudible = $0 }
         settingsWindow.onLanguageChanged = { [weak self] in self?.setupMenus() }
+        settingsWindow.onClosed = { [weak self] in self?.tellAboutMenuBar() }
         VideoOptimizer.shared.onReady = { [weak self] in self?.windowController.refresh() }
         VideoOptimizer.shared.onStatus = { [weak self] text in self?.settingsWindow.setStatus(text) }
         systemVideo.isLocked = { PauseController.shared.isCovered }
@@ -254,6 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if CommandLine.arguments.contains("--about") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.showAbout() } }
         if let i = CommandLine.arguments.firstIndex(of: "--self-test"), i + 1 < CommandLine.arguments.count {
             let path = CommandLine.arguments[i + 1]
             // A timer, not the main queue: the app has to keep processing that queue.
@@ -355,6 +357,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatusMenuItem()
     }
 
+    /// The first time the window closes: where Velieko is now. Without a Dock icon
+    /// someone new could think it stopped.
+    private func tellAboutMenuBar() {
+        let key = "toldAboutMenuBar"
+        guard !UserDefaults.standard.bool(forKey: key), let button = statusItem?.button, button.window != nil else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let text = Form.note(L("Velieko keeps playing your wallpaper. Click this icon in the menu bar to open it again."))
+        text.textColor = .labelColor
+        text.font = Look.font(12)
+        let holder = NSView()
+        holder.addSubview(text)
+        text.pin(to: holder, inset: 12)
+        text.widthAnchor.constraint(equalToConstant: 230).isActive = true
+        let controller = NSViewController()
+        controller.view = holder
+        let popover = NSPopover()
+        popover.contentViewController = controller
+        popover.behavior = .transient
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak popover] in popover?.close() }
+    }
+
+    /// With the makers of the wallpapers that come with the app, as their licences ask.
+    @objc private func showAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: Self.credits])
+    }
+
+    static var credits: NSAttributedString {
+        let font = NSFont.systemFont(ofSize: 11), text = NSMutableAttributedString()
+        func add(_ string: String, _ link: String? = nil, bold: Bool = false) {
+            var attributes: [NSAttributedString.Key: Any] = [.font: bold ? NSFont.boldSystemFont(ofSize: 11) : font, .foregroundColor: NSColor.labelColor]
+            if let link { attributes[.link] = URL(string: link) }
+            text.append(NSAttributedString(string: string, attributes: attributes))
+        }
+        add(L("Wallpapers that come with Velieko") + "\n", bold: true)
+        for (name, maker, link, licence) in [
+            ("Forest Road", "John Towner", "https://unsplash.com/license", "Unsplash"),
+            ("Aurora, Blue Planet", "NASA, Expedition 67-68", "https://www.nasa.gov/nasa-brand-center/images-and-media/", L("NASA media")),
+            ("Sunrise Lake", "Glacier National Park (NPS)", "https://commons.wikimedia.org/wiki/File:Sunrise_at_Swiftcurrent_Lake_%2826145798446%29.webm", L("public domain")),
+            ("Waterfall", "Leonhard Lenz", "https://commons.wikimedia.org/wiki/File:Geroldsauer_Wasserfall_2020-03-13.webm", "CC0"),
+            ("Grand Canyon", "Grand Canyon National Park (NPS)", "https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0")
+        ] {
+            add("\(name): \(maker), ")
+            add(licence, link)
+            add("\n")
+        }
+        add(L("The videos were cropped, made lighter and turned into loops. NASA and the National Park Service do not endorse Velieko.") + "\n\n")
+        add(L("Weather") + ": ", bold: true)
+        add("Open-Meteo.com", "https://open-meteo.com/")
+        add(" (CC BY 4.0), " + L("places from") + " ")
+        add("GeoNames", "https://www.geonames.org/")
+        add(" (CC BY 4.0)\n\n")
+        add(L("The code is open source under the MIT licence."))
+        let middle = NSMutableParagraphStyle()
+        middle.alignment = .center
+        text.addAttribute(.paragraphStyle, value: middle, range: NSRange(location: 0, length: text.length))
+        return text
+    }
+
     private func item(_ title: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.target = self
@@ -372,7 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func mainMenu() -> NSMenu {
         let app = NSMenu(title: AppInfo.name)
-        app.items = [item(L("Settings…"), #selector(openSettings), ","), item(L("Check for updates…"), #selector(checkForUpdates)), .separator()]
+        app.items = [item(L("About Velieko"), #selector(showAbout)), .separator(), item(L("Settings…"), #selector(openSettings), ","), item(L("Check for updates…"), #selector(checkForUpdates)), .separator()]
             + playbackItems() + [.separator(), item(L("Quit Velieko"), #selector(quit), "q")]
 
         // Without a target these go to the text field that is being used.
@@ -567,7 +629,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard Widiko.isForUs(note), let patch = note.userInfo?["patch"] as? String, let clock = Widiko.clock(VideoStore.shared.settings.clock, with: patch) else { return }
         let isLast = note.userInfo?["isLast"] as? String == "1"
         VideoStore.shared.update(save: isLast) { $0.clock = clock }
-        if isLast { applySettings() } else { windowController.refresh() }
+        // The clock is only on the desktop: the lock screen and the rest stay as they are.
+        windowController.refresh()
+        if isLast { settingsWindow.reloadFromStore() }
     }
 
     @objc private func checkTime() {

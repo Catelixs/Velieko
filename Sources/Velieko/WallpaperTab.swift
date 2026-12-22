@@ -310,7 +310,7 @@ final class WallpaperTab: NSView {
         let power = powerSwitch
         power.removeFromSuperview()
         if power.state != (isOn ? .on : .off) { power.state = isOn ? .on : .off }
-        power.toolTip = isOn ? L("Turn off") : L("Turn on")
+        power.toolTip = isOn ? L("Turn off: Velieko shows nothing here") : L("Turn on: Velieko shows a wallpaper here")
         power.setAccessibilityLabel(host.place.label)
         heading.addArrangedSubview(power)
 

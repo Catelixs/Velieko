@@ -115,6 +115,21 @@ final class Weather {
 enum TownQuestion {
     private(set) static weak var shown: NSPopover?
 
+    /// Both licences ask for a name with a link where their data is used.
+    private static func credits() -> NSTextField {
+        let label = NSTextField(labelWithString: "")
+        label.allowsEditingTextAttributes = true
+        label.isSelectable = true
+        let text = NSMutableAttributedString(string: L("Weather data by %@, places from %@", "Open-Meteo.com", "GeoNames"), attributes: [.font: Look.font(11), .foregroundColor: NSColor.secondaryLabelColor])
+        for (name, address) in [("Open-Meteo.com", "https://open-meteo.com/"), ("GeoNames", "https://www.geonames.org/")] {
+            let range = (text.string as NSString).range(of: name)
+            if range.location != NSNotFound { text.addAttribute(.link, value: URL(string: address)!, range: range) }
+        }
+        label.attributedStringValue = text
+        label.setAccessibilityIdentifier("weatherCredits")
+        return label
+    }
+
     static func ask(from view: NSView, _ town: Town?, _ choose: @escaping (Town) -> Void) {
         let field = NSTextField(string: town?.name ?? ""), status = Form.note(L("Weather by Open-Meteo.com. It only gets this place."))
         field.placeholderString = L("Your town")
@@ -140,7 +155,7 @@ enum TownQuestion {
         field.cell?.sendsActionOnEndEditing = false
         field.onUse("town") { _ in find() }
         let button = Form.button("townFind", L("Show")) { _ in find() }
-        let page = Form.column([Form.row([field, button]), status], spacing: 9), holder = NSView()
+        let page = Form.column([Form.row([field, button]), status, credits()], spacing: 9), holder = NSView()
         holder.addSubview(page)
         page.pin(to: holder, inset: 14)
         page.widthAnchor.constraint(equalToConstant: 250).isActive = true

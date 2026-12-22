@@ -50,6 +50,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     var onWallpaperChosen: (() -> Void)?
     var onListening: ((Bool) -> Void)?
     var onLanguageChanged: (() -> Void)?
+    /// The window was closed; the app keeps running.
+    var onClosed: (() -> Void)?
     private let onRefresh: () -> Void
 
     private(set) var tab = Tab.wallpaper
@@ -741,7 +743,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     func windowDidDeminiaturize(_ notification: Notification) { refreshActivity() }
     func windowWillClose(_ notification: Notification) {
         if NSColorPanel.sharedColorPanelExists { NSColorPanel.shared.orderOut(nil) }
-        DispatchQueue.main.async { [weak self] in self?.refreshActivity() }
+        DispatchQueue.main.async { [weak self] in self?.refreshActivity(); self?.onClosed?() }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

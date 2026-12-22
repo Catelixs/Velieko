@@ -91,8 +91,10 @@ The wallpapers that come with Velieko are not covered by that licence:
 | Aurora, Blue Planet | [NASA, Expedition 67-68](https://images.nasa.gov/details/jsc2023m000111_Earth_in_4K_Space_Station_Expedition_67_68_Edition) | [NASA media, not copyrighted](https://www.nasa.gov/nasa-brand-center/images-and-media/) |
 | Sunrise Lake | [Glacier National Park (NPS)](https://commons.wikimedia.org/wiki/File:Sunrise_at_Swiftcurrent_Lake_%2826145798446%29.webm) | Public domain |
 | Waterfall | [Leonhard Lenz](https://commons.wikimedia.org/wiki/File:Geroldsauer_Wasserfall_2020-03-13.webm) | CC0 |
-| Grand Canyon | [Grand Canyon National Park (NPS)](https://commons.wikimedia.org/wiki/File:B-roll_Video_-_Time-lapse_of_Clouds_over_the_Canyon_-_November_20,_2025_%2855087231001%29.webm) | Public domain |
+| Grand Canyon | [Grand Canyon National Park (NPS)](https://commons.wikimedia.org/wiki/File:B-roll_Video_-_Time-lapse_of_Clouds_over_the_Canyon_-_November_20,_2025_%2855087231001%29.webm) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (also marked as public domain, as a work of the US government) |
 
 Mountain Day and Space are drawn by Velieko itself and are part of the code.
+
+The weather comes from [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://open-meteo.com/en/licence)), and towns are found with place names from [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
 The videos were cropped, made lighter and turned into seamless loops. NASA and the National Park Service have nothing to do with Velieko and do not endorse it.

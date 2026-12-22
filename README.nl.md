@@ -57,7 +57,7 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 
 ## Privacy
 
-Geen account, geen advertenties, geen tracking. Je video's en foto's blijven op je Mac; de plek waar een foto is gemaakt, gaat niet mee in de kopie die Velieko bewaart. Velieko kijkt één keer per dag op GitHub of er een nieuwe versie is; dat kun je uitzetten. Hij installeert die alleen als je op **Nu bijwerken** klikt. Verder gaat de app alleen online als jij een gedeelde link opent.
+Geen account, geen advertenties, geen tracking. Je video's en foto's blijven op je Mac; de plek waar een foto is gemaakt, gaat niet mee in de kopie die Velieko bewaart. Velieko kijkt één keer per dag op GitHub of er een nieuwe versie is; dat kun je uitzetten. Hij installeert die alleen als je op **Nu bijwerken** klikt. Zet je het weer aan, dan vraagt Velieko [Open-Meteo](https://open-meteo.com) om het weer in de plaats die je hebt ingetypt; verder wordt er niets meegestuurd. Verder gaat de app alleen online als jij een gedeelde link opent.
 
 ## Verwijderen
 
@@ -88,8 +88,10 @@ De meegeleverde wallpapers vallen daar niet onder:
 | Poollicht, Blauwe planeet | [NASA, Expedition 67-68](https://images.nasa.gov/details/jsc2023m000111_Earth_in_4K_Space_Station_Expedition_67_68_Edition) | [NASA-media, geen auteursrecht](https://www.nasa.gov/nasa-brand-center/images-and-media/) |
 | Bergmeer | [Glacier National Park (NPS)](https://commons.wikimedia.org/wiki/File:Sunrise_at_Swiftcurrent_Lake_%2826145798446%29.webm) | Publiek domein |
 | Waterval | [Leonhard Lenz](https://commons.wikimedia.org/wiki/File:Geroldsauer_Wasserfall_2020-03-13.webm) | CC0 |
-| Grand Canyon | [Grand Canyon National Park (NPS)](https://commons.wikimedia.org/wiki/File:B-roll_Video_-_Time-lapse_of_Clouds_over_the_Canyon_-_November_20,_2025_%2855087231001%29.webm) | Publiek domein |
+| Grand Canyon | [Grand Canyon National Park (NPS)](https://commons.wikimedia.org/wiki/File:B-roll_Video_-_Time-lapse_of_Clouds_over_the_Canyon_-_November_20,_2025_%2855087231001%29.webm) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.nl) (ook gemarkeerd als publiek domein, als werk van de Amerikaanse overheid) |
 
 Bergdag en Space worden door Velieko zelf getekend en horen bij de code.
+
+Het weer komt van [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://open-meteo.com/en/licence)), en plaatsen worden gevonden met plaatsnamen van [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.nl)).
 
 De video's zijn bijgesneden, lichter gemaakt en tot naadloze lussen verwerkt. NASA en de National Park Service hebben niets met Velieko te maken en bevelen het niet aan.
