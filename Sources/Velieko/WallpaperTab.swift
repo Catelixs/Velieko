@@ -436,7 +436,9 @@ final class WallpaperTab: NSView {
         guard let (url, video) = paintable, let window = host.window else { return }
         let screen = CGSize(width: screenShape * 1000, height: 1000)
         FrontEditor.open(url, video: video, clock: host.draft.clock, screen: screen, on: window) { [weak self] in
-            self?.host.change(refresh: true) { _ in }
+            // Painted to stand behind it: then the clock should, like the editor showed.
+            guard let self else { return }
+            if self.host.draft.clock.isBehind { self.host.change(refresh: true) { _ in } } else { self.host.change(refresh: true) { $0.clock.isBehind = true } }
         }
     }
 

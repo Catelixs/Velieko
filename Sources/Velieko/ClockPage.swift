@@ -258,7 +258,7 @@ extension WallpaperTab {
             var clock = idea
             let now = $0.clock
             (clock.isOn, clock.showsDate, clock.showsWeather, clock.showsBattery, clock.town) = (now.isOn, now.showsDate, now.showsWeather, now.showsBattery, now.town)
-            (clock.hours, clock.showsSeconds, clock.dateForm, clock.moves) = (now.hours, now.showsSeconds, now.dateForm, now.moves)
+            (clock.hours, clock.showsSeconds, clock.dateForm, clock.moves, clock.dateBehind) = (now.hours, now.showsSeconds, now.dateForm, now.moves, now.dateBehind)
             $0.clock = clock
         }
     }

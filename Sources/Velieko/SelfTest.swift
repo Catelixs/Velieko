@@ -1182,16 +1182,22 @@ final class SelfTest {
         check(editor.isAutomaticForTest && editor.coverageForTest(at: sky) < 0.1, "starts with what Velieko found: sky is free")
         editor.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
         check(editor.coverageForTest(at: sky) > 0.9 && !editor.isAutomaticForTest, "painted in front")
+        editor.paintForTest(from: CGPoint(x: 0.5, y: 0.93), to: CGPoint(x: 0.5, y: 0.93), erasing: true)
+        check(editor.coverageForTest(at: sky) < 0.1 && editor.coverageForTest(at: CGPoint(x: 0.42, y: 0.93)) > 0.9, "erased in the middle only")
+        editor.undoForTest()
         editor.undoForTest()
         check(editor.coverageForTest(at: sky) < 0.1 && editor.isAutomaticForTest, "undo")
         editor.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
         editor.finishForTest(saving: false)
         wait(0.3)
         check(FrontEditor.shown == nil && !FrontEdits.has(url), "cancel keeps nothing")
+        flip("clockBehind")
+        check(host.draft.clock.isBehind == false, "clock in front before painting")
         guard let again = open() else { return check(false, "editor opens again") }
         again.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
         again.finishForTest(saving: true)
         wait(3) { self.texts().contains(L("Behind your own foreground")) }
+        check(host.draft.clock.isBehind, "painting puts the clock behind again")
         check(FrontEdits.has(url) && texts().contains(L("Behind your own foreground")), "own foreground saved: \(FrontEdits.has(url)) \(texts().filter { $0.contains("ehind") || $0.contains("front") })")
         let index = (try? Data(contentsOf: FrontEdits.folder.appendingPathComponent("index.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         check((index?["fronts"] as? [String: String])?[FrontEdits.key(url)] != nil, "listed for Widiko")

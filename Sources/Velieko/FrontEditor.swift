@@ -261,7 +261,8 @@ final class FrontEditor: NSObject, NSWindowDelegate {
                 guard let picture = video.map({ Self.moment(url, from: $0.trimStart, to: $0.trimEnd) }) ?? TemplateImages.picture(url, pixels: 1600) else { return nil }
                 // The picture right away; looking what is in front takes a moment.
                 DispatchQueue.main.async { self?.canvas.preview(picture) }
-                return (picture, video == nil ? PhotoLayers.automaticFront(picture) : nil)
+                // The same size as the window looks at, so "what Velieko found" is the same answer.
+                return (picture, video == nil ? TemplateImages.picture(url, pixels: 1024).flatMap(PhotoLayers.automaticFront) : nil)
             }
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -451,10 +452,10 @@ final class FrontCanvas: NSView {
         CATransaction.commit()
     }
 
-    /// White where it stands in front, as `FrontEdits` keeps it.
     /// Part of the picture falls off the screen.
     var hasEdges: Bool { outside.path != nil }
 
+    /// White where it stands in front, as `FrontEdits` keeps it.
     func result() -> CGImage? {
         guard let mask, let image = mask.makeImage() else { return nil }
         let area = CGRect(x: 0, y: 0, width: mask.width, height: mask.height)
