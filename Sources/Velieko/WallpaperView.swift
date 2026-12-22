@@ -11,6 +11,8 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     private let frontLayer = CALayer()
     private var sharpPicture: CGImage?
     private var isCutting = false
+    /// Goes up when the user paints the front again, so an older cut is not used.
+    private var cutRound = 0
     private(set) var layers: PhotoLayers?
     struct Palette {
         let a: [NSColor]
@@ -67,6 +69,7 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     }
 
     private func commonSetup() {
+        NotificationCenter.default.addObserver(self, selector: #selector(frontChanged(_:)), name: FrontEdits.changed, object: nil)
         wantsLayer = true
         layer?.masksToBounds = true
         setupLayers()
@@ -293,13 +296,37 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     private func cutOutIfNeeded() {
         guard layers == nil, !isCutting, template.depth || wantsBehind, let url = template.photo, let photo = sharpPicture else { return }
         isCutting = true
+        let round = cutRound
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let layers = PhotoLayers.make(url, photo)
             DispatchQueue.main.async {
-                self?.layers = layers // stays nil without a clear figure, and is not tried again
-                self?.showLayers()
+                guard let self, round == self.cutRound else { return }
+                self.layers = layers // stays nil without a clear figure, and is not tried again
+                if layers == nil { self.showWithoutFront() }
+                self.showLayers()
             }
         }
+    }
+
+    /// The user painted what stands in front: cut again. The old cut stays until the new one is ready.
+    @objc private func frontChanged(_ note: Notification) {
+        guard let url = template.photo, note.object as? String == FrontEdits.key(url) else { return }
+        cutRound += 1
+        isCutting = false
+        let old = layers
+        layers = nil
+        cutOutIfNeeded()
+        // Nothing to cut now: show the photo without a front.
+        if !isCutting, old != nil { showWithoutFront() }
+    }
+
+    private func showWithoutFront() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        frontHolder.isHidden = true
+        frontLayer.contents = nil
+        if template.depth, let sharpPicture { imageLayer.contents = sharpPicture }
+        CATransaction.commit()
     }
 
     private func showLayers() {

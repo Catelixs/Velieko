@@ -13,11 +13,13 @@ struct PhotoLayers {
     private static let mostFigures = 6
     private static let context = CIContext()
     private static let lock = NSLock()
-    enum Front { case figure, landscape, nothing }
+    /// `own`: what the user painted in `FrontEditor`.
+    enum Front { case figure, landscape, own, nothing }
     private static var known: [String: Front] = [:]
 
     /// What is in front in a photo; answers on the main thread.
     static func front(of url: URL, _ answer: @escaping (Front) -> Void) {
+        if FrontEdits.has(url) { return answer(.own) }
         if let known = remembered(url) { return answer(known) }
         DispatchQueue.global(qos: .userInitiated).async {
             let photo = TemplateImages.picture(url, pixels: 1024)
@@ -34,7 +36,8 @@ struct PhotoLayers {
     static func make(_ url: URL, _ photo: CGImage) -> PhotoLayers? {
         // The answer that the window shows and what the wallpaper does stay the same.
         let kind = remembered(url)
-        guard kind != .nothing, let front = (kind == .landscape ? nil : cutOut(photo)) ?? (kind == .figure ? nil : underSky(photo)) else { return nil }
+        let own = FrontEdits.front(of: photo, for: url)
+        guard let front = own ?? (kind == .nothing ? nil : (kind == .landscape ? nil : cutOut(photo)) ?? (kind == .figure ? nil : underSky(photo))) else { return nil }
         let image = CIImage(cgImage: photo), figure = CIImage(cgImage: front), area = image.extent, side = max(area.width, area.height)
         // A little wider than the figure: its soft edge has to go as well.
         let hole = figure.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0, y: 0, z: 0, w: 1), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 1),
@@ -52,8 +55,8 @@ struct PhotoLayers {
     }
 
     /// What a clock behind the figure or the landscape is not covered by; `nil` when nothing is in front.
-    static func free(_ photo: CGImage) -> CGImage? {
-        guard let front = cutOut(photo) ?? underSky(photo) else { return nil }
+    static func free(_ photo: CGImage, of url: URL) -> CGImage? {
+        guard let front = FrontEdits.front(of: photo, for: url) ?? automaticFront(photo) else { return nil }
         let area = CGRect(x: 0, y: 0, width: photo.width, height: photo.height)
         return ClockDrawing.picture(area.size, 1) { context in
             context.fill(area)
@@ -61,6 +64,9 @@ struct PhotoLayers {
             context.draw(front, in: area)
         }
     }
+
+    /// What Velieko finds in front itself: the figure, or else the landscape.
+    static func automaticFront(_ photo: CGImage) -> CGImage? { cutOut(photo) ?? underSky(photo) }
 
     /// The photo without its sky.
     private static func underSky(_ photo: CGImage) -> CGImage? {
@@ -152,7 +158,8 @@ enum DepthHelp {
                              example(false, L("Does not work well"), L("Busy pictures, games, and videos in which the camera moves: your Mac can't tell what is in front."))])
         both.alignment = .top
         both.spacing = 18
-        let page = Form.column([both, Form.note(L("In a video only the landscape can be in front, not people who move."))], spacing: 12)
+        let page = Form.column([both, Form.note(L("In a video only the landscape can be in front, not people who move.")),
+                                Form.note(L("Not quite right? Click Adjust… and paint it yourself."))], spacing: 12)
         let holder = NSView()
         holder.addSubview(page)
         page.pin(to: holder, inset: 16)

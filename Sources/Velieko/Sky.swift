@@ -317,7 +317,19 @@ enum VideoSky {
     private static var known: [String: Bool] = [:]
 
     /// The answer comes on the main thread; `nil` without a clear sky.
+    /// What the user painted in `FrontEditor` comes first.
     static func find(_ url: URL, from start: Double, to end: Double, _ answer: @escaping (CGImage?) -> Void) {
+        if FrontEdits.has(url) {
+            return queue.async {
+                let own = FrontEdits.sky(for: url)
+                DispatchQueue.main.async { answer(own) }
+            }
+        }
+        automatic(url, from: start, to: end, answer)
+    }
+
+    /// Only what Velieko finds itself.
+    static func automatic(_ url: URL, from start: Double, to end: Double, _ answer: @escaping (CGImage?) -> Void) {
         let name = key(url, start, end)
         queue.async {
             let mask = autoreleasepool { mask(name, url, start, end) }
@@ -330,6 +342,7 @@ enum VideoSky {
 
     /// Whether there is one; right away when that is known.
     static func exists(_ url: URL, from start: Double, to end: Double, _ answer: @escaping (Bool) -> Void) {
+        if FrontEdits.has(url) { return answer(true) }
         if let known = known[key(url, start, end)] { return answer(known) }
         find(url, from: start, to: end) { answer($0 != nil) }
     }

@@ -130,7 +130,7 @@ final class WallpaperTab: NSView {
             shownHeader = headerKey
             fillHeader(draft)
         }
-        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(draft.clock)|\(showsClock)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")"
+        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(draft.clock)|\(showsClock)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")|\(FrontEdits.version)"
         if key != shownOptions {
             shownOptions = key
             buildOptions()
@@ -410,7 +410,34 @@ final class WallpaperTab: NSView {
             toggle?.setAccessibilityLabel(text)
             name?.textColor = found ? .labelColor : .secondaryLabelColor
         }
-        return Form.row([name, DepthHelp.button(), Form.spacer(), toggle])
+        var views: [NSView] = [name, DepthHelp.button(), Form.spacer()]
+        if let edit = frontEditButton() { views.append(edit) }
+        return Form.row(views + [toggle])
+    }
+
+    /// The wallpaper that can be painted in `FrontEditor`: an own photo or a video.
+    private var paintable: (url: URL, video: VideoItem?)? {
+        if let movie = shownContent.movie { return (URL(fileURLWithPath: movie.path), movie) }
+        if let item = host.pickedVideo, item.isPhoto, item.fileExists { return (URL(fileURLWithPath: item.path), nil) }
+        return nil
+    }
+
+    private func frontEditButton() -> NSButton? {
+        guard paintable != nil else { return nil }
+        let button = Form.button("frontEdit", L("Adjust…")) { [weak self] _ in self?.openFrontEditor() }
+        button.controlSize = .small
+        button.font = Look.font(11)
+        button.toolTip = L("Paint yourself what stands in front of the clock")
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return button
+    }
+
+    func openFrontEditor() {
+        guard let (url, video) = paintable, let window = host.window else { return }
+        let screen = CGSize(width: screenShape * 1000, height: 1000)
+        FrontEditor.open(url, video: video, clock: host.draft.clock, screen: screen, on: window) { [weak self] in
+            self?.host.change(refresh: true) { _ in }
+        }
     }
 
     var shownContent: WallpaperSettings.Content { host.draft.content(of: host.picked) ?? host.draft.mainContent }
@@ -420,9 +447,11 @@ final class WallpaperTab: NSView {
         let landscape = L("Behind the landscape"), nothing = L("Nothing clear to stand behind")
         show(false, L("Looking what is in front…"))
         if let movie = shownContent.movie {
-            VideoSky.exists(URL(fileURLWithPath: movie.path), from: movie.trimStart, to: movie.trimEnd) { show($0, $0 ? landscape : nothing) }
+            let url = URL(fileURLWithPath: movie.path)
+            if FrontEdits.has(url) { return show(true, L("Behind your own foreground")) }
+            VideoSky.exists(url, from: movie.trimStart, to: movie.trimEnd) { show($0, $0 ? landscape : nothing) }
         } else if let item = host.pickedVideo, item.isPhoto, item.fileExists {
-            PhotoLayers.front(of: URL(fileURLWithPath: item.path)) { show($0 != .nothing, $0 == .figure ? L("Behind the figure") : $0 == .landscape ? landscape : nothing) }
+            PhotoLayers.front(of: URL(fileURLWithPath: item.path)) { show($0 != .nothing, $0 == .figure ? L("Behind the figure") : $0 == .landscape ? landscape : $0 == .own ? L("Behind your own foreground") : nothing) }
         } else {
             show(false, nothing)
         }

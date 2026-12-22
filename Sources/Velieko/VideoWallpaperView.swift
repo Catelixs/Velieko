@@ -54,6 +54,22 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         Self.all.add(self)
         #endif
         setupPlayer()
+        NotificationCenter.default.addObserver(self, selector: #selector(frontChanged(_:)), name: FrontEdits.changed, object: nil)
+    }
+
+    /// The user painted what stands in front: look again.
+    @objc private func frontChanged(_ note: Notification) {
+        guard note.object as? String == FrontEdits.key(original) else { return }
+        sky = nil
+        isLooking = false
+        showSky()
+        let style = clock.style
+        guard style.goesBehind else { return }
+        isLooking = true
+        VideoSky.find(original, from: trimStart, to: trimEnd) { [weak self] mask in
+            self?.sky = mask
+            self?.showSky()
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

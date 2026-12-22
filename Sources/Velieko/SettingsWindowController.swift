@@ -536,6 +536,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             settings.pinSystemPlaces()
         }
         reloadFromStore()
+        FrontEdits.forget(URL(fileURLWithPath: item.path))
         store.removeFile(for: item)
         scheduleRefresh()
         setStatus(L("Removed"))

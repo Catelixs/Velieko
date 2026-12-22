@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -1146,6 +1146,93 @@ final class SelfTest {
             }
         }
     }
+
+    /// Painting what stands in front, for a photo and for a video.
+    private func testFront() {
+        tab(0)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("front\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let hills = folder.appendingPathComponent("Hills.jpg"), moment = AVAssetImageGenerator(asset: AVURLAsset(url: TemplateImages.videoURL(forName: "sunrise-lake")!))
+        if let image = try? moment.copyCGImage(at: CMTime(seconds: 3, preferredTimescale: 600), actualTime: nil) {
+            try? NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:])?.write(to: hills)
+        }
+        host.importVideos([hills])
+        wait(5) { self.host.pickedVideo?.title == "Hills" }
+        guard let item = host.pickedVideo, item.title == "Hills" else { return check(false, "photo imported") }
+        let url = URL(fileURLWithPath: item.path)
+        if !host.draft.clock.isOn { flip("clock") }
+        press("clockOptions")
+        clockPage(.more)
+        wait(25) { self.texts().contains(L("Behind the landscape")) }
+        check(control("frontEdit", NSButton.self) != nil && texts().contains(L("Behind the landscape")), "adjust button next to behind: \(texts().filter { $0.contains("ehind") || $0.contains("front") })")
+        func open() -> FrontEditor? {
+            press("frontEdit")
+            wait(25) { FrontEditor.shown?.isReady == true }
+            return FrontEditor.shown?.isReady == true ? FrontEditor.shown : nil
+        }
+        guard let editor = open() else { return check(false, "editor opens") }
+        // For a look at it: `FRONTLOOK=seconds`.
+        if let seconds = ProcessInfo.processInfo.environment["FRONTLOOK"].flatMap(Double.init) {
+            editor.paintForTest(from: CGPoint(x: 0.62, y: 0.55), to: CGPoint(x: 0.75, y: 0.62))
+            wait(seconds)
+            editor.undoForTest()
+        }
+        let sky = CGPoint(x: 0.5, y: 0.93)
+        check(editor.isAutomaticForTest && editor.coverageForTest(at: sky) < 0.1, "starts with what Velieko found: sky is free")
+        editor.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
+        check(editor.coverageForTest(at: sky) > 0.9 && !editor.isAutomaticForTest, "painted in front")
+        editor.undoForTest()
+        check(editor.coverageForTest(at: sky) < 0.1 && editor.isAutomaticForTest, "undo")
+        editor.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
+        editor.finishForTest(saving: false)
+        wait(0.3)
+        check(FrontEditor.shown == nil && !FrontEdits.has(url), "cancel keeps nothing")
+        guard let again = open() else { return check(false, "editor opens again") }
+        again.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
+        again.finishForTest(saving: true)
+        wait(3) { self.texts().contains(L("Behind your own foreground")) }
+        check(FrontEdits.has(url) && texts().contains(L("Behind your own foreground")), "own foreground saved: \(FrontEdits.has(url)) \(texts().filter { $0.contains("ehind") || $0.contains("front") })")
+        let index = (try? Data(contentsOf: FrontEdits.folder.appendingPathComponent("index.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        check((index?["fronts"] as? [String: String])?[FrontEdits.key(url)] != nil, "listed for Widiko")
+        var photoView: WallpaperView? { preview?.content as? WallpaperView }
+        wait(8) { photoView?.layers != nil && photoView?.clockIsBehind == true }
+        check(photoView?.clockIsBehind == true, "preview uses it")
+        guard let third = open() else { return check(false, "editor opens a third time") }
+        check(!third.isAutomaticForTest && third.coverageForTest(at: sky) > 0.9, "opens with the own painting")
+        third.startOverForTest()
+        check(third.isAutomaticForTest && third.coverageForTest(at: sky) < 0.1, "start over")
+        third.finishForTest(saving: true)
+        wait(3) { self.texts().contains(L("Behind the landscape")) }
+        check(!FrontEdits.has(url) && texts().contains(L("Behind the landscape")), "back to what Velieko finds")
+        // Gone with the photo.
+        let fourth = open()
+        fourth?.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
+        fourth?.finishForTest(saving: true)
+        check(FrontEdits.has(url), "painted again: \(fourth != nil) \(FrontEditor.shown == nil)")
+        host.remove(item)
+        wait()
+        check(!FrontEdits.has(url), "removed with the photo")
+        // A video: nothing clear in front, painted by hand.
+        click(card(.template("aurora")), "aurora")
+        wait(10) { !self.texts().contains(L("Looking what is in front…")) }
+        guard let movie = shownContent?.movie else { return check(false, "aurora is a video") }
+        let video = URL(fileURLWithPath: movie.path)
+        guard let painter = open() else { return check(false, "editor opens for a video") }
+        painter.paintForTest(from: CGPoint(x: 0, y: 0.1), to: CGPoint(x: 1, y: 0.1))
+        painter.finishForTest(saving: true)
+        var videoView: VideoWallpaperView? { preview?.content as? VideoWallpaperView }
+        wait(8) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true && videoView?.clockIsBehind == true }
+        check(control("clockBehind", NSSwitch.self)?.isEnabled == true && videoView?.clockIsBehind == true, "video: behind what was painted")
+        if let last = open() {
+            last.startOverForTest()
+            last.finishForTest(saving: true)
+        }
+        wait(8) { videoView?.clockIsBehind == false }
+        check(!FrontEdits.has(video) && videoView?.clockIsBehind == false, "video: back to nothing in front")
+    }
+
+    private var shownContent: WallpaperSettings.Content? { host.draft.content(of: host.picked) }
 
     /// A video with a still camera and a clear sky, and one without. Leaves the options of the clock open.
     private func testSky() {

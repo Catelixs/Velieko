@@ -228,7 +228,7 @@ extension WallpaperTab {
         if let photo = content.video, photo.isPhoto {
             return finish {
                 guard let picture = TemplateImages.picture(URL(fileURLWithPath: photo.path), pixels: 1024) else { return ([], nil) }
-                return ([picture], PhotoLayers.free(picture))
+                return ([picture], PhotoLayers.free(picture, of: URL(fileURLWithPath: photo.path)))
             }
         }
         // An own video that is gone.
@@ -247,7 +247,7 @@ extension WallpaperTab {
     /// Another wallpaper, or a longer line: then other ideas suit.
     private var matchKey: String {
         let clock = host.draft.clock
-        return "\(host.picked)|\(screenShape)|\(shownContent.video.map { "\($0.trimStart)|\($0.trimEnd)" } ?? "")|\(clock.showsDate)|\(clock.dateForm)|\(clock.showsWeather)|\(clock.showsBattery)|\(clock.hours)|\(clock.showsSeconds)|\(Widiko.areas)"
+        return "\(host.picked)|\(screenShape)|\(shownContent.video.map { "\($0.trimStart)|\($0.trimEnd)" } ?? "")|\(clock.showsDate)|\(clock.dateForm)|\(clock.showsWeather)|\(clock.showsBattery)|\(clock.hours)|\(clock.showsSeconds)|\(Widiko.areas)|\(FrontEdits.version)"
     }
 
     private func showIdea(_ index: Int) {
