@@ -130,7 +130,7 @@ final class WallpaperTab: NSView {
             shownHeader = headerKey
             fillHeader(draft)
         }
-        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(draft.clock)|\(showsClock)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")|\(FrontEdits.version)"
+        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(draft.clock)|\(showsClock)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")|\(FrontEdits.version)|\(draft.rotationEnabled && draft.rotationByDayPart)|\(draft.skipped.count)"
         if key != shownOptions {
             shownOptions = key
             buildOptions()
@@ -367,6 +367,7 @@ final class WallpaperTab: NSView {
                 rows += [Form.row([Form.text(L("Lock screen black or wrong?"), size: 12, secondary: true), still, Form.spacer()])]
             }
         }
+        if showsOptions, let video, let when = whenRow(video) { rows.append(when) }
         if showsOptions { rows.append(clockRow()) }
         let line = Form.row([subtitle, Form.spacer()])
         if isOn, !host.draft.isEverywhere(host.picked) {
@@ -505,6 +506,18 @@ final class WallpaperTab: NSView {
     }
 
     private let percent = { (value: Double) -> String in value == 0 ? L("Off") : "\(Int((value * 100).rounded()))%" }
+
+    /// By time of day: when this one comes. Only for those that take turns.
+    private func whenRow(_ item: VideoItem) -> NSView? {
+        let draft = host.draft
+        guard host.canTakeTurns, draft.rotationEnabled, draft.rotationByDayPart, !draft.skipped.contains(item.id) else { return nil }
+        let choices = DayChoice.allCases
+        let row = Form.menu("when", L("When"), choices.map(\.label), selected: choices.firstIndex(of: item.when) ?? 0) { [weak self] index in
+            self?.edit(item) { $0.when = choices[index] }
+        }
+        row.toolTip = L("Automatic: Velieko looks at how light it is. Or choose yourself when it comes.")
+        return row
+    }
 
     private func photoOptions(_ item: VideoItem) -> [NSView] {
         let effects = TemplateAnimation.forPhotos, percent = percent

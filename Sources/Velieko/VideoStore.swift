@@ -171,6 +171,8 @@ struct VideoItem: Codable, Identifiable, Equatable {
     var zooms = true
     /// The figure and the background move apart, along with the mouse.
     var depth = false
+    /// When it comes with "By time of day"; automatic goes by how light it is.
+    var when = DayChoice.automatic
 
     /// Photos are kept as JPEG, see `importPhoto`.
     var isPhoto: Bool { path.lowercased().hasSuffix(".jpg") }
@@ -200,6 +202,37 @@ extension VideoItem {
         amount = min(max((try? c.decode(Double.self, forKey: .amount)) ?? 1, 0.2), 2)
         zooms = (try? c.decode(Bool.self, forKey: .zooms)) ?? true
         depth = (try? c.decode(Bool.self, forKey: .depth)) ?? false
+        when = (try? c.decode(DayChoice.self, forKey: .when)) ?? .automatic
+    }
+}
+
+/// The parts of the day a wallpaper comes in, with "By time of day".
+enum DayChoice: String, Codable, CaseIterable {
+    case automatic, morning, afternoon, evening, night, daytime, dark
+
+    /// `nil`: Velieko decides by how light the wallpaper is.
+    var parts: Set<DayPart>? {
+        switch self {
+        case .automatic: return nil
+        case .morning: return [.morning]
+        case .afternoon: return [.afternoon]
+        case .evening: return [.evening]
+        case .night: return [.night]
+        case .daytime: return [.morning, .afternoon]
+        case .dark: return [.evening, .night]
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .automatic: return L("Automatic")
+        case .morning: return L("Morning")
+        case .afternoon: return L("Afternoon")
+        case .evening: return L("Evening")
+        case .night: return L("Night")
+        case .daytime: return L("By day")
+        case .dark: return L("Evening and night")
+        }
     }
 }
 
@@ -291,7 +324,8 @@ struct WallpaperSettings: Codable {
     var quality = Quality()
 
     subscript(situation: Situation) -> Reaction {
-        get { reactions[situation.rawValue] ?? situation.standard }
+        // Low Power Mode does what you chose for the battery, until you choose for it yourself.
+        get { reactions[situation.rawValue] ?? (situation == .lowPower ? self[.battery] : situation.standard) }
         set { reactions[situation.rawValue] = newValue }
     }
 

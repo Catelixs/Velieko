@@ -41,8 +41,8 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 - **Eigen video's** als wallpaper: sleep ze in het venster en stel per video het volume, de snelheid, het begin en het einde in. Weghalen doe je met het prullenbakje op het plaatje.
 - **GIF's**: een bewegende GIF wordt een vloeiende video die rondgaat. Past hij niet bij je scherm, dan zie je hem heel, op een vervaagde kopie van zichzelf.
 - **Eigen foto's** met sneeuw, regen, lichtstralen, zwevend stof, mist of fonkelende sterren.
-- **Acht live sjablonen**, vrij te gebruiken: Bosweg, Bergdag (volgt je klok, van zonsopkomst tot sterrennacht), Poollicht, Blauwe planeet, Bergmeer, Waterval, Grand Canyon en Zwart gat.
-- **Afspeellijst voor het bureaublad**: zet **Wissel automatisch** aan en vink aan welke video's en foto's elkaar afwisselen. Kies **Per dagdeel** voor een lichtere wallpaper 's ochtends en 's middags en een donkerdere 's avonds en 's nachts. Met meer schermen vink je **Elk scherm** aan, dan toont elk scherm een andere.
+- **Elf live sjablonen**, vrij te gebruiken: Bosweg, Bergdag, Woestijnduinen, Kalme zee en Kleurgolven (deze vier volgen je klok, van zonsopkomst tot sterrennacht), Poollicht, Blauwe planeet, Bergmeer, Waterval, Grand Canyon en Zwart gat.
+- **Afspeellijst voor het bureaublad**: zet **Wissel automatisch** aan en vink aan welke video's en foto's elkaar afwisselen. Kies **Per dagdeel** voor een lichtere wallpaper 's ochtends en 's middags en een donkerdere 's avonds en 's nachts, of kies zelf bij **Wanneer** welke wanneer komt. Met meer schermen vink je **Elk scherm** aan, dan toont elk scherm een andere.
 - **Bureaublad, lockscreen en screensaver**: elk toont één wallpaper, dezelfde of een andere. Het plaatje in elke knop laat zien wat daar nu staat (bewegend lockscreen is experimenteel; blijft het stilstaan, dan zegt het paneel waarom en wat je kunt doen). macOS zet zelf het scherm uit, een paar seconden nadat je je Mac vergrendelt; druk op een toets en je wallpaper speelt verder.
 - **Klok achter je landschap**: de cijfers (en als je wilt ook de datum en het weer) staan achter de bergen, bomen of stad. Klopt het niet helemaal, klik dan op **Aanpassen…** en teken zelf wat vooraan staat.
 - **Meerdere schermen**, elk met een eigen wallpaper.
@@ -105,7 +105,7 @@ De meegeleverde wallpapers vallen daar niet onder:
 | Grand Canyon | [Grand Canyon National Park (NPS)](https://commons.wikimedia.org/wiki/File:B-roll_Video_-_Time-lapse_of_Clouds_over_the_Canyon_-_November_20,_2025_%2855087231001%29.webm) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.nl) (ook gemarkeerd als publiek domein, als werk van de Amerikaanse overheid) |
 | Zwart gat | [NASA's Goddard Space Flight Center/Jeremy Schnittman](https://science.nasa.gov/svs/black-hole-accretion-disk-visualization) | [NASA-media, geen auteursrecht](https://science.nasa.gov/svs/svs-faq) |
 
-Bergdag wordt door Velieko zelf getekend en hoort bij de code.
+Bergdag, Woestijnduinen, Kalme zee en Kleurgolven worden door Velieko zelf getekend en horen bij de code.
 
 Het weer komt van [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://open-meteo.com/en/licence)), en plaatsen worden gevonden met plaatsnamen van [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.nl)).
 

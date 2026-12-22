@@ -44,8 +44,8 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 - **A clock on your desktop**: digital, with hands or in words, in any font on your Mac. Drag the clock and the date to where you want them, or set their exact place with sliders and numbers, and choose the size, thickness, colours, outline, glow and more, or let Velieko surprise you. The weather and your battery can stand next to the date. The digits can stand *behind* the mountains, trees or city in a video with a still camera and a clear sky, and in photos also behind one clear person, animal or thing (macOS 14 or newer). The date, weather and battery can go behind it as well. Not quite right? Click **Adjust…** and paint yourself what stands in front.
 - **Find match** (experiment): Velieko looks at the light, colours and calm places of your whole wallpaper, suggests clocks that suit it, and first checks that each one can be read. This happens on your Mac, nothing is sent anywhere.
 - **3D**: the clock and the wallpaper, or the figure and the background of a photo, move apart along with your mouse.
-- **Eight live templates**, free to use: Forest Road, Mountain Day (follows your clock, from sunrise to starry night), Aurora, Blue Planet, Sunrise Lake, Waterfall, Grand Canyon and Black Hole.
-- **Playlist for the desktop**: turn on **Switch automatically** and tick the videos and photos that take turns. Choose **By time of day** for a lighter wallpaper in the morning and afternoon and a darker one in the evening and at night. With more screens, tick **Every screen** and each screen shows another one.
+- **Eleven live templates**, free to use: Forest Road, Mountain Day, Desert Dunes, Calm Sea and Colour Waves (these four follow your clock, from sunrise to starry night), Aurora, Blue Planet, Sunrise Lake, Waterfall, Grand Canyon and Black Hole.
+- **Playlist for the desktop**: turn on **Switch automatically** and tick the videos and photos that take turns. Choose **By time of day** for a lighter wallpaper in the morning and afternoon and a darker one in the evening and at night, or set yourself under **When** which one comes when. With more screens, tick **Every screen** and each screen shows another one.
 - **Desktop, lock screen and screen saver**: each shows one wallpaper, the same or a different one. The picture in each button shows what is there now (the moving lock screen is experimental; if it stays still, the panel tells you why and how to fix it). macOS itself turns the display off a few seconds after you lock your Mac; press a key and your wallpaper plays on.
 - **Clock behind your landscape**: the numbers (and if you like the date and the weather too) stand behind the mountains, trees or city. Not quite right? Click **Customise…** and paint yourself what stands in front.
 - **Several screens**, each with its own wallpaper.
@@ -108,7 +108,7 @@ The wallpapers that come with Velieko are not covered by that licence:
 | Grand Canyon | [Grand Canyon National Park (NPS)](https://commons.wikimedia.org/wiki/File:B-roll_Video_-_Time-lapse_of_Clouds_over_the_Canyon_-_November_20,_2025_%2855087231001%29.webm) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (also marked as public domain, as a work of the US government) |
 | Black Hole | [NASA's Goddard Space Flight Center/Jeremy Schnittman](https://science.nasa.gov/svs/black-hole-accretion-disk-visualization) | [NASA media, not copyrighted](https://science.nasa.gov/svs/svs-faq) |
 
-Mountain Day is drawn by Velieko itself and is part of the code.
+Mountain Day, Desert Dunes, Calm Sea and Colour Waves are drawn by Velieko itself and are part of the code.
 
 The weather comes from [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://open-meteo.com/en/licence)), and towns are found with place names from [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 

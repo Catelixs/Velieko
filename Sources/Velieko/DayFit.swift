@@ -44,6 +44,18 @@ enum DayFit {
         return Array(sorted[place * count / 4 ..< (place + 1) * count / 4])
     }
 
+    /// The ones for `part`: those you set for it, and the automatic ones
+    /// whose lightness fits it among all of them. When nothing is meant for
+    /// it, the automatic ones (or else all) by lightness.
+    static func candidates(_ items: [VideoItem], for part: DayPart, lightness: (VideoItem) -> Double) -> [VideoItem] {
+        func sorted(_ list: [VideoItem]) -> [VideoItem] { list.sorted { (lightness($0), $0.id.uuidString) < (lightness($1), $1.id.uuidString) } }
+        let chosen = items.filter { $0.when.parts?.contains(part) == true }
+        let found = chosen + fitting(sorted(items), for: part).filter { $0.when.parts == nil }
+        guard found.isEmpty else { return found }
+        let automatic = items.filter { $0.when.parts == nil }
+        return fitting(sorted(automatic.isEmpty ? items : automatic), for: part)
+    }
+
     /// Measures what is not known yet, then answers on the main thread with a
     /// wallpaper for `part`; `current` stays when it fits. Never waits more
     /// than a few seconds: what could not be measured counts as halfway.
@@ -54,10 +66,9 @@ enum DayFit {
         func finish() {
             guard !answered else { return }
             answered = true
-            let sorted = items.sorted { (known[key($0)] ?? 0.5, $0.id.uuidString) < (known[key($1)] ?? 0.5, $1.id.uuidString) }
-            let candidates = fitting(sorted, for: part)
-            if let current, candidates.contains(where: { $0.id == current }) { return answer(items.first { $0.id == current }) }
-            answer(candidates.randomElement())
+            let found = candidates(items, for: part) { known[key($0)] ?? 0.5 }
+            if let current, found.contains(where: { $0.id == current }) { return answer(items.first { $0.id == current }) }
+            answer(found.randomElement())
         }
         guard left > 0 else { return finish() }
         for item in unknown {

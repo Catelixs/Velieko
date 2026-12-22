@@ -685,10 +685,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func restartRotationTimer() {
         let s = VideoStore.shared.settings
         let turns = s.rotationEnabled && s.mode == .video && s.onDesktop && s.turns.contains { $0.id != s.selectedVideo?.id }
-        // With the time of day, only a new part of the day starts over; a
-        // wallpaper you pick yourself stays until then.
+        // By time of day, only a new part of the day (or another choice of
+        // when they come) starts over; a wallpaper you pick yourself stays until then.
         let byDay = turns && s.rotationByDayPart
-        let wanted = !turns ? nil : byDay ? "day|\(DayPart.now.rawValue)" : "\(s.rotationIntervalMinutes)|\(s.selectedVideo?.id.uuidString ?? "")"
+        let wanted = !turns ? nil : byDay ? "day|\(DayPart.now.rawValue)|\(s.turns.map { "\($0.id)\($0.when.rawValue)" })" : "\(s.rotationIntervalMinutes)|\(s.selectedVideo?.id.uuidString ?? "")"
         guard wanted != rotationKey else { return }
         rotationKey = wanted
         rotationTimer?.invalidate()

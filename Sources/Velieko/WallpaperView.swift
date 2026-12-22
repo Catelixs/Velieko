@@ -215,6 +215,7 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
             return
         }
         if template.effect == .landscape {
+            landscape.scene = template.scene
             root.addSublayer(landscape)
             return
         }

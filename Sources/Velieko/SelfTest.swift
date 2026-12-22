@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("energy", testEnergy), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -256,8 +256,7 @@ final class SelfTest {
         func fits() -> Bool {
             let turns = saved.turns.filter(\.fileExists)
             guard turns.allSatisfy({ DayFit.lightnessForTest($0) != nil }) else { return false }
-            let sorted = turns.sorted { (DayFit.lightnessForTest($0)!, $0.id.uuidString) < (DayFit.lightnessForTest($1)!, $1.id.uuidString) }
-            return DayFit.fitting(sorted, for: .now).contains { $0.id == saved.selectedVideo?.id }
+            return DayFit.candidates(turns, for: .now) { DayFit.lightnessForTest($0)! }.contains { $0.id == saved.selectedVideo?.id }
         }
         wait(8, until: fits)
         check(fits(), "time of day: a wallpaper that fits \(DayPart.now) is shown")
@@ -265,6 +264,33 @@ final class SelfTest {
         check(Set(DayPart.allCases.map { DayFit.fitting(four, for: $0).first?.id }).count == 3
               && DayFit.fitting(Array(four.prefix(2)), for: .night).first?.id == four[0].id
               && DayFit.fitting(Array(four.prefix(2)), for: .afternoon).first?.id == four[1].id, "darkest at night, lightest in the afternoon")
+        // Choose yourself when one comes.
+        var a = four[0], b = four[1], c = four[2]
+        a.when = .night; b.when = .dark
+        let light: (VideoItem) -> Double = { $0.id == four[0].id ? 0.9 : $0.id == four[1].id ? 0.5 : 0.1 }
+        // The darkest automatic one fits the night too.
+        check(Set(DayFit.candidates([a, b, c], for: .night, lightness: light).map(\.id)) == [a.id, b.id, c.id]
+              && DayFit.candidates([a, b, c], for: .evening, lightness: light).map(\.id) == [b.id]
+              && DayFit.candidates([a, b, c], for: .afternoon, lightness: light).map(\.id) == [c.id], "own choice of when: night, evening, and the rest by day")
+        a.when = .morning; b.when = .morning; c.when = .morning
+        check(DayFit.candidates([a, b, c], for: .night, lightness: light).count == 1, "nothing meant for the night: still one is shown")
+        click(card(.video(saved.selectedVideo!.id)), "the one shown")
+        guard let whenMenu = control("when", NSPopUpButton.self) else { return check(false, "when: not found") }
+        check(whenMenu.numberOfItems == DayChoice.allCases.count && whenMenu.indexOfSelectedItem == 0, "when: automatic at first")
+        let shownID = saved.selectedVideo!.id
+        pick("when", DayChoice.allCases.firstIndex(of: .night)!)
+        check(host.draft.playlist.first { $0.id == shownID }?.when == .night, "when: night in the draft")
+        press("save")
+        check(saved.playlist.first { $0.id == shownID }?.when == .night, "when: night saved")
+        let others = saved.turns.filter { $0.id != shownID }
+        if DayPart.now != .night, !others.isEmpty {
+            wait(8) { saved.selectedVideo?.id != shownID }
+            check(saved.selectedVideo?.id != shownID, "when: a night one goes away by day")
+        }
+        click(card(.video(shownID)), "the night one")
+        pick("when", 0)
+        press("save")
+        check(saved.playlist.allSatisfy { $0.when == .automatic }, "when: automatic again")
         check(DayFit.lightness(of: TestPictures.flat(white: 1)) ?? 0 > 0.95 && DayFit.lightness(of: TestPictures.flat(white: 0)) ?? 1 < 0.05, "lightness of white and black")
         pick("rotationInterval", 2)
         check(!host.draft.rotationByDayPart && host.draft.rotationIntervalMinutes == 10 && control("rotationRandom", NSButton.self) != nil, "back to every 10 minutes")
@@ -471,10 +497,11 @@ final class SelfTest {
         let pause = PauseController.shared
         let light = Quality.Profile.battery.quality
         func lighter() -> Bool { pause.quality.height != 0 && pause.quality.height <= light.height && pause.quality.fps != 0 && pause.quality.fps <= light.fps }
-        // The test home keeps playing in the older situations; Low Power Mode is new.
-        check(saved[.lowPower] == .save && saved.reactions["lowPower"] == nil, "energy: Low Power Mode saves at first")
+        // The test home keeps playing on battery, so in Low Power Mode as well until chosen.
+        check(saved[.battery] == .keep && saved[.lowPower] == .keep && saved.reactions["lowPower"] == nil, "energy: Low Power Mode follows the battery")
+        check(WallpaperSettings()[.lowPower] == .save, "energy: new settings save in Low Power Mode")
         pause.refresh(force: true)
-        check(pause.isSaving == (PauseController.isLowPower || PauseController.macIsHot) && !pause.isPaused, "energy: lighter only in Low Power Mode or when hot")
+        check(pause.isSaving == PauseController.macIsHot && !pause.isPaused, "energy: only heat makes it lighter now")
         tab(2)
         if control("more", NSButton.self)?.title == L("More options") { press("more") }
         guard let menu = control("lowPower", NSPopUpButton.self) else { return check(false, "energy: no Low Power Mode menu") }
@@ -491,6 +518,30 @@ final class SelfTest {
         wait(1)
         check(!pause.isPaused && pause.isSaving == PauseController.macIsHot, "energy: keep playing")
         tab(0)
+    }
+
+    /// The drawn landscapes: they show something, and look different at night.
+    private func testDrawn() {
+        let size = CGSize(width: 320, height: 180)
+        for template in WallpaperTemplates.all where template.effect == .landscape && template.video == nil {
+            func picture(_ minute: Double) -> CGImage? {
+                let view = WallpaperView(frame: CGRect(origin: .zero, size: size), template: template)
+                view.show(minute: minute)
+                defer { view.stop() }
+                return view.snapshotImage(size: size)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            }
+            let day = picture(13 * 60).flatMap(DayFit.lightness), night = picture(1 * 60).flatMap(DayFit.lightness)
+            check(day != nil && night != nil && day! > night! + 0.15, "\(template.id): lighter by day (\(day ?? -1)) than at night (\(night ?? -1))")
+        }
+        tab(0)
+        for id in ["dunes", "calm-sea", "colour-waves"] {
+            click(card(.template(id)), id)
+            wait(2) { (self.preview?.content as? WallpaperView)?.diagnosticState()["template"] as? String == id }
+            check((preview?.content as? WallpaperView)?.diagnosticState()["template"] as? String == id, "\(id) in the preview")
+        }
+        press("save")
+        wait(3) { (self.desktop as? WallpaperView)?.diagnosticState()["template"] as? String == "colour-waves" }
+        check((desktop as? WallpaperView)?.diagnosticState()["template"] as? String == "colour-waves", "colour-waves on the desktop")
     }
 
     /// The screen comes back after sleep or the screen saver.

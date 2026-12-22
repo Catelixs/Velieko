@@ -119,6 +119,8 @@ struct WallpaperTemplate: Identifiable {
     /// Bundled loop (`Resources/LiveVideos/<name>.mp4`). The drawn effect is
     /// only used when that file cannot be played.
     var videoName: String? = nil
+    /// For `.landscape`: what it shows.
+    var scene = LandscapeStyle.mountains
 
     var title: String { L(name) }
     var hasPicture: Bool { imageName != nil || photo != nil }
@@ -193,6 +195,13 @@ enum WallpaperTemplates {
         ),
         WallpaperTemplate(id: "mountain-day", name: "Mountain Day", blurb: "From sunrise to starry night, along with your clock",
                           speed: 1, colors: loopPalette, effect: .landscape),
+        // Drawn by Velieko, so they are always sharp and belong to nobody else.
+        WallpaperTemplate(id: "dunes", name: "Desert Dunes", blurb: "Soft sand hills from sunrise to starry night",
+                          speed: 1, colors: loopPalette, effect: .landscape, scene: .dunes),
+        WallpaperTemplate(id: "calm-sea", name: "Calm Sea", blurb: "Gentle waves with the sun or moon on the water",
+                          speed: 1, colors: loopPalette, effect: .landscape, scene: .sea),
+        WallpaperTemplate(id: "colour-waves", name: "Colour Waves", blurb: "Flowing colours that change through the day",
+                          speed: 1, colors: loopPalette, effect: .landscape, scene: .waves),
         loop("aurora", "Aurora", "Northern lights seen from space"),
         loop("blue-planet", "Blue Planet", "Clouds and oceans from the space station"),
         loop("sunrise-lake", "Sunrise Lake", "A red mountain in still water"),
