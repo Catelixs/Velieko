@@ -161,6 +161,8 @@ struct WallpaperTemplate: Identifiable {
 enum WallpaperTemplates {
     /// Draws stars itself when its video is missing, so it always works.
     static let defaultID = "space"
+    /// Drawn by the app itself, with no file at all: used after failed starts.
+    static let safeID = "mountain-day"
 
     /// Styles from older versions and the one that replaces them, so saved
     /// settings and shared codes keep working.

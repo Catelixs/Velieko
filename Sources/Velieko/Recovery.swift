@@ -19,7 +19,8 @@ enum Recovery {
             NSLog("Recovery: %d failed starts, using the built-in wallpaper", failures)
             VideoStore.shared.update {
                 $0.mode = .animated
-                $0.templateID = WallpaperTemplates.defaultID
+                // Drawn, without a video: a start that keeps failing may be caused by video playback.
+                $0.templateID = WallpaperTemplates.safeID
                 $0.rotationEnabled = false
                 $0.perDisplay = false
                 $0.liveLockScreen = false
