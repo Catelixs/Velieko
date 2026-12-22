@@ -21,7 +21,7 @@ enum NuvikoFamily {
 
     private static let nuviko = App(name: "Nuviko", bundleID: "io.github.catelixs.nuviko", repository: "catelixs/Nuviko", symbol: "square.grid.2x2.fill",
                                     colours: (0x6C6BFF, 0xB04CF0), en: "Installs and updates all these apps with one click.",
-                                    nl: "Installeert en werkt al deze apps bij met één klik.", soon: true)
+                                    nl: "Installeert en werkt al deze apps bij met één klik.")
     private static let apps = [
         App(name: "Velieko", bundleID: "io.github.catelixs.velieko", repository: "catelixs/Velieko", symbol: "photo.on.rectangle.angled",
             colours: (0x3FA9F5, 0x7A4DFF), en: "Live wallpapers: your own videos and photos, with a clock.", nl: "Bewegende achtergronden: je eigen video's en foto's, met een klok."),

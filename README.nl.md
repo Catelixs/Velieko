@@ -44,6 +44,7 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 - **Acht live sjablonen**, vrij te gebruiken: Bosweg, Bergdag (volgt je klok, van zonsopkomst tot sterrennacht), Poollicht, Blauwe planeet, Bergmeer, Waterval, Grand Canyon en Zwart gat.
 - **Afspeellijst voor het bureaublad**: zet **Wissel automatisch** aan en vink aan welke video's en foto's elkaar afwisselen.
 - **Bureaublad, lockscreen en screensaver**: elk toont één wallpaper, dezelfde of een andere. Het plaatje in elke knop laat zien wat daar nu staat (bewegend lockscreen is experimenteel; blijft het stilstaan, dan zegt het paneel waarom en wat je kunt doen). macOS zet zelf het scherm uit, een paar seconden nadat je je Mac vergrendelt; druk op een toets en je wallpaper speelt verder.
+- **Klok achter je landschap**: de cijfers (en als je wilt ook de datum en het weer) staan achter de bergen, bomen of stad. Klopt het niet helemaal, klik dan op **Aanpassen…** en teken zelf wat vooraan staat.
 - **Meerdere schermen**, elk met een eigen wallpaper.
 - **Kwaliteit of batterij**: kies Batterij, Gebalanceerd of Kwaliteit, of stel zelf de scherpte en het aantal beelden per seconde in.
 - **Jouw regels**: dempen of pauzeren als je een andere app gebruikt, een andere app geluid maakt, een app het scherm vult, je op batterij werkt, het scherm vergrendeld is of je weg bent. Je kunt ook een regel maken voor één bepaalde app, zoals een game.
@@ -54,6 +55,19 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 - **Engels en Nederlands**, te kiezen bij Instellingen.
 
 <img src="docs/images/sjablonen-nl.jpg" alt="De sjablonen">
+
+## Meer apps
+
+Velieko hoort bij een familie van kleine, gratis apps voor je Mac. Ze hebben dezelfde stijl en werken samen.
+
+**Probeer [Nuviko](https://github.com/catelixs/Nuviko)** (bèta): daarmee installeer en update je ze allemaal met één klik, en na Nuviko zelf zie je de waarschuwing van macOS niet meer.
+
+| App | Wat het doet |
+|---|---|
+| [**Curviko**](https://github.com/catelixs/Curviko) | Maak je cursor van jezelf: eigen cursors, sporen, klikeffecten en een vriendje dat je muis volgt. |
+| [**Widiko**](https://github.com/catelixs/Widiko) | Widgets die je zelf ontwerpt: klokken, weer, agenda, foto's en meer. |
+| **Ikooniko** | Binnenkort: maak je iconen van jezelf: andere iconen, gekleurde mappen en pakketten voor je hele Mac. |
+| **Dockiko** | Binnenkort: maak je Dock van jezelf. |
 
 ## Privacy
 

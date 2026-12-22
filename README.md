@@ -47,6 +47,7 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 - **Eight live templates**, free to use: Forest Road, Mountain Day (follows your clock, from sunrise to starry night), Aurora, Blue Planet, Sunrise Lake, Waterfall, Grand Canyon and Black Hole.
 - **Playlist for the desktop**: turn on **Switch automatically** and tick the videos and photos that take turns.
 - **Desktop, lock screen and screen saver**: each shows one wallpaper, the same or a different one. The picture in each button shows what is there now (the moving lock screen is experimental; if it stays still, the panel tells you why and how to fix it). macOS itself turns the display off a few seconds after you lock your Mac; press a key and your wallpaper plays on.
+- **Clock behind your landscape**: the numbers (and if you like the date and the weather too) stand behind the mountains, trees or city. Not quite right? Click **Customise…** and paint yourself what stands in front.
 - **Several screens**, each with its own wallpaper.
 - **Quality or battery**: choose Battery, Balanced or Quality, or set the sharpness and frames per second yourself.
 - **Your rules**: mute or pause when you use another app, another app plays sound, an app fills the screen, you are on battery, the screen is locked or you are away. You can also set a rule for one particular app, such as a game.
@@ -62,7 +63,7 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 
 Velieko is part of a family of small, free apps for your Mac. They share one style and work together.
 
-**Coming soon: Nuviko.** It will install and update all of them with one click, and after Nuviko itself you don't see the macOS warning again.
+**Try [Nuviko](https://github.com/catelixs/Nuviko)** (beta): it installs and updates all of them with one click, and after Nuviko itself you don't see the macOS warning again.
 
 | App | What it does |
 |---|---|
