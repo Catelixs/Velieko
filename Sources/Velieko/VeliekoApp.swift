@@ -398,7 +398,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ("Aurora, Blue Planet", "NASA, Expedition 67-68", "https://www.nasa.gov/nasa-brand-center/images-and-media/", L("NASA media")),
             ("Sunrise Lake", "Glacier National Park (NPS)", "https://commons.wikimedia.org/wiki/File:Sunrise_at_Swiftcurrent_Lake_%2826145798446%29.webm", L("public domain")),
             ("Waterfall", "Leonhard Lenz", "https://commons.wikimedia.org/wiki/File:Geroldsauer_Wasserfall_2020-03-13.webm", "CC0"),
-            ("Grand Canyon", "Grand Canyon National Park (NPS)", "https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0")
+            ("Grand Canyon", "Grand Canyon National Park (NPS)", "https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0"),
+            ("Black Hole", "NASA's Goddard Space Flight Center/Jeremy Schnittman", "https://science.nasa.gov/svs/black-hole-accretion-disk-visualization", L("NASA media"))
         ] {
             add("\(name): \(maker), ")
             add(licence, link)

@@ -5,7 +5,7 @@ Een macOS-app die een geanimeerde achtergrond of je eigen video's als live wallp
 ## Wat zit erin
 
 - **Eerst zien, dan bewaren**: wat je kiest, zie (en hoor) je eerst in het voorbeeld. Pas bij **Save** verandert het bureaublad. Het voorbeeld staat stil als je het niet ziet.
-- **Sjablonen**: acht live wallpapers. Vijf naadloze videolussen zonder geluid in `Resources/LiveVideos/` (hooguit 1440p, 30 beelden per seconde, HEVC), de bewegende foto `Bosweg` en de getekende `Space` en `Mountain Day` (`LandscapeLayer`). Bronnen en licenties staan in de README. **Let op**: Pexels, Pixabay en Coverr verbieden losse wallpapers, dus gebruik die niet; CC0, publiek domein en NASA mogen wel.
+- **Sjablonen**: acht live wallpapers. Zes naadloze videolussen zonder geluid in `Resources/LiveVideos/` (hooguit 1440p, 30 beelden per seconde, HEVC), de bewegende foto `Bosweg` en de getekende `Mountain Day` (`LandscapeLayer`). `Zwart gat` heeft id `space`: zonder zijn video tekent hij sterren, zodat het standaardsjabloon altijd werkt. Bronnen en licenties staan in de README. **Let op**: Pexels, Pixabay en Coverr verbieden losse wallpapers, dus gebruik die niet; CC0, publiek domein en NASA mogen wel.
 - Vervallen sjablonen staan in `Resources/Oude sjablonen/`; instellingen en deelcodes die ze gebruiken, krijgen automatisch het best passende nieuwe sjabloon (`replacements` in `Templates.swift`).
 - **Geanimeerde visuals**: vloeiende Core Animation-gradiëntachtergrond, geschaald naar elk schermformaat.
 - **Videobibliotheek / playlist**: voeg meerdere video's toe (via de knop of door ze gewoon in het venster te **slepen**), kies de actieve video en verwijder ze weer. De app kopieert je video's naar `~/Library/Videos/Velieko`.
@@ -113,7 +113,7 @@ De app is nagekeken op onnodig CPU-, geheugen- en schijfgebruik:
 
 - **Beschadigde instellingen**: de app gebruikt de reservekopie `settings-backup.json` en bewaart het kapotte bestand als `settings-damaged.json`.
 - **Video speelt niet af**: de app probeert het nog één keer en toont daarna een geanimeerde wallpaper, zodat je geen zwart scherm krijgt.
-- **Twee keer achter elkaar gestopt vlak na het starten**: de app start veilig met het sjabloon Space. Bewegend lockscreen en screensaver gaan dan uit; je videolijst blijft staan.
+- **Twee keer achter elkaar gestopt vlak na het starten**: de app start veilig met het sjabloon Zwart gat (id `space`). Bewegend lockscreen en screensaver gaan dan uit; je videolijst blijft staan.
 - **Terug uit sluimer, vergrendeling of screensaver**: de app kijkt na 1,5 seconde of elke video echt loopt en start hem anders opnieuw (`DesktopWindowController.recover`). Wat tijdens de sluimer misging, telt niet mee als "video speelt niet af".
 - **Snel wisselen**: alleen de laatste keuze telt. De film voor lockscreen en screensaver wordt pas gemaakt als je 0,6 seconde niets anders kiest, en een plek van Apple wordt pas bezet als de film klaar is.
 - **Lockscreen of screensaver lukt niet**: de app probeert het nog twee keer en daarna opnieuw als het scherm terugkomt. Zolang het niet lukt staat dat onderin het venster; wat er stond blijft staan.

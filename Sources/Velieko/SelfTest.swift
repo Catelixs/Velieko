@@ -153,7 +153,7 @@ final class SelfTest {
         check(host.hasChanges && control("save", NSButton.self)?.isEnabled == true, "save is available")
         press("cancel")
         check(!host.hasChanges && host.draft.mode == before.mode && control("cancel", NSButton.self) == nil, "cancel restores")
-        for id in ["foto-forest", "space"] {
+        for id in ["foto-forest", "mountain-day"] {
             click(card(.template(id)), id)
             press("save")
             wait(2) { (self.desktop as? WallpaperView)?.diagnosticState()["template"] as? String == id }
@@ -864,7 +864,7 @@ final class SelfTest {
         check(ClockFace.texts(evening, language: "nl").date == "Donderdag 5 maart", "date: \(ClockFace.texts(evening, language: "nl").date)")
         tab(0)
         guard let video = saved.playlist.first(where: { !$0.isPhoto }) else { return check(false, "a video") }
-        for (choice, name) in [(WallpaperCardView.Content.video(video.id), "video"), (.template("foto-forest"), "photo template"), (.template("space"), "drawn template"), (.template("mountain-day"), "landscape")] {
+        for (choice, name) in [(WallpaperCardView.Content.video(video.id), "video"), (.template("foto-forest"), "photo template"), (.template("space"), "video template"), (.template("mountain-day"), "landscape")] {
             click(card(choice), name)
             flip("clock")
             check(clock(preview?.content)?.layer.isHidden == false, "\(name): clock in the preview")
@@ -1184,9 +1184,9 @@ final class SelfTest {
         click(card(.template("aurora")), "aurora")
         wait(20) { self.texts().contains(L("Nothing clear to stand behind")) }
         check(control("clockBehind", NSSwitch.self)?.isEnabled == false && shown?.clockIsBehind == false, "no landscape: the clock stays in front")
-        click(card(.template("space")), "space")
-        wait(0.5)
-        check(control("clockBehind", NSSwitch.self)?.isEnabled == false && control("clockMoves", NSSwitch.self) == nil, "drawn: nothing in front")
+        click(card(.template("space")), "black hole")
+        wait(20) { self.texts().contains(L("Nothing clear to stand behind")) }
+        check(control("clockBehind", NSSwitch.self)?.isEnabled == false && shown?.clockIsBehind == false, "black hole: nothing in front")
     }
 
     /// Weather and battery, without the internet: the answers are given here.

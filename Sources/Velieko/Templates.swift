@@ -159,7 +159,7 @@ struct WallpaperTemplate: Identifiable {
 }
 
 enum WallpaperTemplates {
-    /// Needs no picture, so it also works when a file is missing.
+    /// Draws stars itself when its video is missing, so it always works.
     static let defaultID = "space"
 
     /// Styles from older versions and the one that replaces them, so saved
@@ -182,7 +182,7 @@ enum WallpaperTemplates {
     }
 
     static let all: [WallpaperTemplate] = [
-        // Photo: Unsplash. Loops: NASA and Wikimedia Commons, public domain or
+        // Photo: Unsplash. Loops (also Black Hole): NASA and Wikimedia Commons, public domain or
         // CC0. Sources and makers are listed in the README.
         WallpaperTemplate(
             id: "foto-forest", name: "Forest Road", blurb: "Sunlight and floating dust", speed: 0.8,
@@ -198,15 +198,17 @@ enum WallpaperTemplates {
         loop("grand-canyon", "Grand Canyon", "Clouds drifting over the canyon"),
         WallpaperTemplate(
             id: "space",
-            name: "Space",
-            blurb: "Colourful clouds and twinkling stars",
+            name: "Black Hole",
+            blurb: "Glowing gas bending around a black hole",
             speed: 0.7,
             colors: palette(
                 [c(0.01, 0.01, 0.05), c(0.04, 0.03, 0.15), c(0.10, 0.04, 0.24)],
                 [c(0.02, 0.02, 0.10), c(0.08, 0.04, 0.22), c(0.18, 0.06, 0.28)],
                 c(0.45, 0.35, 1.0, 0.30), c(1.0, 0.30, 0.70, 0.20)
             ),
-            effect: .space
+            effect: .space,
+            // NASA's visualization; the drawn stars are only used without it.
+            videoName: "black-hole"
         )
     ]
 

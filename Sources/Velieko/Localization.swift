@@ -98,6 +98,7 @@ enum Translations {
         "Falling water in a green forest": "Vallend water in een groen bos",
         "Clouds drifting over the canyon": "Wolken die over de kloof trekken",
         "Colourful clouds and twinkling stars": "Kleurige nevel en fonkelende sterren",
+        "Black Hole": "Zwart gat", "Glowing gas bending around a black hole": "Gloeiend gas dat om een zwart gat buigt",
         // Options of the chosen wallpaper
         "Video": "Video",
         "Video · %@": "Video · %@",
