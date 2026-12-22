@@ -137,6 +137,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DistributedNotificationCenter.default().addObserver(self, selector: action, name: name, object: nil, suspensionBehavior: .deliverImmediately)
         }
         Widiko.answer()
+        // Nuviko can see Velieko and give it the same style as the other apps.
+        NuvikoLink.start(isOn: AppInfo.isRealHome && !CommandLine.arguments.contains("--self-test"), theme: { VideoStore.shared.settings.uiTheme.rawValue }) { [weak self] name in
+            guard let self, let theme = UITheme(rawValue: name) else { return false }
+            self.settingsWindow.changeLook { $0.uiTheme = theme; $0.uiLook.followTheme() }
+            return true
+        }
+        // Once, at the third start: the other apps of the family, and Nuviko that installs them.
+        NuvikoFamily.start(isOn: AppInfo.isRealHome && !CommandLine.arguments.contains("--self-test"), dutch: { let language = VideoStore.shared.settings.language; return language == .dutch || (language == .system && NuvikoFamily.isDutchMac) })
         applySettings()
         if safeStart {
             settingsWindow.setStatus(L("Velieko stopped unexpectedly a few times, so it started with a simple wallpaper. Choose yours again."))

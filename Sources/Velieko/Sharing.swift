@@ -466,6 +466,22 @@ enum WallpaperSharing {
                 throw ShareError.invalidPackage(L("invalid path in the file"))
             }
         }
+        // A small file that unpacks to something huge would fill the disk.
+        guard let unpacked = unpackedSize(archive), unpacked <= maxDownloadBytes * 2 else { throw ShareError.tooLarge }
+    }
+
+    /// What `zipinfo -t` says the files take together once unpacked.
+    static func unpackedSize(_ archive: URL) -> Int64? {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/zipinfo")
+        process.arguments = ["-t", archive.path]
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        guard process.terminationStatus == 0, let match = output.firstMatch(of: #/(\d+) bytes uncompressed/#) else { return nil }
+        return Int64(match.1)
     }
 
     private static func runTool(_ path: String, _ arguments: [String]) throws {

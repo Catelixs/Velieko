@@ -158,6 +158,7 @@ enum Translations {
         "places from": "plaatsen van",
         "The code is open source under the MIT licence.": "De code is open source onder de MIT-licentie.",
         "No internet. Try again later.": "Geen internet. Probeer het later nog eens.", "Can't find that place.": "Die plaats is niet gevonden.",
+        "Date and weather behind it too": "Ook datum en weer erachter", "Small letters can be hard to read when something stands in front of them.": "Kleine letters kunnen slecht leesbaar zijn als er iets voor staat.",
         "Behind the landscape": "Achter het landschap",
         "Looking what is in front…": "Kijkt wat vooraan staat…",
         "Nothing clear to stand behind": "Niets duidelijks om achter te staan",

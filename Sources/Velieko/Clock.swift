@@ -69,6 +69,9 @@ struct ClockStyle: Codable, Equatable {
     var town: Town?
     /// Behind the landscape, or the person or thing in a photo, when that is clear.
     var isBehind = true
+    /// The date, the weather and the battery go behind it as well. Off at first:
+    /// small letters are hard to read when something covers them.
+    var dateBehind = false
     /// A video and the clock move apart along with the mouse. Photos have their own switch.
     var moves = false
 
@@ -93,6 +96,7 @@ struct ClockStyle: Codable, Equatable {
     }
 
     var goesBehind: Bool { isOn && isBehind }
+    var dateGoesBehind: Bool { goesBehind && dateBehind }
     var leans: Bool { isOn && moves }
 
     init() {}
@@ -132,6 +136,7 @@ struct ClockStyle: Codable, Equatable {
         if let place = try? c.decode(Town.self, forKey: .town), abs(place.latitude) <= 90, abs(place.longitude) <= 180 { town = place }
         showsWeather = town != nil && (try? c.decode(Bool.self, forKey: .showsWeather)) == true
         isBehind = (try? c.decode(Bool.self, forKey: .isBehind)) ?? true
+        dateBehind = one(.dateBehind, false)
         moves = (try? c.decode(Bool.self, forKey: .moves)) ?? false
     }
 }
@@ -147,7 +152,7 @@ protocol ClockWallpaper: NSView {
 final class ClockFace {
     let layer = CALayer()
     /// The line with the date. Small letters are hard to read when something
-    /// covers them, so this stays in front of everything.
+    /// covers them, so this stays in front of everything, unless the user wants it behind.
     let front = CALayer()
     private let time = CALayer(), line = CALayer()
     private(set) var style = ClockStyle()

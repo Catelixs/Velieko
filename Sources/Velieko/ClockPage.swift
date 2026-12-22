@@ -97,17 +97,29 @@ extension WallpaperTab {
 
     private func morePage(_ clock: ClockStyle, _ change: @escaping (@escaping Edit) -> Void) -> [NSView] {
         let hours = ClockStyle.Hours.allCases, plates = ClockStyle.Plate.allCases
+        let dateBehind = dateBehindRow(clock, change)
+        let dateSwitch = dateBehind.arrangedSubviews.compactMap { $0 as? NSSwitch }.first
         var rows: [NSView] = [
             menu("clockHours", L("Hours"), hours.map(\.label), hours.firstIndex(of: clock.hours) ?? 0) { $0.hours = hours[$1] },
             menu("clockPlate", L("Background"), plates.map(\.label), plates.firstIndex(of: clock.plate) ?? 0) { $0.plate = plates[$1] },
             Form.toggle("clockSeconds", L("Seconds"), clock.showsSeconds) { control in change { $0.showsSeconds = control.state == .on } },
-            behindRow(clock, change)
+            behindRow(clock, change) { [weak dateSwitch] in dateSwitch?.isEnabled = $0 },
+            dateBehind
         ]
         // A photo has its own switch, next to its effects.
         if shownContent.movie != nil {
             rows.append(Form.toggle("clockMoves", L("3D: moves with the mouse"), clock.moves) { control in change { $0.moves = control.state == .on } })
         }
         return rows
+    }
+
+    /// Only does something while the clock itself stands behind: `behindRow` turns it on.
+    private func dateBehindRow(_ clock: ClockStyle, _ change: @escaping (@escaping Edit) -> Void) -> NSStackView {
+        let row = Form.toggle("clockDateBehind", L("Date and weather behind it too"), clock.dateBehind) { control in change { $0.dateBehind = control.state == .on } }
+        let toggle = row.arrangedSubviews.compactMap { $0 as? NSSwitch }.first
+        toggle?.isEnabled = false
+        toggle?.toolTip = L("Small letters can be hard to read when something stands in front of them.")
+        return row
     }
 
     // MARK: - Place

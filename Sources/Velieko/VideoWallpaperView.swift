@@ -109,6 +109,9 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         let isBehind = clock.style.goesBehind && sky != nil
         skyLayer.contents = isBehind ? sky : nil
         stage.mask = isBehind ? skyLayer : nil
+        // Behind: in the stage with the digits, so the same sky cuts it out.
+        let home = isBehind && clock.style.dateBehind ? clockHolder : dateHolder
+        if clock.front.superlayer !== home { home.addSublayer(clock.front) }
         CATransaction.commit()
     }
 
@@ -190,6 +193,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     /// Every player that can be heard, also one that was left behind.
     static var heard: [String] { autoreleasepool { all.allObjects.filter { $0.player.rate > 0 && $0.player.volume > 0 }.map(\.fileURL.lastPathComponent) } }
     var clockIsBehind: Bool { stage.mask != nil && skyLayer.contents != nil }
+    var dateIsBehind: Bool { clockIsBehind && clock.front.superlayer === clockHolder }
     /// How far the clock and the video are apart, and whether the sky stays on the video.
     var depthForTest: CGFloat { clockHolder.transform.m41 - playerLayer.transform.m41 }
     var skyFollowsVideo: Bool { CATransform3DEqualToTransform(skyLayer.transform, playerLayer.transform) && skyLayer.position == playerLayer.position }

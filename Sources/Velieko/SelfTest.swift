@@ -1167,6 +1167,11 @@ final class SelfTest {
         check(shown?.clockIsBehind == false, "in front again")
         flip("clockBehind")
         check(shown?.clockIsBehind == true, "and behind again")
+        check(shown?.dateIsBehind == false && control("clockDateBehind", NSSwitch.self)?.isEnabled == true, "the date stays in front at first")
+        flip("clockDateBehind")
+        check(shown?.dateIsBehind == true, "the date behind the landscape too")
+        flip("clockDateBehind")
+        check(shown?.dateIsBehind == false, "the date in front again")
         MouseFollower.shared.tell(NSPoint(x: screen.maxX - 5, y: screen.midY))
         check(view?.depthForTest == 0, "stands still without 3D")
         flip("clockMoves")
@@ -1276,6 +1281,14 @@ final class SelfTest {
         wait(8) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
         wait(8) { (self.preview?.content as? WallpaperView)?.clockIsBehind == true }
         check((preview?.content as? WallpaperView)?.clockIsBehind == true, "photo of a landscape: clock behind it")
+        check((preview?.content as? WallpaperView)?.dateIsBehind == false, "photo: the date in front at first")
+        flip("clockDateBehind")
+        check((preview?.content as? WallpaperView)?.dateIsBehind == true, "photo: the date behind it too")
+        flip("clockBehind")
+        check((preview?.content as? WallpaperView)?.dateIsBehind == false && control("clockDateBehind", NSSwitch.self)?.isEnabled == false, "photo: clock in front, date too")
+        flip("clockBehind")
+        flip("clockDateBehind")
+        check((preview?.content as? WallpaperView)?.dateIsBehind == false, "photo: the date in front again")
         guard #available(macOS 14, *) else { return check(true, "figures need macOS 14") }
         host.importVideos([figure])
         wait(5) { self.host.pickedVideo?.title == "Figure" }

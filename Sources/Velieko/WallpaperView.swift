@@ -128,6 +128,7 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
 
     #if DEBUG
     /// How far a photo has moved, as seen on screen.
+    var dateIsBehind: Bool { clockIsBehind && clock.front.zPosition == 0 && (layer?.sublayers?.firstIndex(of: clock.front) ?? 9) < (layer?.sublayers?.firstIndex(of: frontHolder) ?? 0) }
     var clockIsBehind: Bool { !frontHolder.isHidden && (layer?.sublayers?.firstIndex(of: clock.layer) ?? 9) < (layer?.sublayers?.firstIndex(of: frontHolder) ?? 0) }
     /// How far the figure and the background are apart.
     var depthForTest: CGFloat { frontHolder.transform.m41 - backHolder.transform.m41 }
@@ -312,6 +313,12 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         let order = layer.sublayers ?? []
         if ((order.firstIndex(of: clock.layer) ?? 0) < (order.firstIndex(of: frontHolder) ?? 0)) != wantsBehind {
             if wantsBehind { layer.insertSublayer(clock.layer, below: frontHolder) } else { layer.insertSublayer(clock.layer, above: frontHolder) }
+        }
+        // The date line normally stays on top through its zPosition.
+        let dateBehind = wantsBehind && clock.style.dateBehind
+        clock.front.zPosition = dateBehind ? 0 : 1
+        if dateBehind, (layer.sublayers?.firstIndex(of: clock.front) ?? 0) > (layer.sublayers?.firstIndex(of: frontHolder) ?? 0) {
+            layer.insertSublayer(clock.front, below: frontHolder)
         }
         CATransaction.commit()
     }

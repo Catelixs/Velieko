@@ -391,7 +391,8 @@ final class WallpaperTab: NSView {
     }
 
     /// Only with something clear in front; otherwise it says why not.
-    func behindRow(_ clock: ClockStyle, _ change: @escaping (@escaping (inout ClockStyle) -> Void) -> Void) -> NSView {
+    /// `stands` hears whether the clock stands behind something now.
+    func behindRow(_ clock: ClockStyle, _ change: @escaping (@escaping (inout ClockStyle) -> Void) -> Void, stands: ((Bool) -> Void)? = nil) -> NSView {
         let name = Form.text("")
         let toggle = AccentSwitch()
         toggle.state = .off
@@ -399,10 +400,12 @@ final class WallpaperTab: NSView {
         toggle.onUse("clockBehind") { control in
             let isOn = (control as! NSSwitch).state == .on
             change { $0.isBehind = isOn }
+            stands?(isOn)
         }
         checkFront { [weak name, weak toggle] found, text in
             toggle?.isEnabled = found
             toggle?.state = found && clock.isBehind ? .on : .off
+            stands?(found && clock.isBehind)
             name?.stringValue = text
             toggle?.setAccessibilityLabel(text)
             name?.textColor = found ? .labelColor : .secondaryLabelColor
