@@ -86,3 +86,53 @@ enum DayFit {
     static func lightnessForTest(_ item: VideoItem) -> Double? { known[key(item)] }
     #endif
 }
+
+/// "At set times": each wallpaper comes from its own time, such as 14:00,
+/// and stays until the next one's time.
+enum TimeTable {
+    /// The times to choose from, every half hour.
+    static let step = 30
+    static var choices: [Int] { Array(stride(from: 0, to: 1440, by: step)) }
+
+    /// The time shown for one without its own: spread over the day from 08:00.
+    static func standardMinute(_ index: Int, of count: Int) -> Int {
+        (8 * 60 + index * 1440 / max(count, 1)) / step * step % 1440
+    }
+
+    static func minute(of item: VideoItem, in items: [VideoItem]) -> Int {
+        if let own = item.startMinute { return own }
+        return standardMinute(items.firstIndex { $0.id == item.id } ?? 0, of: items.count)
+    }
+
+    /// The one whose time came last; before the first time of the day, the
+    /// last one of yesterday.
+    static func current(_ items: [VideoItem], at minute: Int) -> VideoItem? {
+        let timed = items.map { ($0, Self.minute(of: $0, in: items)) }
+        let passed = timed.filter { $0.1 <= minute }
+        return (passed.isEmpty ? timed : passed).max { $0.1 < $1.1 }?.0
+    }
+
+    static func nextChange(_ items: [VideoItem], after date: Date) -> Date {
+        Set(items.map { minute(of: $0, in: items) }).compactMap {
+            Calendar.current.nextDate(after: date, matching: DateComponents(hour: $0 / 60, minute: $0 % 60), matchingPolicy: .nextTime)
+        }.min() ?? date.addingTimeInterval(3600)
+    }
+
+    static func label(_ minute: Int) -> String {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("jmm")
+        let date = Calendar.current.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: Date(timeIntervalSinceReferenceDate: 0)) ?? Date()
+        return formatter.string(from: date)
+    }
+}
+
+extension WallpaperSettings {
+    /// Gives each one that takes turns a time of its own, so the times stay
+    /// when one is added or left out later.
+    mutating func fillStartTimes() {
+        let turns = self.turns
+        for index in playlist.indices where playlist[index].startMinute == nil && turns.contains(where: { $0.id == playlist[index].id }) {
+            playlist[index].startMinute = TimeTable.minute(of: playlist[index], in: turns)
+        }
+    }
+}

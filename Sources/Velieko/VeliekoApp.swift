@@ -687,13 +687,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let turns = s.rotationEnabled && s.mode == .video && s.onDesktop && s.turns.contains { $0.id != s.selectedVideo?.id }
         // By time of day, only a new part of the day (or another choice of
         // when they come) starts over; a wallpaper you pick yourself stays until then.
-        let byDay = turns && s.rotationByDayPart
-        let wanted = !turns ? nil : byDay ? "day|\(DayPart.now.rawValue)|\(s.turns.map { "\($0.id)\($0.when.rawValue)" })" : "\(s.rotationIntervalMinutes)|\(s.selectedVideo?.id.uuidString ?? "")"
+        // At set times the same: the one whose time came stays until the next time.
+        let atTimes = turns && s.rotationAtTimes
+        let byDay = turns && s.rotationByDayPart && !atTimes
+        let timed = s.turns.filter(\.fileExists)
+        let wanted = !turns ? nil
+            : atTimes ? "times|\(TimeTable.current(timed, at: Int(DayPart.minute(of: Date())))?.id.uuidString ?? "")|\(timed.map { "\($0.id)\(TimeTable.minute(of: $0, in: timed))" })"
+            : byDay ? "day|\(DayPart.now.rawValue)|\(s.turns.map { "\($0.id)\($0.when.rawValue)" })" : "\(s.rotationIntervalMinutes)|\(s.selectedVideo?.id.uuidString ?? "")"
         guard wanted != rotationKey else { return }
         rotationKey = wanted
         rotationTimer?.invalidate()
         rotationTimer = nil
         guard turns else { return }
+        if atTimes {
+            // After this round of applying, like the time of day.
+            DispatchQueue.main.async { [weak self] in self?.showTimeTable() }
+            let timer = Timer(fire: TimeTable.nextChange(timed, after: Date()).addingTimeInterval(1), interval: 0, repeats: false) { [weak self] _ in
+                self?.rotationKey = nil
+                self?.restartRotationTimer()
+            }
+            timer.tolerance = 5
+            RunLoop.main.add(timer, forMode: .common)
+            rotationTimer = timer
+            return
+        }
         if byDay {
             fitDayPart()
             let timer = Timer(fire: DayPart.nextChange(after: Date()).addingTimeInterval(1), interval: 0, repeats: false) { [weak self] _ in
@@ -761,7 +778,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DayFit.pick(from: s.turns.filter(\.fileExists), for: part, current: s.selectedVideo?.id) { [weak self] item in
             let now = VideoStore.shared.settings
             // Meanwhile switched off, or the wallpaper changed in another way.
-            guard let self, let item, now.rotationEnabled, now.rotationByDayPart, now.mode == .video, DayPart.now == part,
+            guard let self, let item, now.rotationEnabled, now.rotationByDayPart, !now.rotationAtTimes, now.mode == .video, DayPart.now == part,
                   now.turns.contains(where: { $0.id == item.id }) else { return }
             var spread = now
             spread.selectedVideoID = item.id
@@ -773,6 +790,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             self.applySettings()
         }
+    }
+
+    /// At set times: shows the one whose time came last.
+    private func showTimeTable() {
+        let now = VideoStore.shared.settings
+        let timed = now.turns.filter(\.fileExists)
+        guard now.rotationEnabled, now.rotationAtTimes, now.mode == .video, now.onDesktop, let item = TimeTable.current(timed, at: Int(DayPart.minute(of: Date()))) else { return }
+        var spread = now
+        spread.selectedVideoID = item.id
+        spread.spreadTurns()
+        guard item.id != now.selectedVideo?.id || spread.screenAssignments != now.screenAssignments else { return }
+        VideoStore.shared.update {
+            $0.selectedVideoID = item.id
+            $0.spreadTurns()
+        }
+        applySettings()
     }
 
     // MARK: - Diagnostics (hidden test hook: --diagnostics <path>)
@@ -803,6 +836,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "rotationShuffle": s.rotationShuffle,
             "rotationEveryScreen": s.rotationEveryScreen,
             "rotationByDayPart": s.rotationByDayPart,
+            "rotationAtTimes": s.rotationAtTimes,
             "rotationTimerActive": rotationTimer != nil,
             "templateID": s.templateID,
             "muted": s.muted,

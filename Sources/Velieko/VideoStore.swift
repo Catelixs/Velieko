@@ -173,6 +173,9 @@ struct VideoItem: Codable, Identifiable, Equatable {
     var depth = false
     /// When it comes with "By time of day"; automatic goes by how light it is.
     var when = DayChoice.automatic
+    /// With "At set times": from when it comes, in minutes after midnight.
+    /// `nil` until set; then it gets a place spread over the day.
+    var startMinute: Int?
 
     /// Photos are kept as JPEG, see `importPhoto`.
     var isPhoto: Bool { path.lowercased().hasSuffix(".jpg") }
@@ -203,6 +206,7 @@ extension VideoItem {
         zooms = (try? c.decode(Bool.self, forKey: .zooms)) ?? true
         depth = (try? c.decode(Bool.self, forKey: .depth)) ?? false
         when = (try? c.decode(DayChoice.self, forKey: .when)) ?? .automatic
+        startMinute = (try? c.decodeIfPresent(Int.self, forKey: .startMinute)).flatMap { (0..<1440).contains($0) ? $0 : nil }
     }
 }
 
@@ -307,6 +311,8 @@ struct WallpaperSettings: Codable {
     /// Switches in the morning, afternoon, evening and night instead of every
     /// few minutes, to a lighter wallpaper by day and a darker one at night.
     var rotationByDayPart: Bool = false
+    /// Switches at times you set yourself, such as 14:00 and 20:30.
+    var rotationAtTimes: Bool = false
     /// Videos and photos that don't take part.
     var skipped: Set<UUID> = []
 
@@ -469,6 +475,7 @@ struct WallpaperSettings: Codable {
         rotationShuffle = other.rotationShuffle
         rotationEveryScreen = other.rotationEveryScreen
         rotationByDayPart = other.rotationByDayPart
+        rotationAtTimes = other.rotationAtTimes
         skipped = other.skipped
         perDisplay = other.perDisplay
         screenAssignments = other.screenAssignments.filter { $0.value == Choice.off || content(of: $0.value) != nil }
@@ -484,7 +491,7 @@ struct WallpaperSettings: Codable {
         let places = Place.all
         func shown(_ s: WallpaperSettings) -> [String?] {
             // Switching by itself only does something with a video.
-            [s.mode == .video ? "\(s.rotationEnabled)|\(s.rotationIntervalMinutes)|\(s.rotationShuffle)|\(s.rotationEveryScreen)|\(s.rotationByDayPart)|\(s.skipped.map(\.uuidString).sorted())" : nil] + places.map(s.choice)
+            [s.mode == .video ? "\(s.rotationEnabled)|\(s.rotationIntervalMinutes)|\(s.rotationShuffle)|\(s.rotationEveryScreen)|\(s.rotationByDayPart)|\(s.rotationAtTimes)|\(s.skipped.map(\.uuidString).sorted())" : nil] + places.map(s.choice)
         }
         guard shown(self) == shown(other), clock == other.clock || (!clock.isOn && !other.clock.isOn) else { return false }
         return playlist.allSatisfy { item in
@@ -496,7 +503,7 @@ struct WallpaperSettings: Codable {
         case mode, target, playlist, selectedVideoID, perDisplay, screenAssignments
         case lockWallpaper, saverWallpaper
         case appRules
-        case rotationEnabled, rotationIntervalMinutes, rotationShuffle, rotationEveryScreen, rotationByDayPart, skipped
+        case rotationEnabled, rotationIntervalMinutes, rotationShuffle, rotationEveryScreen, rotationByDayPart, rotationAtTimes, skipped
         case muted
         case reactions, quality
         // Until 0.7 there was only pause or no pause
@@ -525,6 +532,7 @@ struct WallpaperSettings: Codable {
         try c.encode(rotationShuffle, forKey: .rotationShuffle)
         try c.encode(rotationEveryScreen, forKey: .rotationEveryScreen)
         try c.encode(rotationByDayPart, forKey: .rotationByDayPart)
+        try c.encode(rotationAtTimes, forKey: .rotationAtTimes)
         try c.encode(skipped, forKey: .skipped)
         try c.encode(muted, forKey: .muted)
         try c.encode(reactions, forKey: .reactions)
@@ -571,6 +579,7 @@ struct WallpaperSettings: Codable {
         rotationShuffle = (try? c.decodeIfPresent(Bool.self, forKey: .rotationShuffle)) ?? false
         rotationEveryScreen = (try? c.decodeIfPresent(Bool.self, forKey: .rotationEveryScreen)) ?? false
         rotationByDayPart = (try? c.decodeIfPresent(Bool.self, forKey: .rotationByDayPart)) ?? false
+        rotationAtTimes = (try? c.decodeIfPresent(Bool.self, forKey: .rotationAtTimes)) ?? false
         skipped = (try? c.decodeIfPresent(Set<UUID>.self, forKey: .skipped)) ?? []
 
         muted = (try? c.decodeIfPresent(Bool.self, forKey: .muted)) ?? false

@@ -249,7 +249,7 @@ final class SelfTest {
         check(card(.video(last.id))?.takesTurns == true, "takes part again")
         // With the time of day: lighter by day, darker at night.
         guard let interval = control("rotationInterval", NSPopUpButton.self) else { return check(false, "rotationInterval: not found") }
-        pick("rotationInterval", interval.numberOfItems - 1)
+        pick("rotationInterval", interval.numberOfItems - 2)
         check(host.draft.rotationByDayPart && control("rotationRandom", NSButton.self) == nil, "time of day: no random order")
         press("save")
         check(saved.rotationByDayPart && saved.rotationIntervalMinutes == 10, "time of day saved, minutes kept")
@@ -292,10 +292,39 @@ final class SelfTest {
         press("save")
         check(saved.playlist.allSatisfy { $0.when == .automatic }, "when: automatic again")
         check(DayFit.lightness(of: TestPictures.flat(white: 1)) ?? 0 > 0.95 && DayFit.lightness(of: TestPictures.flat(white: 0)) ?? 1 < 0.05, "lightness of white and black")
-        pick("rotationInterval", 2)
-        check(!host.draft.rotationByDayPart && host.draft.rotationIntervalMinutes == 10 && control("rotationRandom", NSButton.self) != nil, "back to every 10 minutes")
+        // At set times, such as 14:00 and 20:30.
+        guard let times = control("rotationInterval", NSPopUpButton.self) else { return check(false, "rotationInterval: not found") }
+        pick("rotationInterval", times.numberOfItems - 1)
+        check(host.draft.rotationAtTimes && !host.draft.rotationByDayPart && control("rotationRandom", NSButton.self) == nil
+              && host.draft.turns.allSatisfy { $0.startMinute != nil }, "set times: each one gets a time")
+        check(Set(host.draft.turns.compactMap(\.startMinute)).count == host.draft.turns.count, "set times: no two at the same time")
         press("save")
-        check(!saved.rotationByDayPart, "every 10 minutes saved")
+        check(saved.rotationAtTimes && !saved.rotationByDayPart && saved.turns.allSatisfy { $0.startMinute != nil }, "set times saved")
+        var x = four[0], y = four[1], z = four[2]
+        x.startMinute = 14 * 60; y.startMinute = 20 * 60 + 30
+        check(TimeTable.current([x, y], at: 600)?.id == y.id && TimeTable.current([x, y], at: 840)?.id == x.id
+              && TimeTable.current([x, y], at: 1229)?.id == x.id && TimeTable.current([x, y], at: 1230)?.id == y.id, "set times: 14:00 until 20:30, then until 14:00")
+        let one = Calendar.current.date(bySettingHour: 13, minute: 0, second: 0, of: Date())!
+        check(Calendar.current.dateComponents([.hour, .minute], from: TimeTable.nextChange([x, y], after: one)) == DateComponents(hour: 14, minute: 0)
+              && TimeTable.nextChange([x, y], after: one.addingTimeInterval(8 * 3600)) > one.addingTimeInterval(20 * 3600), "set times: the next change")
+        z.startMinute = nil
+        check(TimeTable.minute(of: z, in: [x, y, z]) == 0 && TimeTable.standardMinute(1, of: 2) == 20 * 60 && TimeTable.label(20 * 60 + 30).contains("30"), "set times: spread over the day")
+        if let other = saved.turns.first(where: { $0.id != saved.selectedVideo?.id }) {
+            let now = Int(DayPart.minute(of: Date())) / TimeTable.step * TimeTable.step
+            click(card(.video(other.id)), "another one")
+            guard let from = control("startTime", NSPopUpButton.self) else { return check(false, "startTime: not found") }
+            check(from.numberOfItems == 48 && from.selectedTag() == TimeTable.choices.firstIndex(of: other.startMinute!), "from: its own time")
+            pick("startTime", TimeTable.choices.firstIndex(of: now)!)
+            press("save")
+            check(saved.playlist.first { $0.id == other.id }?.startMinute == now, "from: saved")
+            let wanted = TimeTable.current(saved.turns.filter(\.fileExists), at: Int(DayPart.minute(of: Date())))?.id
+            wait(5) { saved.selectedVideo?.id == wanted }
+            check(saved.selectedVideo?.id == wanted && (wanted == other.id || saved.turns.contains { $0.id != other.id && $0.startMinute == now }), "set times: the one whose time came is shown")
+        }
+        pick("rotationInterval", 2)
+        check(!host.draft.rotationByDayPart && !host.draft.rotationAtTimes && host.draft.rotationIntervalMinutes == 10 && control("rotationRandom", NSButton.self) != nil, "back to every 10 minutes")
+        press("save")
+        check(!saved.rotationByDayPart && !saved.rotationAtTimes, "every 10 minutes saved")
         press("lockScreen")
         check(control("rotation", NSSwitch.self) == nil && card(.video(last.id))?.takesTurns == nil, "lock screen: one wallpaper, no turns")
         press("screen0")

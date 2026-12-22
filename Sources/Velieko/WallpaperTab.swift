@@ -125,12 +125,12 @@ final class WallpaperTab: NSView {
             shownLibrary = library
             buildGallery()
         }
-        let headerKey = "\(draft.playlist.count)|\(host.canTakeTurns)|\(draft.rotationEnabled)|\(draft.rotationIntervalMinutes)|\(draft.rotationShuffle)|\(draft.rotationEveryScreen)|\(draft.rotationByDayPart)|\(WallpaperScreen.all.count)"
+        let headerKey = "\(draft.playlist.count)|\(host.canTakeTurns)|\(draft.rotationEnabled)|\(draft.rotationIntervalMinutes)|\(draft.rotationShuffle)|\(draft.rotationEveryScreen)|\(draft.rotationByDayPart)|\(draft.rotationAtTimes)|\(WallpaperScreen.all.count)"
         if headerKey != shownHeader {
             shownHeader = headerKey
             fillHeader(draft)
         }
-        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(draft.clock)|\(showsClock)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")|\(FrontEdits.version)|\(draft.rotationEnabled && draft.rotationByDayPart)|\(draft.skipped.count)"
+        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(draft.clock)|\(showsClock)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")|\(FrontEdits.version)|\(draft.rotationEnabled && draft.rotationByDayPart)|\(draft.rotationEnabled && draft.rotationAtTimes)|\(draft.skipped.count)"
         if key != shownOptions {
             shownOptions = key
             buildOptions()
@@ -239,17 +239,22 @@ final class WallpaperTab: NSView {
                 views[0] = Form.text(L("Tick the videos and photos that take turns"), weight: .semibold)
                 var minutes: [Double] = [1, 5, 10, 15, 30, 60]
                 if !minutes.contains(draft.rotationIntervalMinutes) { minutes.insert(draft.rotationIntervalMinutes, at: 0) }
-                // The last choice: with the time of day instead of every few minutes.
-                let every = Form.popup("rotationInterval", minutes.map { L("%d min", max(1, Int($0))) } + [L("By time of day")],
-                                       selected: draft.rotationByDayPart ? minutes.count : minutes.firstIndex(of: draft.rotationIntervalMinutes) ?? 0) { [weak self] index in
+                // The last choices: with the time of day, or at times you set,
+                // instead of every few minutes.
+                let every = Form.popup("rotationInterval", minutes.map { L("%d min", max(1, Int($0))) } + [L("By time of day"), L("At set times")],
+                                       selected: draft.rotationAtTimes ? minutes.count + 1 : draft.rotationByDayPart ? minutes.count
+                                           : minutes.firstIndex(of: draft.rotationIntervalMinutes) ?? 0) { [weak self] index in
                     self?.host.change(refresh: true) {
                         $0.rotationByDayPart = index == minutes.count
+                        $0.rotationAtTimes = index == minutes.count + 1
                         if index < minutes.count { $0.rotationIntervalMinutes = minutes[index] }
+                        if $0.rotationAtTimes { $0.fillStartTimes() }
                     }
                 }
                 every.controlSize = .small
                 every.font = Look.font(11)
                 every.toolTip = L("By time of day: a lighter wallpaper in the morning and afternoon, a darker one in the evening and at night.")
+                    + "\n" + L("At set times: you choose from what time each one comes, such as 14:00 and 20:30.")
                 func box(_ id: String, _ title: String, _ isOn: Bool, tip: String? = nil, _ change: @escaping (inout WallpaperSettings, Bool) -> Void) -> NSButton {
                     let box = NSButton(checkboxWithTitle: title, target: nil, action: nil)
                     box.controlSize = .small
@@ -269,7 +274,7 @@ final class WallpaperTab: NSView {
                         draft.spreadTurns()
                     })
                 }
-                if !draft.rotationByDayPart {
+                if !draft.rotationByDayPart && !draft.rotationAtTimes {
                     views += [box("rotationRandom", L("Random order"), draft.rotationShuffle) { $0.rotationShuffle = $1 },
                               Form.text(L("Every"), size: 12, secondary: true)]
                 }
@@ -510,7 +515,16 @@ final class WallpaperTab: NSView {
     /// By time of day: when this one comes. Only for those that take turns.
     private func whenRow(_ item: VideoItem) -> NSView? {
         let draft = host.draft
-        guard host.canTakeTurns, draft.rotationEnabled, draft.rotationByDayPart, !draft.skipped.contains(item.id) else { return nil }
+        guard host.canTakeTurns, draft.rotationEnabled, draft.rotationByDayPart || draft.rotationAtTimes, !draft.skipped.contains(item.id) else { return nil }
+        if draft.rotationAtTimes {
+            let times = TimeTable.choices, own = TimeTable.minute(of: item, in: draft.turns)
+            let row = Form.menu("startTime", L("From"), times.map(TimeTable.label),
+                                selected: times.firstIndex(of: own / TimeTable.step * TimeTable.step) ?? 0) { [weak self] index in
+                self?.edit(item) { $0.startMinute = times[index] }
+            }
+            row.toolTip = L("It comes at this time and stays until the time of the next one.")
+            return row
+        }
         let choices = DayChoice.allCases
         let row = Form.menu("when", L("When"), choices.map(\.label), selected: choices.firstIndex(of: item.when) ?? 0) { [weak self] index in
             self?.edit(item) { $0.when = choices[index] }
