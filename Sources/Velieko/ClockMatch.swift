@@ -19,20 +19,22 @@ enum ClockMatch {
 
     /// The best clocks first, each of another look. What the clock tells stays the same.
     /// Every idea is drawn and measured; one that is hard to read is improved or left out. On the main thread.
-    static func ideas(for study: Study, keeping style: ClockStyle, families: [String] = ClockDrawing.families) -> [ClockStyle] {
+    static func ideas(for study: Study, keeping style: ClockStyle, families: [String] = ClockDrawing.families, avoiding widgets: [CGRect] = []) -> [ClockStyle] {
         let scene = study.scene
         let all = Recipe.all(families).compactMap { recipe -> (styles: [ClockStyle], score: Float)? in
-            guard scene.sky != nil else { return best(recipe, scene, style) }
+            guard scene.sky != nil else { return best(recipe, scene, style, avoiding: widgets) }
             // Behind the landscape, smaller if there is little sky; otherwise just in front.
             var found: (styles: [ClockStyle], score: Float)?
             for part in [1, 0.8, 0.6] {
-                guard let idea = best(recipe, scene, style, part, isBehind: true) else { continue }
+                guard let idea = best(recipe, scene, style, part, isBehind: true, avoiding: widgets) else { continue }
                 found = (idea.styles, idea.score - Float(1 - part))
                 break
             }
-            guard let front = best(recipe, scene, style) else { return found }
+            guard let front = best(recipe, scene, style, avoiding: widgets) else { return found }
             return found.map { ($0.styles + front.styles.prefix(1), $0.score) } ?? (front.styles, front.score - 1.2)
         }.sorted { $0.score > $1.score }
+        // No room left between the widgets: then as if they were not there.
+        if all.isEmpty, !widgets.isEmpty { return ideas(for: study, keeping: style, families: families) }
         let check = ClockCheck(study.moments), good = all.compactMap { check.approve($0.styles) }
         // A very restless wallpaper: then what comes closest.
         return good.isEmpty ? Array(all.compactMap(\.styles.first).sorted { check.result($0).trouble < check.result($1).trouble }.prefix(3)) : good
@@ -181,7 +183,7 @@ enum ClockMatch {
 
     // MARK: - Trying
 
-    private static func best(_ recipe: Recipe, _ scene: Scene, _ old: ClockStyle, _ part: Double = 1, isBehind: Bool = false) -> (styles: [ClockStyle], score: Float)? {
+    private static func best(_ recipe: Recipe, _ scene: Scene, _ old: ClockStyle, _ part: Double = 1, isBehind: Bool = false, avoiding widgets: [CGRect] = []) -> (styles: [ClockStyle], score: Float)? {
         var style = old
         (style.kind, style.letters, style.family, style.thickness, style.size) = (recipe.kind, recipe.letters, recipe.family, recipe.thickness, recipe.size * part)
         (style.glows, style.shadow, style.isOutlined, style.opacity, style.plate) = (recipe.glows, recipe.shadow, false, 1, .none)
@@ -202,7 +204,7 @@ enum ClockMatch {
                 for y in stride(from: 0.2, through: 0.9, by: 0.03) {
                     let whole = CGRect(x: x - widest / 2, y: y - (part.height + line) / 2, width: widest, height: part.height + line)
                     // Room for the menu bar and the Dock.
-                    guard whole.minX > 0.03, whole.maxX < 0.97, whole.minY > 0.1, whole.maxY < 0.95 else { continue }
+                    guard whole.minX > 0.03, whole.maxX < 0.97, whole.minY > 0.1, whole.maxY < 0.95, !widgets.contains(where: { $0.insetBy(dx: -0.01, dy: -0.015).intersects(whole) }) else { continue }
                     let area = CGRect(x: x - part.width / 2, y: whole.minY, width: part.width, height: part.height), inside = scene.cells(area)
                     var score = -0.7 * Float(abs(x - 0.5)) - 0.8 * Float(abs(y - 0.72)), seen = inside
                     if let sky {

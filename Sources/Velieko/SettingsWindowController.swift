@@ -365,6 +365,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 settings.playlist = saved.playlist.map { item in settings.playlist.first { $0.id == item.id } ?? item }
                 if settings.mode == .video, settings.selectedVideo == nil { settings.mode = .animated }
                 if follows { settings.choose(saved.mainChoice) }
+                // Changed in Widiko meanwhile.
+                if settings.clock == base.clock { settings.clock = saved.clock }
             }
             follow(&draft)
         } else {

@@ -1089,6 +1089,26 @@ final class SelfTest {
             let ideas = ClockMatch.ideas(for: study, keeping: usual), took = Date().timeIntervalSince(begin), measure = ClockCheck(study.moments), results = ideas.map(measure.result)
             check(ideas.count >= 4 && Set(ideas.map { "\($0.kind)\($0.letters)\($0.family ?? "")\($0.thickness)" }).count == ideas.count, "\(choice): \(ideas.count) ideas, \(study.moments.light.count) moments; looked \(Int(looked * 1000)) ms, measured \(Int(took * 1000)) ms")
             check(results.allSatisfy(\.isFine), "\(choice): every idea can be read at every moment")
+            if number == 0 {
+                // Widgets of Widiko in the way: the clock goes somewhere else.
+                let widget = CGRect(x: 0.2, y: 0.55, width: 0.6, height: 0.4), free = ClockMatch.ideas(for: study, keeping: usual, avoiding: [widget])
+                let shape = CGSize(width: 1600, height: 1000)
+                check(!free.isEmpty && free.allSatisfy { idea in
+                    let digits = ClockFace.measured(idea, in: shape).digitsFrame
+                    return !CGRect(x: digits.minX / shape.width, y: digits.minY / shape.height, width: digits.width / shape.width, height: digits.height / shape.height).intersects(widget)
+                }, "\(free.count) ideas next to the widgets")
+                check(!ClockMatch.ideas(for: study, keeping: usual, avoiding: [CGRect(x: 0, y: 0, width: 1, height: 1)]).isEmpty, "widgets everywhere: still an idea")
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("widiko-\(UUID().uuidString).json")
+                try? Data(#"{"version":1,"screens":{"A":[[0.25,0.25,0.5,0.5],[1]],"B":[[0,0,1,1]]}}"#.utf8).write(to: file)
+                check(Widiko.areas(in: file, on: ["A"]) == [CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)] && Widiko.areas(in: file.appendingPathExtension("no"), on: ["A"]).isEmpty, "places of widgets")
+                try? FileManager.default.removeItem(at: file)
+                var old = ClockStyle()
+                (old.fadesTo, old.x, old.isOn) = ("#FF5CA8", 0.3, true)
+                let new = Widiko.clock(old, with: ##"{"size":99,"colour":"#112233","fadesTo":null,"kind":"nonsense","other":1}"##)
+                var wish = old
+                (wish.size, wish.colour, wish.fadesTo) = (ClockStyle.sizes.upperBound, "#112233", nil)
+                check(new == wish && Widiko.clock(old, with: "[]") == nil, "a change from Widiko")
+            }
             var pictures: [CGImage] = [], sky: CGImage?
             if out != nil {
                 if let movie = content.movie {

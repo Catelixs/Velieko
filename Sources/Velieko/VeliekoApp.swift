@@ -132,6 +132,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                (.default, .NSSystemClockDidChange), (.default, .NSSystemTimeZoneDidChange)] {
             center.addObserver(self, selector: #selector(checkTime), name: name, object: nil)
         }
+        for (name, action) in [(Widiko.ask, #selector(widikoAsks)), (Widiko.change, #selector(widikoChangesClock))] {
+            DistributedNotificationCenter.default().addObserver(self, selector: action, name: name, object: nil, suspensionBehavior: .deliverImmediately)
+        }
+        Widiko.answer()
         applySettings()
         if safeStart {
             settingsWindow.setStatus(L("Velieko stopped unexpectedly a few times, so it started with a simple wallpaper. Choose yours again."))
@@ -554,6 +558,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if systemVideo.isBroken {
             applyLockScreen(VideoStore.shared.settings)
         }
+    }
+
+    @objc private func widikoAsks(_ note: Notification) { if Widiko.isForUs(note) { Widiko.answer() } }
+
+    /// The clock can also be changed in Widiko, next to the widgets.
+    @objc private func widikoChangesClock(_ note: Notification) {
+        guard Widiko.isForUs(note), let patch = note.userInfo?["patch"] as? String, let clock = Widiko.clock(VideoStore.shared.settings.clock, with: patch) else { return }
+        let isLast = note.userInfo?["isLast"] as? String == "1"
+        VideoStore.shared.update(save: isLast) { $0.clock = clock }
+        if isLast { applySettings() } else { windowController.refresh() }
     }
 
     @objc private func checkTime() {

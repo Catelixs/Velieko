@@ -189,7 +189,7 @@ extension WallpaperTab {
             self.isMatching = false
             // Another wallpaper was chosen meanwhile, or the clock was turned off.
             guard self.matchKey == wallpaper, self.host.draft.clock.isOn else { return self.host.change(refresh: true) { _ in } }
-            let ideas = study.map { ClockMatch.ideas(for: $0, keeping: style) } ?? []
+            let ideas = study.map { ClockMatch.ideas(for: $0, keeping: style, avoiding: Widiko.areas) } ?? []
             self.match = (wallpaper, ideas, 0)
             if ideas.isEmpty { self.host.change(refresh: true) { _ in } } else { self.showIdea(0) }
         }
@@ -235,7 +235,7 @@ extension WallpaperTab {
     /// Another wallpaper, or a longer line: then other ideas suit.
     private var matchKey: String {
         let clock = host.draft.clock
-        return "\(host.picked)|\(screenShape)|\(shownContent.video.map { "\($0.trimStart)|\($0.trimEnd)" } ?? "")|\(clock.showsDate)|\(clock.dateForm)|\(clock.showsWeather)|\(clock.showsBattery)|\(clock.hours)|\(clock.showsSeconds)"
+        return "\(host.picked)|\(screenShape)|\(shownContent.video.map { "\($0.trimStart)|\($0.trimEnd)" } ?? "")|\(clock.showsDate)|\(clock.dateForm)|\(clock.showsWeather)|\(clock.showsBattery)|\(clock.hours)|\(clock.showsSeconds)|\(Widiko.areas)"
     }
 
     private func showIdea(_ index: Int) {
