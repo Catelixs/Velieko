@@ -17,8 +17,11 @@ final class PauseController {
     private(set) var reason = ""
     /// Keeps moving, without sound.
     private(set) var isMuted = false
-    /// On battery with "Save battery": the lightest profile is used.
+    /// "Save battery" on battery or in Low Power Mode, or the Mac is hot:
+    /// the lightest profile is used.
     private(set) var isSaving = false
+    /// The Mac is too warm: lighter, whatever the reactions say.
+    private(set) var isHot = false
 
     /// The quality to use right now.
     var quality: Quality {
@@ -134,7 +137,31 @@ final class PauseController {
             })
         }
 
+        // Low Power Mode and heat: macOS says when they change, so no timer is needed.
+        for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.refresh(force: true)
+            })
+        }
+
         refresh(force: true)
+    }
+
+    /// Low Power Mode is on in macOS.
+    static var isLowPower: Bool {
+        #if DEBUG
+        if let test = ProcessInfo.processInfo.environment["VELIEKO_LOW_POWER"] { return test == "1" }
+        #endif
+        return ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    /// The Mac is getting too warm.
+    static var macIsHot: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["VELIEKO_HOT"] != nil { return true }
+        #endif
+        let state = ProcessInfo.processInfo.thermalState
+        return state == .serious || state == .critical
     }
 
     private static var isSessionLocked: Bool {
@@ -200,13 +227,14 @@ final class PauseController {
         // Only situations with a reaction are checked, so the rest costs nothing.
         let rules = Self.matching(settings.appRules)
         // The rule for the app in front replaces the general ones about other apps.
-        let general: [Situation] = rules.contains { $0.action.isInUse } ? [.battery, .locked, .away] : Situation.allCases
+        let general: [Situation] = rules.contains { $0.action.isInUse } ? [.battery, .lowPower, .locked, .away] : Situation.allCases
         let active = general.filter { settings[$0] != .keep && applies($0, fresh: force) }
         let autoReason = rules.first { $0.action.reaction == .pause }.map { $0.action.isInUse ? L("%@ in use", $0.name) : L("%@ is open", $0.name) }
             ?? active.first { settings[$0] == .pause }?.reason ?? ""
         let autoPaused = !autoReason.isEmpty
         isMuted = active.contains { settings[$0] == .mute } || rules.contains { $0.action.reaction == .mute }
-        isSaving = active.contains { settings[$0] == .save }
+        isHot = Self.macIsHot
+        isSaving = active.contains { settings[$0] == .save } || isHot
 
         // Once the automatic rule no longer applies, drop the manual override.
         if forcePlay && !autoPaused {
@@ -229,7 +257,7 @@ final class PauseController {
         isPaused = paused
         reason = cause
 
-        let stateKey = "\(paused)|\(cause)|\(isMuted)|\(isSaving)"
+        let stateKey = "\(paused)|\(cause)|\(isMuted)|\(isSaving)|\(isHot)"
         guard force || stateKey != lastNotified else { return }
         lastNotified = stateKey
         onChange?(paused, cause)
@@ -243,6 +271,7 @@ final class PauseController {
         case .otherSound: return otherSound.isPlaying()
         case .fullScreen: return Self.isScreenFilled()
         case .battery: return isOnBattery(fresh: fresh)
+        case .lowPower: return Self.isLowPower
         case .locked: return screenLocked
         case .away: return Self.idleSeconds() > 600
         }

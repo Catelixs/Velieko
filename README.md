@@ -45,12 +45,12 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 - **Find match** (experiment): Velieko looks at the light, colours and calm places of your whole wallpaper, suggests clocks that suit it, and first checks that each one can be read. This happens on your Mac, nothing is sent anywhere.
 - **3D**: the clock and the wallpaper, or the figure and the background of a photo, move apart along with your mouse.
 - **Eight live templates**, free to use: Forest Road, Mountain Day (follows your clock, from sunrise to starry night), Aurora, Blue Planet, Sunrise Lake, Waterfall, Grand Canyon and Black Hole.
-- **Playlist for the desktop**: turn on **Switch automatically** and tick the videos and photos that take turns.
+- **Playlist for the desktop**: turn on **Switch automatically** and tick the videos and photos that take turns. Choose **By time of day** for a lighter wallpaper in the morning and afternoon and a darker one in the evening and at night. With more screens, tick **Every screen** and each screen shows another one.
 - **Desktop, lock screen and screen saver**: each shows one wallpaper, the same or a different one. The picture in each button shows what is there now (the moving lock screen is experimental; if it stays still, the panel tells you why and how to fix it). macOS itself turns the display off a few seconds after you lock your Mac; press a key and your wallpaper plays on.
 - **Clock behind your landscape**: the numbers (and if you like the date and the weather too) stand behind the mountains, trees or city. Not quite right? Click **Customise…** and paint yourself what stands in front.
 - **Several screens**, each with its own wallpaper.
-- **Quality or battery**: choose Battery, Balanced or Quality, or set the sharpness and frames per second yourself.
-- **Your rules**: mute or pause when you use another app, another app plays sound, an app fills the screen, you are on battery, the screen is locked or you are away. You can also set a rule for one particular app, such as a game.
+- **Quality or battery**: choose Battery, Balanced or Quality, or set the sharpness and frames per second yourself. When your Mac gets hot, Velieko plays lighter by itself.
+- **Your rules**: mute or pause when you use another app, another app plays sound, an app fills the screen, you are on battery or in Low Power Mode, the screen is locked or you are away. You can also set a rule for one particular app, such as a game.
 - **Share** with a code, link or file.
 - **Lives in the menu bar**, not in the Dock.
 - **Updates with one click**, from the menu bar.

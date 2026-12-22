@@ -102,7 +102,7 @@ enum UITheme: String, Codable, CaseIterable {
 
 /// Moments in which the wallpaper can step back, most common first.
 enum Situation: String, CaseIterable {
-    case otherApp, otherSound, fullScreen, battery, locked, away
+    case otherApp, otherSound, fullScreen, battery, lowPower, locked, away
 
     var label: String {
         switch self {
@@ -110,6 +110,7 @@ enum Situation: String, CaseIterable {
         case .otherSound: return L("When another app plays sound")
         case .fullScreen: return L("When an app fills the screen")
         case .battery: return L("On battery")
+        case .lowPower: return L("In Low Power Mode")
         case .locked: return L("When the screen is locked")
         case .away: return L("When I'm away for 10 minutes")
         }
@@ -122,6 +123,7 @@ enum Situation: String, CaseIterable {
         case .otherSound: return L("other app plays sound")
         case .fullScreen: return L("app fills the screen")
         case .battery: return L("on battery")
+        case .lowPower: return L("Low Power Mode")
         case .locked: return L("screen locked")
         case .away: return L("away")
         }
@@ -130,14 +132,14 @@ enum Situation: String, CaseIterable {
     var standard: Reaction {
         switch self {
         case .otherApp, .otherSound: return .mute
-        case .battery: return .save
+        case .battery, .lowPower: return .save
         case .fullScreen, .locked: return .pause
         case .away: return .keep
         }
     }
 
     /// The lighter profile only makes sense on battery.
-    var choices: [Reaction] { self == .battery ? Reaction.allCases : [.keep, .mute, .pause] }
+    var choices: [Reaction] { self == .battery || self == .lowPower ? Reaction.allCases : [.keep, .mute, .pause] }
 }
 
 enum Reaction: String, Codable, CaseIterable {
@@ -266,6 +268,12 @@ struct WallpaperSettings: Codable {
     var rotationEnabled: Bool = false
     var rotationIntervalMinutes: Double = 10
     var rotationShuffle: Bool = false
+    /// With more than one screen: the other screens take turns as well, each
+    /// with another one.
+    var rotationEveryScreen: Bool = false
+    /// Switches in the morning, afternoon, evening and night instead of every
+    /// few minutes, to a lighter wallpaper by day and a darker one at night.
+    var rotationByDayPart: Bool = false
     /// Videos and photos that don't take part.
     var skipped: Set<UUID> = []
 
@@ -425,6 +433,8 @@ struct WallpaperSettings: Codable {
         rotationEnabled = other.rotationEnabled
         rotationIntervalMinutes = other.rotationIntervalMinutes
         rotationShuffle = other.rotationShuffle
+        rotationEveryScreen = other.rotationEveryScreen
+        rotationByDayPart = other.rotationByDayPart
         skipped = other.skipped
         perDisplay = other.perDisplay
         screenAssignments = other.screenAssignments.filter { $0.value == Choice.off || content(of: $0.value) != nil }
@@ -440,7 +450,7 @@ struct WallpaperSettings: Codable {
         let places = Place.all
         func shown(_ s: WallpaperSettings) -> [String?] {
             // Switching by itself only does something with a video.
-            [s.mode == .video ? "\(s.rotationEnabled)|\(s.rotationIntervalMinutes)|\(s.rotationShuffle)|\(s.skipped.map(\.uuidString).sorted())" : nil] + places.map(s.choice)
+            [s.mode == .video ? "\(s.rotationEnabled)|\(s.rotationIntervalMinutes)|\(s.rotationShuffle)|\(s.rotationEveryScreen)|\(s.rotationByDayPart)|\(s.skipped.map(\.uuidString).sorted())" : nil] + places.map(s.choice)
         }
         guard shown(self) == shown(other), clock == other.clock || (!clock.isOn && !other.clock.isOn) else { return false }
         return playlist.allSatisfy { item in
@@ -452,7 +462,7 @@ struct WallpaperSettings: Codable {
         case mode, target, playlist, selectedVideoID, perDisplay, screenAssignments
         case lockWallpaper, saverWallpaper
         case appRules
-        case rotationEnabled, rotationIntervalMinutes, rotationShuffle, skipped
+        case rotationEnabled, rotationIntervalMinutes, rotationShuffle, rotationEveryScreen, rotationByDayPart, skipped
         case muted
         case reactions, quality
         // Until 0.7 there was only pause or no pause
@@ -479,6 +489,8 @@ struct WallpaperSettings: Codable {
         try c.encode(rotationEnabled, forKey: .rotationEnabled)
         try c.encode(rotationIntervalMinutes, forKey: .rotationIntervalMinutes)
         try c.encode(rotationShuffle, forKey: .rotationShuffle)
+        try c.encode(rotationEveryScreen, forKey: .rotationEveryScreen)
+        try c.encode(rotationByDayPart, forKey: .rotationByDayPart)
         try c.encode(skipped, forKey: .skipped)
         try c.encode(muted, forKey: .muted)
         try c.encode(reactions, forKey: .reactions)
@@ -523,6 +535,8 @@ struct WallpaperSettings: Codable {
         rotationEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .rotationEnabled)) ?? false
         rotationIntervalMinutes = min(max((try? c.decodeIfPresent(Double.self, forKey: .rotationIntervalMinutes)) ?? 10, 0.1), 1440)
         rotationShuffle = (try? c.decodeIfPresent(Bool.self, forKey: .rotationShuffle)) ?? false
+        rotationEveryScreen = (try? c.decodeIfPresent(Bool.self, forKey: .rotationEveryScreen)) ?? false
+        rotationByDayPart = (try? c.decodeIfPresent(Bool.self, forKey: .rotationByDayPart)) ?? false
         skipped = (try? c.decodeIfPresent(Set<UUID>.self, forKey: .skipped)) ?? []
 
         muted = (try? c.decodeIfPresent(Bool.self, forKey: .muted)) ?? false

@@ -315,6 +315,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             if isOn, draft.mode != .video || !draft.onDesktop, let first = draft.turns.first ?? draft.playlist.first {
                 draft.set(first.id.uuidString, at: Place.all[0])
             }
+            if isOn { draft.spreadTurns() }
         }
         picked = draft.choice(at: place) ?? picked
     }

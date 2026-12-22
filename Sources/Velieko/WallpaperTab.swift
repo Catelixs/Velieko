@@ -125,7 +125,7 @@ final class WallpaperTab: NSView {
             shownLibrary = library
             buildGallery()
         }
-        let headerKey = "\(draft.playlist.count)|\(host.canTakeTurns)|\(draft.rotationEnabled)|\(draft.rotationIntervalMinutes)|\(draft.rotationShuffle)"
+        let headerKey = "\(draft.playlist.count)|\(host.canTakeTurns)|\(draft.rotationEnabled)|\(draft.rotationIntervalMinutes)|\(draft.rotationShuffle)|\(draft.rotationEveryScreen)|\(draft.rotationByDayPart)|\(WallpaperScreen.all.count)"
         if headerKey != shownHeader {
             shownHeader = headerKey
             fillHeader(draft)
@@ -239,20 +239,41 @@ final class WallpaperTab: NSView {
                 views[0] = Form.text(L("Tick the videos and photos that take turns"), weight: .semibold)
                 var minutes: [Double] = [1, 5, 10, 15, 30, 60]
                 if !minutes.contains(draft.rotationIntervalMinutes) { minutes.insert(draft.rotationIntervalMinutes, at: 0) }
-                let every = Form.popup("rotationInterval", minutes.map { L("%d min", max(1, Int($0))) },
-                                       selected: minutes.firstIndex(of: draft.rotationIntervalMinutes) ?? 0) { [weak self] index in
-                    self?.host.change { $0.rotationIntervalMinutes = minutes[index] }
+                // The last choice: with the time of day instead of every few minutes.
+                let every = Form.popup("rotationInterval", minutes.map { L("%d min", max(1, Int($0))) } + [L("By time of day")],
+                                       selected: draft.rotationByDayPart ? minutes.count : minutes.firstIndex(of: draft.rotationIntervalMinutes) ?? 0) { [weak self] index in
+                    self?.host.change(refresh: true) {
+                        $0.rotationByDayPart = index == minutes.count
+                        if index < minutes.count { $0.rotationIntervalMinutes = minutes[index] }
+                    }
                 }
                 every.controlSize = .small
                 every.font = Look.font(11)
-                let random = NSButton(checkboxWithTitle: L("Random order"), target: nil, action: nil)
-                random.controlSize = .small
-                random.font = Look.font(12)
-                random.state = draft.rotationShuffle ? .on : .off
-                random.onUse("rotationRandom") { [weak self] control in
-                    self?.host.change { $0.rotationShuffle = (control as! NSButton).state == .on }
+                every.toolTip = L("By time of day: a lighter wallpaper in the morning and afternoon, a darker one in the evening and at night.")
+                func box(_ id: String, _ title: String, _ isOn: Bool, tip: String? = nil, _ change: @escaping (inout WallpaperSettings, Bool) -> Void) -> NSButton {
+                    let box = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+                    box.controlSize = .small
+                    box.font = Look.font(12)
+                    box.state = isOn ? .on : .off
+                    box.toolTip = tip
+                    box.onUse(id) { [weak self] control in
+                        let isOn = (control as! NSButton).state == .on
+                        self?.host.change(refresh: true) { change(&$0, isOn) }
+                    }
+                    return box
                 }
-                views += [random, Form.text(L("Every"), size: 12, secondary: true), every]
+                if WallpaperScreen.all.count > 1 {
+                    views.append(box("rotationEveryScreen", L("Every screen"), draft.rotationEveryScreen,
+                                     tip: L("The other screens take turns as well, each with another one. A screen with a template keeps it.")) { draft, isOn in
+                        draft.rotationEveryScreen = isOn
+                        draft.spreadTurns()
+                    })
+                }
+                if !draft.rotationByDayPart {
+                    views += [box("rotationRandom", L("Random order"), draft.rotationShuffle) { $0.rotationShuffle = $1 },
+                              Form.text(L("Every"), size: 12, secondary: true)]
+                }
+                views.append(every)
             }
             views.append(Form.text(L("Switch automatically"), size: 12, secondary: true))
             let state: NSControl.StateValue = draft.rotationEnabled ? .on : .off

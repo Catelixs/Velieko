@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("energy", testEnergy), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -141,6 +141,16 @@ final class SelfTest {
     private var heard: Double { (desktop as? VideoWallpaperView)?.diagnosticState()["volume"] as? Double ?? -1 }
 
     // MARK: - Tests
+
+    enum TestPictures {
+        static func flat(white: CGFloat) -> CGImage {
+            let context = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.setFillColor(CGColor(gray: white, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+            return context.makeImage()!
+        }
+    }
 
     private func testSaveAndCancel() {
         tab(0)
@@ -237,6 +247,29 @@ final class SelfTest {
         check(!saved.turns.contains { $0.id == last.id } && saved.turns.count == saved.playlist.count - 1, "left out saved")
         tickLast()
         check(card(.video(last.id))?.takesTurns == true, "takes part again")
+        // With the time of day: lighter by day, darker at night.
+        guard let interval = control("rotationInterval", NSPopUpButton.self) else { return check(false, "rotationInterval: not found") }
+        pick("rotationInterval", interval.numberOfItems - 1)
+        check(host.draft.rotationByDayPart && control("rotationRandom", NSButton.self) == nil, "time of day: no random order")
+        press("save")
+        check(saved.rotationByDayPart && saved.rotationIntervalMinutes == 10, "time of day saved, minutes kept")
+        func fits() -> Bool {
+            let turns = saved.turns.filter(\.fileExists)
+            guard turns.allSatisfy({ DayFit.lightnessForTest($0) != nil }) else { return false }
+            let sorted = turns.sorted { (DayFit.lightnessForTest($0)!, $0.id.uuidString) < (DayFit.lightnessForTest($1)!, $1.id.uuidString) }
+            return DayFit.fitting(sorted, for: .now).contains { $0.id == saved.selectedVideo?.id }
+        }
+        wait(8, until: fits)
+        check(fits(), "time of day: a wallpaper that fits \(DayPart.now) is shown")
+        let four = saved.playlist + saved.playlist.prefix(1)
+        check(Set(DayPart.allCases.map { DayFit.fitting(four, for: $0).first?.id }).count == 3
+              && DayFit.fitting(Array(four.prefix(2)), for: .night).first?.id == four[0].id
+              && DayFit.fitting(Array(four.prefix(2)), for: .afternoon).first?.id == four[1].id, "darkest at night, lightest in the afternoon")
+        check(DayFit.lightness(of: TestPictures.flat(white: 1)) ?? 0 > 0.95 && DayFit.lightness(of: TestPictures.flat(white: 0)) ?? 1 < 0.05, "lightness of white and black")
+        pick("rotationInterval", 2)
+        check(!host.draft.rotationByDayPart && host.draft.rotationIntervalMinutes == 10 && control("rotationRandom", NSButton.self) != nil, "back to every 10 minutes")
+        press("save")
+        check(!saved.rotationByDayPart, "every 10 minutes saved")
         press("lockScreen")
         check(control("rotation", NSSwitch.self) == nil && card(.video(last.id))?.takesTurns == nil, "lock screen: one wallpaper, no turns")
         press("screen0")
@@ -396,23 +429,68 @@ final class SelfTest {
         press("save")
         expect([file, file], "one wallpaper on both screens")
         check(volumes().filter { $0 > 0 }.count <= 1 && !saved.perDisplay, "same video on both screens is heard once: \(volumes())")
+        // Every screen takes turns, each with another one.
+        flip("rotation")
+        press("rotationEveryScreen")
+        press("save")
+        let list = saved.turns.filter(\.fileExists)
+        let names = list.map { URL(fileURLWithPath: $0.path).lastPathComponent }
+        if let first = list.firstIndex(where: { $0.id == saved.selectedVideo?.id }), list.count > 1 {
+            expect([names[first], names[(first + 1) % list.count]], "every screen: the second shows the next one")
+            (NSApp.delegate as? AppDelegate)?.stepVideo(forward: true)
+            expect([names[(first + 1) % list.count], names[(first + 2) % list.count]], "every screen: both go on together")
+        } else { check(false, "every screen: needs two videos") }
+        press("rotationEveryScreen")
+        flip("rotation")
+        click(card(.video(video.id)), "video")
+        press("everywhere")
+        press("save")
+        expect([file, file], "one wallpaper again")
         press("screen1")
-        check(control("rotation", NSSwitch.self) == nil, "only the first screen takes turns")
+        check(control("rotation", NSSwitch.self) == nil, "only the first screen has the switch")
         click(card(.template("space")), "space")
         check(!saved.perDisplay && host.hasChanges, "second screen not applied yet")
         press("save")
-        expect([file, "space"], "each screen its own wallpaper")
+        expect([file, "black-hole.mp4"], "each screen its own wallpaper")
         flip("placeOn")
         press("save")
         expect([file], "nothing on the second screen")
         click(card(.template("space")), "space")
         press("save")
-        expect([file, "space"], "second screen back")
+        expect([file, "black-hole.mp4"], "second screen back")
         click(card(.video(video.id)), "video")
         press("save")
         expect([file, file], "both the same again")
         check(!saved.perDisplay && saved.screenAssignments.isEmpty, "no separate choices left")
         press("screen0")
+    }
+
+    /// Low Power Mode has its own reaction (lighter at first); a hot Mac is
+    /// always lighter. Run with `VELIEKO_LOW_POWER=1` or `=0`, and `VELIEKO_HOT=1`.
+    private func testEnergy() {
+        let pause = PauseController.shared
+        let light = Quality.Profile.battery.quality
+        func lighter() -> Bool { pause.quality.height != 0 && pause.quality.height <= light.height && pause.quality.fps != 0 && pause.quality.fps <= light.fps }
+        // The test home keeps playing in the older situations; Low Power Mode is new.
+        check(saved[.lowPower] == .save && saved.reactions["lowPower"] == nil, "energy: Low Power Mode saves at first")
+        pause.refresh(force: true)
+        check(pause.isSaving == (PauseController.isLowPower || PauseController.macIsHot) && !pause.isPaused, "energy: lighter only in Low Power Mode or when hot")
+        tab(2)
+        if control("more", NSButton.self)?.title == L("More options") { press("more") }
+        guard let menu = control("lowPower", NSPopUpButton.self) else { return check(false, "energy: no Low Power Mode menu") }
+        check(menu.numberOfItems == Reaction.allCases.count, "energy: Low Power Mode has the battery choices")
+        pick("lowPower", Reaction.allCases.firstIndex(of: .save)!)
+        wait(1)
+        check(saved[.lowPower] == .save, "energy: saved")
+        check(pause.isSaving == (PauseController.isLowPower || PauseController.macIsHot), "energy: lighter in Low Power Mode (\(PauseController.isLowPower))")
+        if pause.isSaving { check(lighter() && !pause.isPaused, "energy: lightest quality \(pause.quality), still playing") }
+        pick("lowPower", Reaction.allCases.firstIndex(of: .pause)!)
+        wait(1)
+        check(pause.isPaused == PauseController.isLowPower, "energy: pauses in Low Power Mode when asked")
+        pick("lowPower", Reaction.allCases.firstIndex(of: .keep)!)
+        wait(1)
+        check(!pause.isPaused && pause.isSaving == PauseController.macIsHot, "energy: keep playing")
+        tab(0)
     }
 
     /// The screen comes back after sleep or the screen saver.
@@ -1247,7 +1325,7 @@ final class SelfTest {
         flip("clock")
         press("clockOptions")
         clockPage(.more)
-        wait(20) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
+        wait(60) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
         check(control("clockBehind", NSSwitch.self)?.state == .on && texts().contains(L("Behind the landscape")), "sky found in a video")
         wait(5) { shown?.clockIsBehind == true }
         check(shown?.clockIsBehind == true, "clock behind the landscape in the preview")

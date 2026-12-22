@@ -86,7 +86,7 @@ final class SettingsTab: NSView {
         profile.onUse("profile") { [weak self] control in
             self?.apply(rebuild: true) { $0.quality = profiles[(control as! NSSegmentedControl).selectedSegment].quality }
         }
-        let note = Form.note(L("Lower uses less battery. For a heavy video, Velieko makes a lighter copy once; your own video is not changed."))
+        let note = Form.note(L("Lower uses less battery. For a heavy video, Velieko makes a lighter copy once; your own video is not changed. When your Mac gets hot, Velieko plays lighter by itself."))
         guard showsMore else { return [Form.row(L("Profile"), profile), note] }
         return [
             Form.row(L("Profile"), profile),

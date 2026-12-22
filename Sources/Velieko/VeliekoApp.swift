@@ -553,7 +553,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateStatusMenuItem() {
         let pause = PauseController.shared
         let paused = pause.reason.isEmpty ? L("Paused") : L("Paused: %@", pause.reason)
-        statusItem?.menu?.item(withTag: 9001)?.title = pause.isPaused ? paused : L("Playing")
+        statusItem?.menu?.item(withTag: 9001)?.title = pause.isPaused ? paused : pause.isSaving ? L("Playing lighter: saving energy") : L("Playing")
         statusItem?.menu?.item(withTag: 9003)?.state = VideoStore.shared.settings.muted ? .on : .off
         settingsWindow.setPaused(pause.isPaused ? paused : "")
     }
@@ -644,6 +644,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func checkTime() {
+        // A timer does not count while the Mac sleeps, so the part of the day is checked again.
+        DispatchQueue.main.async { [weak self] in self?.restartRotationTimer() }
         guard dayTimer != nil else { return }
         DispatchQueue.main.async { [weak self] in self?.applySettings() }
     }
@@ -683,12 +685,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func restartRotationTimer() {
         let s = VideoStore.shared.settings
         let turns = s.rotationEnabled && s.mode == .video && s.onDesktop && s.turns.contains { $0.id != s.selectedVideo?.id }
-        let wanted = turns ? "\(s.rotationIntervalMinutes)|\(s.selectedVideo?.id.uuidString ?? "")" : nil
+        // With the time of day, only a new part of the day starts over; a
+        // wallpaper you pick yourself stays until then.
+        let byDay = turns && s.rotationByDayPart
+        let wanted = !turns ? nil : byDay ? "day|\(DayPart.now.rawValue)" : "\(s.rotationIntervalMinutes)|\(s.selectedVideo?.id.uuidString ?? "")"
         guard wanted != rotationKey else { return }
         rotationKey = wanted
         rotationTimer?.invalidate()
         rotationTimer = nil
         guard turns else { return }
+        if byDay {
+            fitDayPart()
+            let timer = Timer(fire: DayPart.nextChange(after: Date()).addingTimeInterval(1), interval: 0, repeats: false) { [weak self] _ in
+                // Always plans the next one, also when the clock was set back meanwhile.
+                self?.rotationKey = nil
+                self?.restartRotationTimer()
+            }
+            timer.tolerance = 5
+            RunLoop.main.add(timer, forMode: .common)
+            rotationTimer = timer
+            return
+        }
         let interval = max(0.1, s.rotationIntervalMinutes) * 60
         let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             self?.rotate(forward: true, automatic: true)
@@ -728,9 +745,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             nextIndex = (currentIndex + step + list.count) % list.count
         }
         let next = list[nextIndex]
-        VideoStore.shared.update { $0.selectedVideoID = next.id }
+        VideoStore.shared.update {
+            $0.selectedVideoID = next.id
+            $0.spreadTurns()
+        }
         applySettings()
         settingsWindow.setStatus(L("Now playing: %@", next.title))
+    }
+
+    /// Shows a wallpaper that fits this part of the day: lighter by day,
+    /// darker in the evening and at night.
+    private func fitDayPart() {
+        let s = VideoStore.shared.settings
+        let part = DayPart.now
+        DayFit.pick(from: s.turns.filter(\.fileExists), for: part, current: s.selectedVideo?.id) { [weak self] item in
+            let now = VideoStore.shared.settings
+            // Meanwhile switched off, or the wallpaper changed in another way.
+            guard let self, let item, now.rotationEnabled, now.rotationByDayPart, now.mode == .video, DayPart.now == part,
+                  now.turns.contains(where: { $0.id == item.id }) else { return }
+            var spread = now
+            spread.selectedVideoID = item.id
+            spread.spreadTurns()
+            guard item.id != now.selectedVideo?.id || spread.screenAssignments != now.screenAssignments else { return }
+            VideoStore.shared.update {
+                $0.selectedVideoID = item.id
+                $0.spreadTurns()
+            }
+            self.applySettings()
+        }
     }
 
     // MARK: - Diagnostics (hidden test hook: --diagnostics <path>)
@@ -759,6 +801,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "rotationEnabled": s.rotationEnabled,
             "rotationIntervalMinutes": s.rotationIntervalMinutes,
             "rotationShuffle": s.rotationShuffle,
+            "rotationEveryScreen": s.rotationEveryScreen,
+            "rotationByDayPart": s.rotationByDayPart,
             "rotationTimerActive": rotationTimer != nil,
             "templateID": s.templateID,
             "muted": s.muted,
@@ -774,6 +818,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "pauseReason": pause.reason,
             "mutedByRule": pause.isMuted,
             "savingBattery": pause.isSaving,
+            "hot": pause.isHot,
             "quality": [pause.quality.height, pause.quality.fps],
             "optimizer": VideoOptimizer.shared.diagnostics,
             "reactions": Dictionary(uniqueKeysWithValues: Situation.allCases.map { ($0.rawValue, s[$0].rawValue) }),

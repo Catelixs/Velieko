@@ -87,6 +87,23 @@ extension WallpaperSettings {
 
     /// The videos and photos that take turns on the desktop.
     var turns: [VideoItem] { playlist.filter { !skipped.contains($0.id) } }
+
+    /// With "every screen": the other screens show the ones after the main
+    /// wallpaper in the turns, so no two screens show the same while there are
+    /// enough. A screen that is off or shows a template keeps it.
+    mutating func spreadTurns(over screens: [WallpaperScreen] = WallpaperScreen.all) {
+        guard rotationEveryScreen, rotationEnabled, mode == .video, onDesktop, screens.count > 1 else { return }
+        let list = turns.filter(\.fileExists)
+        guard let main = selectedVideo, let start = list.firstIndex(where: { $0.id == main.id }) else { return }
+        for (index, screen) in screens.enumerated().dropFirst() {
+            let own = choice(for: screen)
+            if own == Choice.off { continue }
+            if let own, !playlist.contains(where: { $0.id.uuidString == own }) { continue }
+            // Fewer wallpapers than screens: the rest shows the main one.
+            let next = index < list.count ? list[(start + index) % list.count].id.uuidString : nil
+            setChoice(next, for: screen)
+        }
+    }
 }
 
 /// The name below the picture.

@@ -42,12 +42,12 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 - **GIF's**: een bewegende GIF wordt een vloeiende video die rondgaat. Past hij niet bij je scherm, dan zie je hem heel, op een vervaagde kopie van zichzelf.
 - **Eigen foto's** met sneeuw, regen, lichtstralen, zwevend stof, mist of fonkelende sterren.
 - **Acht live sjablonen**, vrij te gebruiken: Bosweg, Bergdag (volgt je klok, van zonsopkomst tot sterrennacht), Poollicht, Blauwe planeet, Bergmeer, Waterval, Grand Canyon en Zwart gat.
-- **Afspeellijst voor het bureaublad**: zet **Wissel automatisch** aan en vink aan welke video's en foto's elkaar afwisselen.
+- **Afspeellijst voor het bureaublad**: zet **Wissel automatisch** aan en vink aan welke video's en foto's elkaar afwisselen. Kies **Per dagdeel** voor een lichtere wallpaper 's ochtends en 's middags en een donkerdere 's avonds en 's nachts. Met meer schermen vink je **Elk scherm** aan, dan toont elk scherm een andere.
 - **Bureaublad, lockscreen en screensaver**: elk toont één wallpaper, dezelfde of een andere. Het plaatje in elke knop laat zien wat daar nu staat (bewegend lockscreen is experimenteel; blijft het stilstaan, dan zegt het paneel waarom en wat je kunt doen). macOS zet zelf het scherm uit, een paar seconden nadat je je Mac vergrendelt; druk op een toets en je wallpaper speelt verder.
 - **Klok achter je landschap**: de cijfers (en als je wilt ook de datum en het weer) staan achter de bergen, bomen of stad. Klopt het niet helemaal, klik dan op **Aanpassen…** en teken zelf wat vooraan staat.
 - **Meerdere schermen**, elk met een eigen wallpaper.
-- **Kwaliteit of batterij**: kies Batterij, Gebalanceerd of Kwaliteit, of stel zelf de scherpte en het aantal beelden per seconde in.
-- **Jouw regels**: dempen of pauzeren als je een andere app gebruikt, een andere app geluid maakt, een app het scherm vult, je op batterij werkt, het scherm vergrendeld is of je weg bent. Je kunt ook een regel maken voor één bepaalde app, zoals een game.
+- **Kwaliteit of batterij**: kies Batterij, Gebalanceerd of Kwaliteit, of stel zelf de scherpte en het aantal beelden per seconde in. Wordt je Mac warm, dan speelt Velieko vanzelf lichter.
+- **Jouw regels**: dempen of pauzeren als je een andere app gebruikt, een andere app geluid maakt, een app het scherm vult, je op batterij werkt of in de energiebesparingsstand, het scherm vergrendeld is of je weg bent. Je kunt ook een regel maken voor één bepaalde app, zoals een game.
 - **Thema's** voor het venster zelf: Blur, Frost & Snow, Space, Poollicht, Zonsondergang, Middernacht, Blauw en Groen, licht en donker.
 - **Delen** met een code, link of bestand.
 - **Staat in de menubalk**, niet in het Dock.
