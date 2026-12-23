@@ -302,6 +302,7 @@ enum Translations {
         "Now playing: %@": "Nu: %@",
         "Velieko stopped unexpectedly a few times, so it started with a simple wallpaper. Choose yours again.": "Velieko stopte een paar keer onverwacht en is gestart met een eenvoudige wallpaper. Kies opnieuw de jouwe.",
         "Your settings were damaged and have been restored from a backup.": "Je instellingen waren beschadigd en zijn hersteld uit een reservekopie.",
+        "Your settings were damaged, so Velieko started fresh. Your videos are still in Videos › Velieko.": "Je instellingen waren beschadigd, dus Velieko begon opnieuw. Je video's staan nog in Films › Velieko.",
         "File not found: %@": "Bestand niet gevonden: %@",
         "This video doesn't play, so you see a template for now: %@": "Deze video speelt niet af, daarom zie je even een sjabloon: %@",
         "Could not make the lock screen picture": "Lockscreen-beeld kon niet worden gemaakt",

@@ -327,6 +327,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     func save() {
         guard hasChanges else { return }
+        setProblem(nil, about: "settings") // a notice about damaged settings has been seen
         isListening = false
         store.update { $0.takeWallpaper(from: draft) }
         let newSaver = draft.useAsScreenSaver && !base.useAsScreenSaver

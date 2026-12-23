@@ -151,7 +151,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if safeStart {
             settingsWindow.setStatus(L("Velieko stopped unexpectedly a few times, so it started with a simple wallpaper. Choose yours again."))
         } else if VideoStore.shared.restoredFromBackup {
-            settingsWindow.setStatus(L("Your settings were damaged and have been restored from a backup."))
+            // Stays until the next Save: also seen when Velieko started hidden at login.
+            settingsWindow.setProblem(L("Your settings were damaged and have been restored from a backup."), about: "settings")
+        } else if VideoStore.shared.startedFresh {
+            settingsWindow.setProblem(L("Your settings were damaged, so Velieko started fresh. Your videos are still in Videos › Velieko."), about: "settings")
         }
 
         Updater.checkDaily { [weak self] in self?.showUpdate($0) }

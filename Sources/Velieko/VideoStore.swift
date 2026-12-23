@@ -680,6 +680,8 @@ final class VideoStore: NSObject {
 
     /// True when the settings file was damaged and the second copy was used.
     private(set) var restoredFromBackup = false
+    /// True when the settings file was damaged and there was no good second copy.
+    private(set) var startedFresh = false
 
     private(set) var settings: WallpaperSettings
 
@@ -701,6 +703,8 @@ final class VideoStore: NSObject {
         if backup != nil {
             restoredFromBackup = true
             save()
+        } else {
+            startedFresh = true
         }
     }
 
