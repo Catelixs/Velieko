@@ -220,7 +220,12 @@ enum WallpaperTemplates {
             effect: .space,
             // NASA's visualization; the drawn stars are only used without it.
             videoName: "black-hole"
-        )
+        ),
+        loop("mountain-cloud", "Mountain Cloud", "A smooth cloud floating over the peaks"),
+        loop("misty-river", "Misty River", "Quiet water in soft grey fog"),
+        loop("thunderstorm", "Thunderstorm", "Silent lightning far away at night"),
+        loop("lava-lake", "Lava Lake", "Glowing lava under an evening sky"),
+        loop("the-sun", "The Sun", "Flames dancing on the edge of the sun")
     ]
 
     /// A bundled video; the palettes are only used when its file is missing.

@@ -97,6 +97,11 @@ enum Translations {
         "A red mountain in still water": "Een rode berg in stil water",
         "Falling water in a green forest": "Vallend water in een groen bos",
         "Clouds drifting over the canyon": "Wolken die over de kloof trekken",
+        "Mountain Cloud": "Bergwolk", "A smooth cloud floating over the peaks": "Een gladde wolk die boven de toppen zweeft",
+        "Misty River": "Mistige rivier", "Quiet water in soft grey fog": "Stil water in zachte grijze mist",
+        "Thunderstorm": "Onweer", "Silent lightning far away at night": "Stille bliksem in de verte, 's nachts",
+        "Lava Lake": "Lavameer", "Glowing lava under an evening sky": "Gloeiende lava onder een avondlucht",
+        "The Sun": "De zon", "Flames dancing on the edge of the sun": "Vlammen die dansen aan de rand van de zon",
         "Colourful clouds and twinkling stars": "Kleurige nevel en fonkelende sterren",
         "Black Hole": "Zwart gat", "Glowing gas bending around a black hole": "Gloeiend gas dat om een zwart gat buigt",
         // Options of the chosen wallpaper

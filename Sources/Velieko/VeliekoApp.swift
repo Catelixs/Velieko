@@ -413,6 +413,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ("Sunrise Lake", "Glacier National Park (NPS)", "https://commons.wikimedia.org/wiki/File:Sunrise_at_Swiftcurrent_Lake_%2826145798446%29.webm", L("public domain")),
             ("Waterfall", "Leonhard Lenz", "https://commons.wikimedia.org/wiki/File:Geroldsauer_Wasserfall_2020-03-13.webm", "CC0"),
             ("Grand Canyon", "Grand Canyon National Park (NPS)", "https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0"),
+            ("Mountain Cloud", "Stepleton", "https://commons.wikimedia.org/wiki/File:Lenticular_cloud_over_Longs_Peak,_Colorado_(time_lapse).ogv", "CC0"),
+            ("Misty River", "Digitura", "https://commons.wikimedia.org/wiki/File:Misty_river.webm", "CC0"),
+            ("Thunderstorm", "NathanScientific", "https://commons.wikimedia.org/wiki/File:Lightning_storm_over_Colorado,_USA.ogg", "CC0"),
+            ("Lava Lake", "Hawaii Volcanoes National Park (NPS), J. Wei", "https://commons.wikimedia.org/wiki/File:HAVO_20230607_timeplapse_LAVA_LAKE_VIDEO_J_Wei_(52958939258).webm", L("public domain")),
+            ("The Sun", "NASA's Scientific Visualization Studio/SDO", "https://science.nasa.gov/svs/sdo-video-toolkit/", L("NASA media")),
             ("Black Hole", "NASA's Goddard Space Flight Center/Jeremy Schnittman", "https://science.nasa.gov/svs/black-hole-accretion-disk-visualization", L("NASA media"))
         ] {
             add("\(name): \(maker), ")

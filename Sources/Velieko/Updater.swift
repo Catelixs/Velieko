@@ -61,13 +61,16 @@ enum Updater {
     /// is in a folder that belongs to someone else.
     static var canInstall: Bool {
         !AppInfo.isRunningFromDownload && Bundle.main.bundlePath.hasSuffix(".app")
-            && FileManager.default.isWritableFile(atPath: Bundle.main.bundleURL.deletingLastPathComponent().path)
+            && FileManager.default.isWritableFile(atPath: appURL.deletingLastPathComponent().path)
     }
+
+    /// The app itself, also when it was opened through a shortcut: the shortcut stays.
+    private static var appURL: URL { Bundle.main.bundleURL.resolvingSymlinksInPath() }
 
     /// Puts the new version in place of this one. The current app stays as it is
     /// until the new one has been checked completely.
     static func install(_ release: Release) async throws {
-        let files = FileManager.default, app = Bundle.main.bundleURL
+        let files = FileManager.default, app = appURL
         let work = files.temporaryDirectory.appendingPathComponent("Velieko-Update-\(UUID().uuidString)", isDirectory: true)
         try files.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: work) }
