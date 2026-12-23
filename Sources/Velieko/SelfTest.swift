@@ -47,7 +47,7 @@ final class SelfTest {
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
                              ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
-                             ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("close", testClose)]
+                             ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("stress", testStress), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
             // Someone closed or used the test window: the rest says nothing.
@@ -1961,6 +1961,213 @@ final class SelfTest {
         check(both, "two heavy videos: both get a lighter copy")
         VideoStore.shared.update { $0 = before }
         apply()
+        host.reloadFromStore()
+    }
+
+
+    /// Someone who does a lot at once: hundreds of clicks, menus and shortcuts
+    /// right after each other, without waiting. Afterwards everything has to
+    /// work as usual. The order is random but the same every run (fixed seed).
+    private func testStress() {
+        tab(0)
+        let before = saved, videos = saved.playlist.filter { !$0.isPhoto && $0.fileExists }
+        guard videos.count > 1 else { return check(false, "stress: needs two videos") }
+        var seed: UInt64 = UInt64(ProcessInfo.processInfo.environment["STRESS_SEED"] ?? "") ?? 42
+        func random(_ count: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(max(count, 1)))
+        }
+        func menu(_ action: String) {
+            let item = NSApp.mainMenu?.items.compactMap { $0.submenu?.items.first { $0.action == NSSelectorFromString(action) } }.first
+            if let item, let action = item.action { NSApp.sendAction(action, to: item.target, from: item) }
+        }
+        /// Like a click, but without waiting for anything.
+        func use(_ control: NSControl?) { if let control, let action = control.action { control.sendAction(action, to: control.target) } }
+        var hidden = false, paused = false
+        let allActions: [(String, () -> Void)] = [
+            ("card", {
+                let templates = WallpaperTemplates.all
+                let view = random(3) == 0 ? self.card(.template(templates[random(templates.count)].id)) : self.card(.video(videos[random(videos.count)].id))
+                view.map { $0.onClick?($0) }
+            }),
+            ("rotation", { if let control = self.control("rotation", NSSwitch.self) { control.state = control.state == .on ? .off : .on; use(control) } }),
+            ("interval", { if let popup = self.control("rotationInterval", NSPopUpButton.self) { popup.selectItem(at: random(popup.numberOfItems)); use(popup) } }),
+            ("random order", { if let box = self.control("rotationRandom", NSButton.self) { box.state = box.state == .on ? .off : .on; use(box) } }),
+            ("every screen", { if let box = self.control("rotationEveryScreen", NSButton.self) { box.state = box.state == .on ? .off : .on; use(box) } }),
+            ("from", { if let popup = self.control("startTime", NSPopUpButton.self) { popup.selectItem(at: random(popup.numberOfItems)); use(popup) } }),
+            ("slider", {
+                for id in ["volume", "speed", "amount", "trimStart", "trimEnd"].shuffled().prefix(1) {
+                    if let slider = self.control(id, NSSlider.self) { slider.doubleValue = slider.minValue + Double(random(101)) / 100 * (slider.maxValue - slider.minValue); use(slider) }
+                }
+            }),
+            ("clock", { if let control = self.control("clock", NSSwitch.self) { control.state = control.state == .on ? .off : .on; use(control) } }),
+            ("tab", { if let tabs = self.control("tabs", NSSegmentedControl.self) { tabs.selectedSegment = random(3) == 0 ? random(3) : 0; use(tabs) } }),
+            ("save", { self.host.save() }),
+            ("cancel", { self.host.cancel() }),
+            ("next", { menu("nextVideoAction") }),
+            ("previous", { menu("previousVideoAction") }),
+            ("pause", { menu("togglePause"); paused.toggle() }),
+            ("hide", { menu("toggleWallpaper"); hidden.toggle() }),
+            ("mute", { menu("toggleMute") }),
+        ]
+        let only = ProcessInfo.processInfo.environment["STRESS_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
+        let actions = only.map { only in allActions.filter { only.contains($0.0) } } ?? allActions
+        var done: [String: Int] = [:]
+        func memory() -> Int {
+            var info = mach_task_basic_info(), count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
+            let result = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count) } }
+            return result == KERN_SUCCESS ? Int(info.resident_size) / 1_048_576 : 0
+        }
+        let memoryBefore = memory()
+        let steps = Int(ProcessInfo.processInfo.environment["STRESS_STEPS"] ?? "") ?? 400
+        let start = Date()
+        for step in 0..<steps {
+            let (name, action) = actions[random(actions.count)]
+            lastClick = "stress: \(name)"
+            // Like the app itself: each event has its own pool, so what is let go of really goes.
+            autoreleasepool { action() }
+            done[name, default: 0] += 1
+            // Now and then a moment for the app, like between two real clicks.
+            if step % 7 == 0 { wait(0.01) }
+        }
+        lastClick = "stress: settling"
+        // Choosing or saving also shows a hidden wallpaper, so look at what is really so.
+        _ = (paused, hidden)
+        wait(0.5)
+        if PauseController.shared.isUserPaused { menu("togglePause") }
+        if !NSApp.windows.contains(where: { $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && $0.isVisible }) { menu("toggleWallpaper") }
+        check(window.isVisible, "stress: \(done.values.reduce(0, +)) quick actions in \(String(format: "%.1f", Date().timeIntervalSince(start))) s, the window is still there")
+        let worst = stalls.filter { $0.key.hasPrefix("stress") }.max { $0.value < $1.value }
+        check((worst?.value ?? 0) < 2000, "stress: never stuck long (\(Int(worst?.value ?? 0)) ms after \(worst?.key ?? "-"))")
+
+        // Afterwards: one ordinary choice has to work completely.
+        let last = videos[1]
+        autoreleasepool {
+            host.cancel()
+            wait(1)
+            tab(0)
+            if control("placeOn", NSSwitch.self)?.state == .off { flip("placeOn") }
+            if control("rotation", NSSwitch.self)?.state == .on { flip("rotation") }
+            click(card(.video(last.id)), "stress: an ordinary choice")
+            press("save")
+        }
+        func state() -> [String: Any]? { (desktop as? VideoWallpaperView)?.diagnosticState() }
+        wait(10) { state()?["playback"] as? String == "playing" }
+        // After so much work the Mac may still be busy for a moment: moving within a few seconds is fine.
+        var moves = false
+        // With more screens the others can show something else, so the main screen is the one to look at.
+        func mainVideo() -> VideoWallpaperView? {
+            NSApp.windows.filter { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) }.min { $0.frame.minX < $1.frame.minX }?.contentView as? VideoWallpaperView
+        }
+        for _ in 0..<8 where !moves {
+            let position = mainVideo()?.position ?? -1
+            wait(0.6)
+            moves = mainVideo()?.isStuck(since: position) == false
+        }
+        check(saved.selectedVideoID == last.id && moves, "stress: afterwards the chosen video plays (\(mainVideo()?.diagnosticState()["file"] ?? "no video"), \(mainVideo()?.diagnosticState()["playback"] ?? "-"))")
+        check(!PauseController.shared.isPaused, "stress: not left paused")
+        let leftWindows = NSApp.windows.filter { $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) }.count
+        check(leftWindows <= WallpaperScreen.all.count * 2, "stress: no old wallpaper windows kept (\(leftWindows))")
+        wait(3) { VideoWallpaperView.alive <= WallpaperScreen.all.count + 1 }
+        if let hold = Double(ProcessInfo.processInfo.environment["STRESS_HOLD"] ?? "") {
+            FileHandle.standardError.write("HOLD \(ProcessInfo.processInfo.processIdentifier) alive=\(VideoWallpaperView.alive)\n".data(using: .utf8)!)
+            for _ in 0..<Int(hold / 3) {
+                wait(3)
+                let windows = NSApp.windows.filter { $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) }
+                FileHandle.standardError.write("alive=\(VideoWallpaperView.alive) desktopWindows=\(windows.count) visible=\(windows.filter(\.isVisible).count) all=\(NSApp.windows.count)\n".data(using: .utf8)!)
+            }
+        }
+        let memoryAfter = memory()
+        check(memoryAfter < memoryBefore + 500, "stress: memory stays sane (\(memoryBefore) → \(memoryAfter) MB)")
+        let windows = NSApp.windows.filter { $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && $0.isVisible }.count
+        check(windows == WallpaperScreen.all.count, "stress: one wallpaper window per screen (\(windows))")
+        let onDisk = (try? Data(contentsOf: VideoStore.fileURL)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }
+        check(onDisk?.selectedVideoID == last.id && onDisk?.playlist.map(\.id) == saved.playlist.map(\.id), "stress: the settings file is whole and up to date")
+        check(saved.playlist.count == before.playlist.count && Set(saved.playlist.map(\.id)) == Set(before.playlist.map(\.id)), "stress: no wallpaper lost or doubled")
+
+        // The look, many times in a row: only the last one counts.
+        let themes = UITheme.allCases
+        for index in 0..<30 { host.changeLook { $0.uiTheme = themes[index % themes.count] } }
+        wait(1)
+        let lastTheme = themes[29 % themes.count]
+        let lookOnDisk = (try? Data(contentsOf: VideoStore.fileURL)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }
+        check(saved.uiTheme == lastTheme && lookOnDisk?.uiTheme == lastTheme, "stress: 30 looks in a row, the last one is kept")
+
+        // Widiko sends a message for every step while someone drags: only the last one is kept.
+        let center = DistributedNotificationCenter.default()
+        for step in 0...250 {
+            let size = 0.1 + Double(step) / 1000
+            center.postNotificationName(Widiko.change, object: Widiko.partner, userInfo: ["patch": "{\"size\": \(size)}", "isLast": step == 250 ? "1" : "0"], deliverImmediately: true)
+        }
+        wait(8) { abs(self.saved.clock.size - 0.35) < 0.0001 }
+        let clockOnDisk = (try? Data(contentsOf: VideoStore.fileURL)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }?.clock
+        check(abs(saved.clock.size - 0.35) < 0.0001 && abs((clockOnDisk?.size ?? 0) - 0.35) < 0.0001, "stress: 251 messages from Widiko, the last one is kept (\(saved.clock.size))")
+
+        // Very many wallpapers at once.
+        var many = before
+        many.playlist = (0..<300).map { index in
+            var item = videos[index % videos.count]
+            item.id = UUID()
+            item.name = "Many \(index).mp4"
+            return item
+        }
+        many.selectedVideoID = many.playlist[0].id
+        many.mode = .video
+        VideoStore.shared.update { $0 = many }
+        let built = Date()
+        host.scheduleRefresh()
+        host.reloadFromStore()
+        tab(0)
+        let buildTime = Date().timeIntervalSince(built)
+        check(buildTime < 3, "stress: 300 wallpapers, the window is ready in \(String(format: "%.2f", buildTime)) s")
+        if let lastCard = card(.video(many.playlist[299].id)) {
+            lastClick = "stress: card 300"
+            click(lastCard, "stress: the 300th wallpaper")
+            press("save")
+            wait(1)
+            check(saved.selectedVideoID == many.playlist[299].id, "stress: the 300th wallpaper can be chosen")
+        } else {
+            check(false, "stress: the 300th wallpaper has a card")
+        }
+        let worstMany = stalls.filter { $0.key.hasPrefix("stress: card 300") || $0.key == "tab 0" }.max { $0.value < $1.value }
+        check((worstMany?.value ?? 0) < 2000, "stress: 300 wallpapers stay smooth (\(Int(worstMany?.value ?? 0)) ms)")
+
+        // "Show" pressed again and again when looking for a town: one question at a time.
+        tab(0)
+        Weather.searches = 0
+        Weather.fakeSearch = true
+        defer { Weather.fakeSearch = false }
+        TownQuestion.ask(from: window.contentView!, nil) { _ in }
+        wait(0.3)
+        if let field = TownQuestion.shown?.contentViewController?.view.all(NSTextField.self).first(where: { $0.isEditable }),
+           let show = TownQuestion.shown?.contentViewController?.view.all(NSButton.self).first(where: { $0.identifier?.rawValue == "townFind" }) {
+            field.stringValue = "Utrecht"
+            for _ in 0..<10 { show.performClick(nil) }
+            check(Weather.searches <= 1, "stress: Show pressed 10 times, asked \(Weather.searches) time(s)")
+        } else {
+            check(false, "stress: the town question opens")
+        }
+        TownQuestion.shown?.close()
+
+        // The window opened and closed again and again, also halfway through its pages.
+        host.cancel()
+        let windowMemory = memory()
+        for round in 0..<20 {
+            autoreleasepool {
+                window.performClose(nil)
+                host.show(round % 3 == 0 ? .settings : nil)
+                if round % 2 == 0 { wait(0.02) }
+            }
+        }
+        wait(1)
+        tab(0)
+        check(window.isVisible && window.attachedSheet == nil && card(.video(saved.playlist[0].id)) != nil, "stress: window closed and opened 20 times, it works")
+        check(memory() < windowMemory + 150, "stress: opening the window again costs no memory each time (\(windowMemory) → \(memory()) MB)")
+
+        VideoStore.shared.update { $0 = before }
+        host.changeLook { $0.uiTheme = before.uiTheme }
+        host.scheduleRefresh()
+        wait(0.5)
         host.reloadFromStore()
     }
 

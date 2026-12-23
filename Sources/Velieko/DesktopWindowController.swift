@@ -24,10 +24,10 @@ final class DesktopWindowController {
     }
 
     func show() {
+        isVisible = true
         if lastSignature == nil {
             rebuild()
         }
-        isVisible = true
         guard VideoStore.shared.settings.onDesktop else { return }
         for window in windows {
             window.orderFrontRegardless()
@@ -172,6 +172,14 @@ final class DesktopWindowController {
         let wasVisible = isVisible
         let old = windows
         windows.removeAll()
+        guard wasVisible else {
+            // Hidden: nothing is made now; showing it again builds it. A window that is
+            // made but never shown is kept by AppKit, with its video, until the app quits.
+            lastSignature = nil
+            old.forEach { ($0.contentView as? PausableWallpaper)?.setPaused(true) }
+            old.forEach { $0.close() }
+            return
+        }
         lastSignature = Self.signature(for: settings)
         createWindows()
         // Lock-screen-only mode: no desktop overlay; the static picture is set separately.
@@ -180,11 +188,12 @@ final class DesktopWindowController {
             // Let the new wallpaper draw its first frame before the old one
             // disappears, so switching does not flash.
             old.forEach { ($0.contentView as? PausableWallpaper)?.setPaused(true) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { old.forEach { $0.orderOut(nil) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { old.forEach { $0.close() } }
         } else {
             setPaused(PauseController.shared.isPaused)
             old.forEach { ($0.contentView as? PausableWallpaper)?.setPaused(true) }
-            old.forEach { $0.orderOut(nil) }
+            // Closed, not only out of sight, so AppKit lets go of them and their videos.
+            old.forEach { $0.close() }
         }
     }
 

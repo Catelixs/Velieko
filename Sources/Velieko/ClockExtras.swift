@@ -67,6 +67,12 @@ final class Weather {
         }
     }
 
+    #if DEBUG
+    /// How many towns were looked up, for the stress test.
+    static var searches = 0
+    static var fakeSearch = false
+    #endif
+
     func show(_ found: Report, in town: Town) {
         report = (town, Date(), found)
         NotificationCenter.default.post(name: Self.changed, object: nil)
@@ -74,6 +80,11 @@ final class Weather {
 
     /// Looks up a place by its name. `failed` without internet, `nil` when there is no such place.
     static func find(_ name: String, language: String, _ answer: @escaping (_ town: Town?, _ failed: Bool) -> Void) {
+        #if DEBUG
+        searches += 1
+        // The stress test asks nothing online.
+        if fakeSearch { return DispatchQueue.main.asyncAfter(deadline: .now() + 1) { answer(nil, true) } }
+        #endif
         get("https://geocoding-api.open-meteo.com/v1/search", ["name": name, "count": "1", "language": language]) { answer($0.flatMap(town), $0 == nil) }
     }
 
@@ -149,12 +160,20 @@ enum TownQuestion {
         field.setAccessibilityLabel(L("Your town"))
         field.font = Look.font(13)
         let popover = NSPopover()
+        // Pressed again while it is looking: the question that is on its way counts.
+        final class Busy { var asking: String?, latest: String? }
+        let busy = Busy()
         let find = { [weak field, weak status, weak popover] in
             guard let field, let status else { return }
             let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty else { return }
+            guard !name.isEmpty, busy.asking != name else { return }
+            busy.asking = name
+            busy.latest = name
             status.stringValue = L("Searching…")
             Weather.find(name, language: VideoStore.shared.settings.language.code) { [weak popover, weak status] town, failed in
+                if busy.asking == name { busy.asking = nil }
+                // Another name was asked for meanwhile: only that answer counts.
+                guard busy.latest == name else { return }
                 guard let town else {
                     status?.stringValue = failed ? L("No internet. Try again later.") : L("Can't find that place.")
                     return

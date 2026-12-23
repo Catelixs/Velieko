@@ -190,6 +190,7 @@ Nuttig voor ontwikkelaars en geautomatiseerd testen:
 - `--auto-confirm` — vragen overslaan en een import meteen bewaren (alleen voor tests).
 - `--two-screens` — doen alsof er twee schermen zijn (alleen in debug-builds).
 - `--self-test <rapport>` — klikt alle knoppen, sjablonen, video's en thema's langs en schrijft per onderdeel OK of FAIL (alleen in debug-builds). `SELFTEST=volume` draait één onderdeel. **Let op**: dit wijzigt instellingen en de bureaubladachtergrond; gebruik een aparte testmap via `CFFIXED_USER_HOME`. Met zo'n testmap blijven de echte achtergrond en het achtergrondproces van macOS met rust (`AppInfo.isRealHome`); versies t/m 1.0.3 doen dat nog niet.
+- `SELFTEST=stress` — de stresstest (`/stresstest`): honderden klikken, menu's en sneltoetsen vlak na elkaar zonder te wachten, 251 berichten van Widiko, 300 wallpapers, "Toon" 10× bij het zoeken van een plaats en het venster 20× open en dicht. Daarna moet een gewone keuze gewoon werken, zonder oude vensters of spelers en zonder dat het geheugen blijft groeien. De volgorde is willekeurig maar elke keer hetzelfde; met `STRESS_SEED=7` een andere, met `STRESS_STEPS=1500` meer stappen, met `STRESS_ONLY=next,hide` alleen die handelingen en met `STRESS_HOLD=30` blijft de app daarna even open om met `heap`/`leaks` te kijken. Ook met `--two-screens` draaien. Elke handeling krijgt een eigen `autoreleasepool`, net als een klik in de app; anders lijkt alles een lek.
 
 ## Beperkingen
 
