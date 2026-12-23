@@ -24,6 +24,9 @@ final class WallpaperTab: NSView {
     private lazy var powerSwitch: NSSwitch = {
         let power = AccentSwitch()
         power.controlSize = .small
+        // Without words next to it, say what it does.
+        power.toolTip = L("Turn the wallpaper here on or off")
+        power.setAccessibilityLabel(L("Turn the wallpaper here on or off"))
         power.onUse("placeOn") { [weak self] control in self?.host.setPlaceOn((control as! NSSwitch).state == .on) }
         return power
     }()

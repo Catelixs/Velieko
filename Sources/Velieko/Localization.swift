@@ -98,6 +98,7 @@ enum Translations {
         "Falling water in a green forest": "Vallend water in een groen bos",
         "Clouds drifting over the canyon": "Wolken die over de kloof trekken",
         "Search fonts": "Zoek een lettertype",
+        "Turn the wallpaper here on or off": "Zet de wallpaper hier aan of uit",
         "Type part of a font name, then choose it at Letters, or press Return for the first one.": "Typ een deel van de naam van een lettertype en kies het bij Letters, of druk op Return voor het eerste.",
         "Mountain Cloud": "Bergwolk", "A smooth cloud floating over the peaks": "Een gladde wolk die boven de toppen zweeft",
         "Misty River": "Mistige rivier", "Quiet water in soft grey fog": "Stil water in zachte grijze mist",
