@@ -114,6 +114,8 @@ enum Translations {
         "Every": "Elke",
         "By time of day": "Per dagdeel",
         "By time of day: a lighter wallpaper in the morning and afternoon, a darker one in the evening and at night.": "Per dagdeel: 's ochtends en 's middags een lichtere wallpaper, 's avonds en 's nachts een donkerdere.",
+        "You are offline": "Je bent offline",
+        "Looking for new versions works again once you are online. Velieko itself works as usual.": "Nieuwe versies zoeken lukt weer zodra je online bent. Velieko zelf werkt gewoon.",
         "At set times": "Op vaste tijden",
         "At set times: you choose from what time each one comes, such as 14:00 and 20:30.": "Op vaste tijden: je kiest zelf vanaf hoe laat elke wallpaper komt, bijvoorbeeld 14:00 en 20:30.",
         "From": "Vanaf",

@@ -19,7 +19,7 @@ enum NuvikoFamily {
         var soon = false
     }
 
-    private static let nuviko = App(name: "Nuviko", bundleID: "io.github.catelixs.nuviko", repository: "catelixs/Nuviko", symbol: "square.grid.2x2.fill",
+    private static let nuviko = App(name: "Nuviko", bundleID: "io.github.catelixs.nuviko", repository: "catelixs/Nuviko", symbol: "square.stack.3d.up.fill",
                                     colours: (0x6C6BFF, 0xB04CF0), en: "Installs and updates all these apps with one click.",
                                     nl: "Installeert en werkt al deze apps bij met één klik.")
     private static let apps = [

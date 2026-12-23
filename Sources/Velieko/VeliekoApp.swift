@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 @main
 struct VeliekoApp {
@@ -52,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingOpenURLs: [URL] = []
     private var newVersion: Updater.Release?
     private var isUpdating = false
+    private var backOnline: AnyCancellable?
     private var mayQuit = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -158,6 +160,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Updater.checkDaily { self?.showUpdate($0) }
         }
         updates.tolerance = 600
+        // Offline at the time: look again as soon as the Mac is online.
+        backOnline = NuvikoOnline.shared.$isOnline.removeDuplicates().dropFirst().filter { $0 }.receive(on: RunLoop.main).sink { [weak self] _ in
+            Updater.checkDaily { self?.showUpdate($0) }
+        }
 
         // Hidden testing hooks: import videos and/or write diagnostics to a file.
         if let i = CommandLine.arguments.firstIndex(of: "--import-video"), i + 1 < CommandLine.arguments.count {
@@ -487,6 +493,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func checkForUpdates() {
         guard !isUpdating else { return }
+        guard NuvikoOnline.shared.isOnline else {
+            let alert = NSAlert()
+            alert.messageText = L("You are offline")
+            alert.informativeText = L("Looking for new versions works again once you are online. Velieko itself works as usual.")
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            return
+        }
         Updater.check { [weak self] result in
             guard let self else { return }
             let alert = NSAlert()

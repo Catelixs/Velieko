@@ -1467,17 +1467,23 @@ final class SelfTest {
         press("clockWeather")
         wait(0.5)
         check(TownQuestion.shown?.isShown == true && !host.draft.clock.showsWeather, "asks for the town first")
+        let townBar = TownQuestion.shown?.contentViewController?.view.all(OfflineBar.self).first
+        check(townBar != nil && townBar!.isHidden == NuvikoOnline.shared.isOnline, "town: offline notice only while offline")
         TownQuestion.shown?.close()
         var width: CGFloat { (clock(preview?.content)?.front.sublayers?.first?.frame.width) ?? 0 }
         let before = width
         Weather.shared.show(.init(celsius: 21, symbol: "sun.max.fill"), in: town)
-        host.change { ($0.clock.town, $0.clock.showsWeather) = (town, true) }
+        host.change(refresh: true) { ($0.clock.town, $0.clock.showsWeather) = (town, true) }
         wait(0.3)
         check(width > before + 5, "weather next to the date: \(before), \(width)")
         let sunny = width
         Weather.shared.show(.init(celsius: -12, symbol: "cloud.snow.fill"), in: town)
         wait(0.2)
         check(width != sunny, "new weather shows right away")
+        wait(0.3)
+        let bar = window.contentView?.all(OfflineBar.self).first
+        check(bar != nil && bar!.isHidden == NuvikoOnline.shared.isOnline && (NuvikoOnline.shared.isOnline || bar!.fittingSize.height > 20),
+              "weather: offline notice only while offline (\(NuvikoOnline.shared.isOnline ? "online" : "offline"))")
         if Battery.level != nil {
             let without = width
             press("clockBattery")

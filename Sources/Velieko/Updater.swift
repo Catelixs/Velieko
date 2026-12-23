@@ -25,7 +25,8 @@ enum Updater {
 
     static func checkDaily(_ completion: @escaping (Release) -> Void) {
         let last = UserDefaults.standard.object(forKey: lastCheckKey) as? Date ?? .distantPast
-        guard VideoStore.shared.settings.checkForUpdates, Bundle.main.bundleIdentifier == AppInfo.bundleID,
+        // Offline it waits; it is asked again once the Mac is online.
+        guard VideoStore.shared.settings.checkForUpdates, Bundle.main.bundleIdentifier == AppInfo.bundleID, NuvikoOnline.shared.isOnline,
               Date().timeIntervalSince(last) > 86_400 || Date() < last else { return }
         check { if case let .newer(release) = $0 { completion(release) } }
     }

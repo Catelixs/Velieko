@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import IOKit.ps
 
 /// The place of the weather, as the user typed it in.
@@ -46,7 +47,19 @@ final class Weather {
         return age < Self.old ? known?.report : nil
     }
 
+    private var backOnline: AnyCancellable?
+
+    private init() {
+        // Back online: ask right away instead of waiting for the next try.
+        backOnline = NuvikoOnline.shared.$isOnline.removeDuplicates().dropFirst().filter { $0 }.receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.asked = nil
+            NotificationCenter.default.post(name: Self.changed, object: nil)
+        }
+    }
+
     private func ask(_ town: Town) {
+        // Offline the last weather stays a while; nothing is asked that cannot work.
+        guard NuvikoOnline.shared.isOnline else { return }
         asked = (town, Date())
         Self.get("https://api.open-meteo.com/v1/forecast", ["latitude": "\(town.latitude)", "longitude": "\(town.longitude)", "current": "temperature_2m,weather_code,is_day"]) { [weak self] data in
             guard let self, let found = data.flatMap(Self.report) else { return }
@@ -155,7 +168,8 @@ enum TownQuestion {
         field.cell?.sendsActionOnEndEditing = false
         field.onUse("town") { _ in find() }
         let button = Form.button("townFind", L("Show")) { _ in find() }
-        let page = Form.column([Form.row([field, button]), status, credits()], spacing: 9), holder = NSView()
+        let page = Form.column([OfflineBar(.other(en: "Finding your town works again once you are online.", nl: "Je plaats zoeken lukt weer zodra je online bent.")),
+                                Form.row([field, button]), status, credits()], spacing: 9), holder = NSView()
         holder.addSubview(page)
         page.pin(to: holder, inset: 14)
         page.widthAnchor.constraint(equalToConstant: 250).isActive = true

@@ -89,7 +89,7 @@ extension WallpaperTab {
             style.dateForm = form
             return ClockFace.texts(today, style: style).date
         }
-        return [showRow(clock, update),
+        return [showRow(clock, update)] + (clock.showsWeather ? [OfflineBar(.weather)] : []) + [
                 menu("clockDateForm", L("Date"), examples, forms.firstIndex(of: clock.dateForm) ?? 0) { $0.dateForm = forms[$1] },
                 slider("clockDateSize", L("Size"), 0.5...3, clock.dateSize) { value in change { $0.dateSize = value } },
                 swatches("clockDateColour", L("Colour"), Array(ClockStyle.colours[0...4]), clock.dateColour) { hex in change { $0.dateColour = hex } }]
