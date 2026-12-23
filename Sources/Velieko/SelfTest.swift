@@ -292,6 +292,14 @@ final class SelfTest {
         press("save")
         check(saved.playlist.allSatisfy { $0.when == .automatic }, "when: automatic again")
         check(DayFit.lightness(of: TestPictures.flat(white: 1)) ?? 0 > 0.95 && DayFit.lightness(of: TestPictures.flat(white: 0)) ?? 1 < 0.05, "lightness of white and black")
+        // The colours for Dockiko go from the top of the picture to the bottom: red above, blue below.
+        let split = CGContext(data: nil, width: 8, height: 10, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        split.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1)); split.fill(CGRect(x: 0, y: 0, width: 8, height: 5))
+        split.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1)); split.fill(CGRect(x: 0, y: 5, width: 8, height: 5))
+        let bands = VeliekoLink.hex(VeliekoLink.colours(of: split.makeImage()!))?.split(separator: ",") ?? []
+        check(bands.count == 5 && bands.first?.hasPrefix("#F") == true && bands.last?.hasSuffix("F") == true && bands.allSatisfy { $0.count == 7 },
+              "wallpaper colours, top to bottom: \(bands.joined(separator: ","))")
         // At set times, such as 14:00 and 20:30.
         guard let times = control("rotationInterval", NSPopUpButton.self) else { return check(false, "rotationInterval: not found") }
         pick("rotationInterval", times.numberOfItems - 1)

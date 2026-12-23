@@ -140,13 +140,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         Widiko.answer()
         // Nuviko can see Velieko and give it the same style as the other apps.
-        NuvikoLink.start(isOn: AppInfo.isRealHome && !CommandLine.arguments.contains("--self-test"), theme: { VideoStore.shared.settings.uiTheme.rawValue }) { [weak self] name in
+        let linked = AppInfo.isRealHome && !CommandLine.arguments.contains("--self-test")
+        NuvikoLink.start(isOn: linked, features: [VeliekoLink.feature], theme: { VideoStore.shared.settings.uiTheme.rawValue }) { [weak self] name in
             guard let self, let theme = UITheme(rawValue: name) else { return false }
             self.settingsWindow.changeLook { $0.uiTheme = theme; $0.uiLook.followTheme() }
             return true
         }
+        // Dockiko can switch the wallpaper, and colour its theme like the wallpaper.
+        VeliekoLink.start(isOn: !CommandLine.arguments.contains("--self-test"), current: { let s = VideoStore.shared.settings; return s.onDesktop ? s.mainContent : nil }) { [weak self] command in
+            switch command {
+            case .next: self?.stepVideo(forward: true)
+            case .previous: self?.stepVideo(forward: false)
+            case .pause: self?.togglePause()
+            }
+        }
         // Once, at the third start: the other apps of the family, and Nuviko that installs them.
-        NuvikoFamily.start(isOn: AppInfo.isRealHome && !CommandLine.arguments.contains("--self-test"), dutch: { let language = VideoStore.shared.settings.language; return language == .dutch || (language == .system && NuvikoFamily.isDutchMac) })
+        NuvikoFamily.start(isOn: linked, dutch: { let language = VideoStore.shared.settings.language; return language == .dutch || (language == .system && NuvikoFamily.isDutchMac) })
         applySettings()
         if safeStart {
             settingsWindow.setStatus(L("Velieko stopped unexpectedly a few times, so it started with a simple wallpaper. Choose yours again."))
@@ -628,6 +637,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         VideoOptimizer.shared.cleanUp(videos: s.playlist.filter { !$0.isPhoto } + WallpaperTemplates.all.compactMap(\.video), qualities: [s.quality, PauseController.shared.quality, Quality.Profile.battery.quality])
         settingsWindow.reloadFromStore()
         updateStatusMenuItem()
+        MainActor.assumeIsolated { VeliekoLink.wallpaperChanged() }
     }
 
     /// On the lock screen and screen saver, Mountain Day is a picture or movie
