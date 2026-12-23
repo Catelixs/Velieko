@@ -14,3 +14,10 @@ Resources/UI-settings-preview.png
 
 # A shortcut to the app in Programs
 /Velieko.app
+
+# Notes for Claude and release lists stay on this Mac
+CLAUDE.md
+PLAN.md
+docs/PLAN-*.md
+docs/RELEASE-*.md
+docs/TESTPANEL-*.md
