@@ -1,8 +1,12 @@
 # Velieko: release notes
 
-Last public version: **1.5.0** (build 29).
+Last public version: **1.5.1** (build 30).
 
 ## Waiting for the next version
+
+Nothing yet.
+
+## 1.5.1 (23 December 2026, bug patch)
 
 ### Fixes
 - Damaged settings: the notice now stays until the next Save (before, another message replaced it at once), and there is also a notice when no backup could help.
