@@ -4,7 +4,9 @@ Last public version: **1.5.0** (build 29).
 
 ## Waiting for the next version
 
-Nothing yet.
+### Fixes
+- Misty River is 9 MB instead of 24 MB, so the download is about 15 MB smaller.
+- On a first start no message about "a lighter version of your video" appears for a built-in wallpaper.
 
 ## 1.5.0 (23 December 2026)
 

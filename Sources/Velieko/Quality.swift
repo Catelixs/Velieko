@@ -114,7 +114,9 @@ final class VideoOptimizer {
         waiting.removeFirst()
         busy = job.target
         busySource = job.source
-        onStatus?(L("Making a lighter version of your video…"))
+        // A built-in wallpaper is not "your video": that copy is made without a word.
+        let own = !job.source.path.contains("/Resources/LiveVideos/")
+        if own { onStatus?(L("Making a lighter version of your video…")) }
         Task { @MainActor [weak self] in
             guard let self else { return }
             let result = await self.make(job.source, job.quality, job.target)
@@ -123,7 +125,7 @@ final class VideoOptimizer {
             self.busySource = nil
             switch result {
             case .done:
-                self.onStatus?(L("The lighter version is ready"))
+                if own { self.onStatus?(L("The lighter version is ready")) }
                 self.onReady?()
             case .failed:
                 // The original simply keeps playing.
