@@ -118,21 +118,40 @@ enum TimeTable {
         }.min() ?? date.addingTimeInterval(3600)
     }
 
-    static func label(_ minute: Int) -> String {
+    /// The middle of the biggest stretch without a time; 08:00 for the first.
+    static func freeMinute(taken: [Int]) -> Int {
+        let times = Set(taken).sorted()
+        guard let first = times.first, let last = times.last else { return 8 * 60 }
+        var best = (start: last, length: first + 1440 - last)
+        if times.count > 1 {
+            let gaps = zip(times, times.dropFirst()).map { (start: $0, length: $1 - $0) }
+            let inside = gaps.max { $0.length < $1.length }!
+            if inside.length >= best.length { best = inside }
+        }
+        return (best.start + best.length / 2) / step * step % 1440
+    }
+
+    private static let formatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.setLocalizedDateFormatFromTemplate("jmm")
+        return formatter
+    }()
+
+    static func label(_ minute: Int) -> String {
         let date = Calendar.current.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: Date(timeIntervalSinceReferenceDate: 0)) ?? Date()
         return formatter.string(from: date)
     }
 }
 
 extension WallpaperSettings {
-    /// Gives each one that takes turns a time of its own, so the times stay
-    /// when one is added or left out later.
+    /// Gives each one that takes turns at set times a time of its own, in the
+    /// biggest free stretch of the day, so the times stay when one is added
+    /// or left out later and a new one does not land on another's time.
     mutating func fillStartTimes() {
-        let turns = self.turns
-        for index in playlist.indices where playlist[index].startMinute == nil && turns.contains(where: { $0.id == playlist[index].id }) {
-            playlist[index].startMinute = TimeTable.minute(of: playlist[index], in: turns)
+        guard rotationEnabled, rotationAtTimes else { return }
+        for id in turns.map(\.id) {
+            guard let index = playlist.firstIndex(where: { $0.id == id }), playlist[index].startMinute == nil else { continue }
+            playlist[index].startMinute = TimeTable.freeMinute(taken: turns.compactMap(\.startMinute))
         }
     }
 }

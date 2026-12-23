@@ -248,7 +248,6 @@ final class WallpaperTab: NSView {
                         $0.rotationByDayPart = index == minutes.count
                         $0.rotationAtTimes = index == minutes.count + 1
                         if index < minutes.count { $0.rotationIntervalMinutes = minutes[index] }
-                        if $0.rotationAtTimes { $0.fillStartTimes() }
                     }
                 }
                 every.controlSize = .small

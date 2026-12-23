@@ -308,6 +308,12 @@ final class SelfTest {
         check(Calendar.current.dateComponents([.hour, .minute], from: TimeTable.nextChange([x, y], after: one)) == DateComponents(hour: 14, minute: 0)
               && TimeTable.nextChange([x, y], after: one.addingTimeInterval(8 * 3600)) > one.addingTimeInterval(20 * 3600), "set times: the next change")
         z.startMinute = nil
+        check(TimeTable.freeMinute(taken: []) == 480 && TimeTable.freeMinute(taken: [480]) == 1200 && TimeTable.freeMinute(taken: [480, 1200]) == 840
+              && TimeTable.freeMinute(taken: [480, 840, 1200]) == 120 && TimeTable.freeMinute(taken: [840, 1230]) == 300, "set times: a new one goes in the biggest free stretch")
+        var added = saved
+        added.playlist.append(VideoItem(path: z.path, name: "new"))
+        added.fillStartTimes()
+        check(added.playlist.last?.startMinute != nil && Set(added.turns.compactMap(\.startMinute)).count == added.turns.count, "set times: an added one gets a free time")
         check(TimeTable.minute(of: z, in: [x, y, z]) == 0 && TimeTable.standardMinute(1, of: 2) == 20 * 60 && TimeTable.label(20 * 60 + 30).contains("30"), "set times: spread over the day")
         if let other = saved.turns.first(where: { $0.id != saved.selectedVideo?.id }) {
             let now = Int(DayPart.minute(of: Date())) / TimeTable.step * TimeTable.step

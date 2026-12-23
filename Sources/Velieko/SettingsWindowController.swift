@@ -264,6 +264,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     /// it out for a control that already shows its new value.
     func change(refresh: Bool = false, _ edit: (inout WallpaperSettings) -> Void) {
         edit(&draft)
+        draft.fillStartTimes() // one that takes part again gets a time of its own
         if refresh {
             // After the click: rebuilding during it would remove the clicked control.
             DispatchQueue.main.async { [weak self] in self?.refresh() }
@@ -370,6 +371,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 if follows { settings.choose(saved.mainChoice) }
                 // Changed in Widiko meanwhile.
                 if settings.clock == base.clock { settings.clock = saved.clock }
+                settings.fillStartTimes() // a video added meanwhile
             }
             follow(&draft)
         } else {
@@ -475,6 +477,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             // Keep the selection explicit: "the first video" may be another one now.
             settings.selectedVideoID = settings.selectedVideo?.id ?? item.id
             settings.playlist.append(item)
+            settings.fillStartTimes()
         }
         reloadFromStore()
     }
