@@ -778,7 +778,8 @@ final class VideoStore: NSObject {
         let dir = importedVideosDirectory().standardizedFileURL.path
         let path = URL(fileURLWithPath: item.path).standardizedFileURL.path
         if path.hasPrefix(dir + "/") {
-            _ = removed.withLock { $0.insert(path) }
+            // Both spellings: tidying a path turns /private/tmp into /tmp.
+            removed.withLock { $0.formUnion([path, item.path]) }
             try? FileManager.default.removeItem(atPath: path)
         }
     }

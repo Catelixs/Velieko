@@ -60,14 +60,16 @@ extension WallpaperTab {
         let letters = menu("clockLetters", L("Letters"), own.map(\.label) + families, selected) { clock, index in
             if index < own.count { (clock.letters, clock.family) = (own[index], nil) } else { clock.family = families[index - own.count] }
         }
-        (letters.arrangedSubviews.last as? NSPopUpButton)?.menu?.insertItem(.separator(), at: own.count)
+        let lettersPopup = letters.arrangedSubviews.last as? NSPopUpButton
+        lettersPopup?.menu?.insertItem(.separator(), at: own.count)
+        let search: [NSView] = families.isEmpty ? [] : lettersPopup.map { [FontSearchField($0, firstTag: own.count)] } ?? []
         let most = Double(ClockDrawing.weights.count - 1)
         let thickness = Form.slider("clockThickness", L("Thickness"), 0...most, Double(clock.thickness), shown: "\(clock.thickness + 1)") { raw in
             let step = Int(raw.rounded())
             change { $0.thickness = step }
             return "\(step + 1)"
         }
-        return [kinds, slider("clockSize", L("Size"), ClockStyle.sizes, clock.size, of: 0.16) { value in change { $0.size = value } }, letters, thickness.row, matchRow()]
+        return [kinds, slider("clockSize", L("Size"), ClockStyle.sizes, clock.size, of: 0.16) { value in change { $0.size = value } }, letters] + search + [thickness.row, matchRow()]
     }
 
     private func colourPage(_ clock: ClockStyle, _ change: @escaping (@escaping Edit) -> Void) -> [NSView] {
@@ -480,5 +482,64 @@ final class ClockKindButton: NSButton {
         // Smaller in a narrow window.
         let fit = min(1, (bounds.width - 6) / faceSize.width), size = CGSize(width: faceSize.width * fit, height: faceSize.height * fit)
         NSImage(cgImage: face, size: size).draw(in: NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height))
+    }
+}
+
+/// Finds a font by (part of) its name: only the fonts that match stay in the
+/// Letters menu, and Return chooses the first one.
+final class FontSearchField: NSSearchField, NSSearchFieldDelegate {
+    /// Kept while the page is built again after a choice.
+    static var text = ""
+    private weak var popup: NSPopUpButton?
+    private let firstTag: Int
+
+    init(_ popup: NSPopUpButton, firstTag: Int) {
+        self.popup = popup
+        self.firstTag = firstTag
+        super.init(frame: .zero)
+        identifier = NSUserInterfaceItemIdentifier("clockFontSearch")
+        placeholderString = L("Search fonts")
+        toolTip = L("Type part of a font name, then choose it at Letters, or press Return for the first one.")
+        setAccessibilityLabel(L("Search fonts"))
+        controlSize = .small
+        font = Look.font(11)
+        sendsSearchStringImmediately = true
+        delegate = self
+        stringValue = Self.text
+        filter()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// The fonts that are still in the menu.
+    var matches: [NSMenuItem] {
+        popup?.itemArray.filter { $0.tag >= firstTag && !$0.isSeparatorItem && !$0.isHidden } ?? []
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        Self.text = stringValue
+        filter()
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+        guard !stringValue.isEmpty, let popup, let first = matches.first else { NSSound.beep(); return true }
+        popup.select(first)
+        popup.sendAction(popup.action, to: popup.target)
+        return true
+    }
+
+    private func filter() {
+        let wanted = Self.squash(stringValue)
+        for item in popup?.itemArray ?? [] where item.tag >= firstTag && !item.isSeparatorItem {
+            item.isHidden = !wanted.isEmpty && !Self.squash(item.title).contains(wanted)
+        }
+        // Nothing found: the text says so by its colour, the menu keeps the own styles.
+        textColor = !wanted.isEmpty && matches.isEmpty ? .systemRed : .labelColor
+    }
+
+    /// "times new" finds "Times New Roman", "avenir" finds "Avenir Next", "e" finds "é".
+    private static func squash(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).filter { !$0.isWhitespace }
     }
 }

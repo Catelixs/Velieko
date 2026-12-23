@@ -413,6 +413,7 @@ final class WallpaperTab: NSView {
 
     func turnPage(_ clock: Bool) {
         showsClock = clock
+        if !clock { FontSearchField.text = "" }
         DispatchQueue.main.async { [weak self] in self?.refresh() }
     }
 

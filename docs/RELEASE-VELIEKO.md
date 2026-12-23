@@ -1,17 +1,23 @@
 # Velieko: release notes
 
-Last public version: **1.4.1** (build 28).
+Last public version: **1.5.0** (build 29).
 
 ## Waiting for the next version
 
-Next version: **1.5.0** (release, because something new is in it).
+Nothing yet.
+
+## 1.5.0 (23 December 2026)
 
 ### New
+- Search fonts by name for the clock: only the fonts that match stay in the list, and Return picks the first.
+- Five new wallpapers: Mountain Cloud, Misty River, Thunderstorm, Lava Lake and The Sun. All are CC0 or public domain.
 - When the Mac is offline, Velieko says so kindly: at the weather on the clock, when finding your town,
   and when looking for updates. Weather and updates start again by themselves once the Mac is online.
 - Nuviko has a new symbol in the family list.
 
 ### Fixes
+- A video with the name of one you just removed could take over its old name (only when the home folder sits under /private).
+- An update always replaces the real app, also when Velieko was opened through a shortcut.
 - Switching or saving while the wallpaper was hidden kept an invisible window with its video in memory.
 - Pressing "Show" several times when finding your town asked the internet every time; now once.
 

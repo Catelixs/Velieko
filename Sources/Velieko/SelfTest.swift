@@ -830,6 +830,17 @@ final class SelfTest {
     }
 
     /// Only the wallpaper on the desktop is heard, and nothing when it is hidden.
+    /// With `SELFTEST_SHOTS=<folder>`: a picture of the window as it looks now, to check by eye.
+    private func shot(_ name: String) {
+        guard let folder = ProcessInfo.processInfo.environment["SELFTEST_SHOTS"] else { return }
+        wait(0.5)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        process.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", "\(folder)/\(name).png"]
+        try? process.run()
+        process.waitUntilExit()
+    }
+
     private func testSound() {
         tab(0)
         let videos = saved.playlist.filter { !$0.isPhoto }
@@ -943,6 +954,27 @@ final class SelfTest {
             wait(0.2)
             check(control("clockLetters", NSPopUpButton.self)?.titleOfSelectedItem == "Georgia", "and the menu shows it")
         }
+        if ClockDrawing.families.contains("Times New Roman"), let search = control("clockFontSearch", FontSearchField.self) {
+            func type(_ text: String) {
+                search.stringValue = text
+                NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: search)
+            }
+            type("tImEs nEw")
+            shot("font-search")
+            check(search.matches.map(\.title).contains("Times New Roman") && search.matches.allSatisfy { $0.title.lowercased().contains("times") }, "font search: \(search.matches.map(\.title))")
+            let all = ClockDrawing.families.count
+            type("zzqqxx")
+            check(search.matches.isEmpty && search.textColor == .systemRed, "font search: nothing found")
+            type("Times New Roman")
+            _ = search.control(search, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+            check(host.draft.clock.family == "Times New Roman", "font search: Return chooses it (\(host.draft.clock.family ?? "none"))")
+            host.change(refresh: true) { _ in }
+            wait(0.2)
+            let again = control("clockFontSearch", FontSearchField.self)
+            check(again?.stringValue == "Times New Roman" && control("clockLetters", NSPopUpButton.self)?.titleOfSelectedItem == "Times New Roman", "font search: stays after the page is built again")
+            again.map { field in field.stringValue = ""; NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field) }
+            check(again?.matches.count == all, "font search: empty shows every font again")
+        }
         clockPage(.colour)
         press("clockFade#FF5CA8")
         check(host.draft.clock.fadesTo == "#FF5CA8", "two colours")
@@ -1027,6 +1059,10 @@ final class SelfTest {
         check(ClockFace.texts(evening, locale: locale24, language: "nl").time == "21:07" && ClockFace.texts(evening, locale: locale12, language: "en").time == "9:07", "12 and 24 hours")
         check(ClockFace.texts(evening, language: "nl").date == "Donderdag 5 maart", "date: \(ClockFace.texts(evening, language: "nl").date)")
         tab(0)
+        if let sun = card(.template("the-sun")) {
+            sun.scrollToVisible(sun.bounds)
+            shot("gallery")
+        }
         guard let video = saved.playlist.first(where: { !$0.isPhoto }) else { return check(false, "a video") }
         for (choice, name) in [(WallpaperCardView.Content.video(video.id), "video"), (.template("foto-forest"), "photo template"), (.template("space"), "video template"), (.template("mountain-day"), "landscape")] {
             click(card(choice), name)
@@ -1933,7 +1969,7 @@ final class SelfTest {
         let first = VideoStore.shared.importVideo(from: file)!
         VideoStore.shared.removeFile(for: first)
         let second = VideoStore.shared.importVideo(from: file)!
-        check(first.path != second.path && second.title.hasPrefix("Same name"), "a name is not used again right after removing")
+        check(first.path != second.path && second.title.hasPrefix("Same name"), "a name is not used again right after removing (\(first.path) → \(second.path), \(second.title))")
         VideoStore.shared.removeFile(for: second)
         func still() -> URL? {
             var settings = WallpaperSettings(), url: URL?, done = false
