@@ -158,7 +158,18 @@ final class WallpaperTab: NSView {
         if !showsOptions { clock.isOn = false }
         preview.show(clock: clock)
         showPlaces()
-        preview.alphaValue = host.isPlaceOn ? 1 : 0.3
+        // Off on the desktop: show what is there now, the user's own picture, instead of a wallpaper that is not used.
+        var ownWanted = false
+        if case .screen = host.place { ownWanted = !host.isPlaceOn }
+        if ownWanted, Date().timeIntervalSince(ownAsked) > 30 {
+            ownAsked = Date()
+            OwnDesktop.image { [weak self] image in
+                self?.ownImage = image
+                self?.refreshPreview()
+            }
+        }
+        preview.ownDesktop = ownWanted ? ownImage : nil
+        preview.alphaValue = host.isPlaceOn || preview.showsOwnDesktop ? 1 : 0.3
         listenButton.isHidden = !showsOptions || host.pickedVideo == nil || shown.movie == nil || shown.movie?.volume == 0
         listenButton.image = NSImage(systemSymbolName: host.isListening ? "speaker.wave.2.fill" : "speaker.slash.fill", accessibilityDescription: nil)
     }
@@ -205,7 +216,7 @@ final class WallpaperTab: NSView {
             card.onClick = { [weak self] _ in self?.host.choose(WallpaperSettings.Choice.template(template.id)) }
             return card
         }
-        gallery.show([(header, videos), (Form.row([Form.text(L("Templates"), weight: .semibold), Form.spacer()]), templates)])
+        gallery.show([(header, videos), (Form.row([Form.text(L("Built-in wallpapers"), weight: .semibold), Form.spacer()]), templates)])
     }
 
     /// The small picture of a wallpaper, as on its card.
@@ -343,7 +354,7 @@ final class WallpaperTab: NSView {
         heading.addArrangedSubview(power)
 
         let kind = video.map { $0.isPhoto ? L("Photo") : L("Video") } ?? L(template.blurb)
-        let subtitle = Form.text(isOn ? kind : L("Click a wallpaper below to use it here."), size: 12, secondary: true)
+        let subtitle = Form.text(isOn ? kind : L("Click a wallpaper below to try it here."), size: 12, secondary: true)
         var rows = showsOptions ? video.map { $0.isPhoto ? photoOptions($0) : videoOptions($0, subtitle) } ?? [] : []
         if isOn, !showsOptions {
             func note(_ text: String) -> NSTextField {
@@ -374,6 +385,8 @@ final class WallpaperTab: NSView {
                 rows += [Form.row([Form.text(L("Lock screen black or wrong?"), size: 12, secondary: true), still, Form.spacer()])]
             }
         }
+        // Off: trying is safe, and the user should know before the first click.
+        if !isOn { rows.insert(Form.text(L("Nothing changes until you press Save."), size: 12, secondary: true), at: 0) }
         if showsOptions, let video, let when = whenRow(video) { rows.append(when) }
         if showsOptions { rows.append(clockRow()) }
         let line = Form.row([subtitle, Form.spacer()])
@@ -471,6 +484,10 @@ final class WallpaperTab: NSView {
             if self.host.draft.clock.isBehind { self.host.change(refresh: true) { _ in } } else { self.host.change(refresh: true) { $0.clock.isBehind = true } }
         }
     }
+
+    /// The user's own desktop picture, looked up at most every 30 seconds.
+    private var ownImage: NSImage?
+    private var ownAsked = Date.distantPast
 
     var shownContent: WallpaperSettings.Content { host.draft.content(of: host.picked) ?? host.draft.mainContent }
 

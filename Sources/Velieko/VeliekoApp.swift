@@ -615,7 +615,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let paused = pause.reason.isEmpty ? L("Paused") : L("Paused: %@", pause.reason)
         statusItem?.menu?.item(withTag: 9001)?.title = pause.isPaused ? paused : pause.isSaving ? L("Playing lighter: saving energy") : L("Playing")
         statusItem?.menu?.item(withTag: 9003)?.state = VideoStore.shared.settings.muted ? .on : .off
-        settingsWindow.setPaused(pause.isPaused ? paused : "")
+        // With Velieko off everywhere nothing plays, so there is nothing paused to tell about.
+        let showsSomething = VideoStore.shared.settings.target != .none
+        settingsWindow.setPaused(pause.isPaused && showsSomething ? paused : "")
     }
 
     /// Three flowing waves drawn as a template image for the menu bar.

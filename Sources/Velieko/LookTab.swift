@@ -104,7 +104,15 @@ final class LookTab: NSView {
             row.spacing = 12
             return row
         }
-        return [heading(L("Start with a theme"), appearanceControl)] + rows
+        // "Look" is about this window, not about the wallpaper: say so before anyone searches here for it.
+        let about = Form.text(L("How the Velieko window itself looks. Your wallpaper stays the same."), size: 12, secondary: true)
+        return [heading(L("Start with a theme"), appearanceControl), about] + rows
+    }
+
+    private func hint(_ text: String) -> NSView {
+        let label = Form.text(text, size: 11, secondary: true)
+        label.setAccessibilityElement(false) // the slider says the same in its tooltip
+        return label
     }
 
     private func ownHeading() -> NSView {
@@ -175,7 +183,9 @@ final class LookTab: NSView {
         }
         return [
             Form.panel(Form.column([Form.text(L("Colour of buttons")), accent.row, Form.row(L("Background"), background), colourRow], spacing: 12)),
-            Form.panel(Form.column([corners.row, panels.row, pictures.row], spacing: 12)),
+            // What a slider does is written under it, not only shown when the pointer rests on it.
+            Form.panel(Form.column([corners.row, hint(L("Straight or round")), panels.row, hint(L("See-through or solid")),
+                                    pictures.row, hint(L("Size of the wallpapers in the list"))], spacing: 6)),
             Form.panel(Form.column([Form.row(L("Letters"), letters), Form.row(L("Effect"), effect), names], spacing: 12))
         ]
     }

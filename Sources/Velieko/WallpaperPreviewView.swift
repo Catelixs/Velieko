@@ -25,6 +25,7 @@ final class WallpaperPreviewView: NSView {
                 (content as? PausableWallpaper)?.setPaused(true)
                 content?.removeFromSuperview()
                 content = nil
+                ownDesktop = nil // set again by the next refresh
                 shownKey = ""
                 shownSource = ""
             }
@@ -123,6 +124,21 @@ final class WallpaperPreviewView: NSView {
 
     private var last: (shown: WallpaperSettings.Content, audible: Bool)?
 
+    /// The user's own desktop picture, over the wallpaper while Velieko is off on the desktop.
+    private let ownView = NSView()
+    private let ownLabel = NSTextField(labelWithString: "")
+    private let ownPill = NSView()
+    var ownDesktop: NSImage? {
+        didSet {
+            guard ownDesktop !== oldValue else { return }
+            ownLabel.stringValue = L("Your own desktop, as it is now")
+            needsLayout = true
+            ownView.layer?.contents = ownDesktop
+            ownView.isHidden = ownDesktop == nil
+        }
+    }
+    var showsOwnDesktop: Bool { !ownView.isHidden }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         translatesAutoresizingMaskIntoConstraints = false
@@ -133,6 +149,19 @@ final class WallpaperPreviewView: NSView {
         placeholder.textColor = NSColor.white.withAlphaComponent(0.7)
         placeholder.alignment = .center
         addSubview(placeholder)
+        ownView.wantsLayer = true
+        ownView.layer?.contentsGravity = .resizeAspectFill
+        ownView.layer?.masksToBounds = true
+        ownView.isHidden = true
+        ownLabel.stringValue = L("Your own desktop, as it is now")
+        ownLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        ownLabel.textColor = .white
+        ownPill.wantsLayer = true
+        ownPill.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.55).cgColor
+        ownPill.layer?.cornerRadius = 7
+        ownPill.addSubview(ownLabel)
+        ownView.addSubview(ownPill)
+        addSubview(ownView)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -140,6 +169,10 @@ final class WallpaperPreviewView: NSView {
     override func layout() {
         super.layout()
         content?.frame = bounds
+        ownView.frame = bounds
+        let size = ownLabel.intrinsicContentSize
+        ownPill.frame = NSRect(x: 12, y: 12, width: ceil(size.width) + 24, height: ceil(size.height) + 8)
+        ownLabel.frame = NSRect(x: 10, y: 4, width: ceil(size.width) + 4, height: ceil(size.height))
         placeholder.frame = NSRect(x: 0, y: (bounds.height - 20) / 2, width: bounds.width, height: 20)
     }
 
@@ -189,7 +222,7 @@ final class WallpaperPreviewView: NSView {
             view = WallpaperView(frame: bounds, template: shown.drawn)
         }
         (view as? PausableWallpaper)?.setPaused(!isActive)
-        addSubview(view)
+        addSubview(view, positioned: .below, relativeTo: ownView)
         content = view
         (view as? ClockWallpaper)?.show(clock: clock)
     }

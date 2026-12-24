@@ -697,6 +697,8 @@ final class VideoStore: NSObject {
         if firstStart {
             // The very first start keeps your own desktop: nothing changes before you pick a wallpaper and save.
             settings.target = .none
+            // Once something is chosen and saved, Velieko offers to open at login (see SettingsWindowController.save).
+            UserDefaults.standard.set(true, forKey: SettingsWindowController.offerLoginKey)
             return
         }
         guard stored == nil else { return }

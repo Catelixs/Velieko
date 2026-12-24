@@ -335,6 +335,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     static let shortcutTipKey = "shortcutTipShown"
+    /// Set on the very first start only: users of an earlier version keep their own choice.
+    static let offerLoginKey = "offerOpenAtLogin"
 
     func save() {
         guard hasChanges else { return }
@@ -344,11 +346,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let newSaver = draft.useAsScreenSaver && !base.useAsScreenSaver
         discardDraft()
         onWallpaperChosen?()
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: Self.offerLoginKey), store.settings.target != .none {
+            // A wallpaper that is gone after a restart looks broken: from the first save on, Velieko opens at login.
+            defaults.removeObject(forKey: Self.offerLoginKey)
+            if !LaunchAtLogin.isEnabled {
+                LaunchAtLogin.setEnabled(true)
+                setStatus(L("Saved. Velieko now also opens when you log in, so your wallpaper stays. You can turn that off under Settings."))
+                scheduleRefresh()
+                return
+            }
+        }
         if newSaver && ScreenSaverSettings.idleSeconds == 0 {
             setStatus(L("Saved. Your Mac never starts the screen saver; choose a time under Settings."))
-        } else if !UserDefaults.standard.bool(forKey: Self.shortcutTipKey) {
+        } else if !defaults.bool(forKey: Self.shortcutTipKey) {
             // Once: the quick keys, for who wants to switch without opening this window.
-            UserDefaults.standard.set(true, forKey: Self.shortcutTipKey)
+            defaults.set(true, forKey: Self.shortcutTipKey)
             setStatus(L("Saved. Tip: %@ pauses, %@ shows the next video, also from the menu bar.", HotKeyCenter.pauseShortcut, HotKeyCenter.nextShortcut))
         } else {
             setStatus(L("Saved"))
@@ -748,7 +761,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func refreshActivity() {
         guard let window else { return }
         let visible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
-        wallpaperTab.preview.isNeeded = window.isVisible || window.isMiniaturized
+        let needed = window.isVisible || window.isMiniaturized
+        let cameBack = needed && !wallpaperTab.preview.isNeeded
+        wallpaperTab.preview.isNeeded = needed
+        if cameBack { wallpaperTab.refreshPreview() } // the user's own desktop picture is shown again
         wallpaperTab.preview.isActive = visible && tab == .wallpaper
         if !visible || tab != .wallpaper { isListening = false }
         effectView?.isAnimating = visible

@@ -330,6 +330,55 @@ enum WallpaperIndex {
     }
 }
 
+/// The desktop picture the user has in macOS itself, to show in the preview while Velieko is off.
+/// Only read, never changed.
+enum OwnDesktop {
+    /// A still of the user's own desktop, or nil when there is nothing good to show.
+    static func image(_ done: @escaping (NSImage?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let image = find()
+            DispatchQueue.main.async { done(image) }
+        }
+    }
+
+    private static func find() -> NSImage? {
+        if let id = aerialID() {
+            // A moving wallpaper of Apple: a frame of its movie, or its small picture. Ours is not the user's own.
+            let movie = WallpaperIndex.root.appendingPathComponent("aerials/videos/\(id).mov")
+            if FileManager.default.fileExists(atPath: movie.path) {
+                if AssetFile.isOurs(movie) { return nil }
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: movie))
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: 1600, height: 1600)
+                if let frame = try? generator.copyCGImage(at: CMTime(seconds: 2, preferredTimescale: 600), actualTime: nil) {
+                    return NSImage(cgImage: frame, size: .zero)
+                }
+            }
+            return NSImage(contentsOf: WallpaperIndex.root.appendingPathComponent("aerials/thumbnails/\(id).png"))
+        }
+        guard let screen = NSScreen.main ?? NSScreen.screens.first, let url = NSWorkspace.shared.desktopImageURL(for: screen),
+              !url.standardizedFileURL.path.hasPrefix(AppInfo.supportDirectory.standardizedFileURL.path) else { return nil }
+        // A desktop picture can be 6K or more; the preview needs far less.
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 1600, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) else { return nil }
+        return NSImage(cgImage: image, size: .zero)
+    }
+
+    /// The number of Apple's moving wallpaper on the desktop, if that is what macOS shows there.
+    private static func aerialID() -> String? {
+        guard let index = WallpaperIndex.read() else { return nil }
+        var found: String?
+        _ = WallpaperIndex.mapEntries(index) { entry, path in
+            if found == nil || path.first == "AllSpacesAndDisplays",
+               let config = WallpaperIndex.configuration(WallpaperIndex.content(entry, .desktop)), config.provider.hasSuffix(".aerials"),
+               let id = config.values["assetID"] as? String, SystemVideoController.isAssetID(id) { found = id }
+            return entry
+        }
+        return found
+    }
+}
+
 /// Marks our movie so macOS leaves it alone, and so we recognise it.
 ///
 /// macOS notes on each moving wallpaper where it was downloaded. When that note

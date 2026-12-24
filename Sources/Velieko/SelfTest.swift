@@ -2069,8 +2069,32 @@ final class SelfTest {
         // A first start keeps your own desktop; picking a wallpaper and saving turns it on.
         VideoStore.shared.update { $0.target = .none }
         host.reloadFromStore()
-        click(card(.template("aurora")), "first wallpaper"); press("save"); wait(1)
+        // Off on the desktop: the preview shows the user's own desktop picture, not a wallpaper that is not used.
+        wait(3) { self.preview?.showsOwnDesktop == true }
+        check(preview?.showsOwnDesktop == true && preview?.alphaValue == 1, "off: the preview shows your own desktop")
+        click(card(.template("aurora")), "first wallpaper")
+        check(preview?.showsOwnDesktop == false, "a wallpaper clicked: the preview shows it")
+        press("save"); wait(1)
         check(VideoStore.shared.settings.onDesktop && VideoStore.shared.settings.mode == .animated && VideoStore.shared.settings.templateID == "aurora", "first start: pick and save turns the desktop on")
+        // Only after a first start: the first save makes Velieko open at login, and says so. Never before saving.
+        if !AppInfo.isRealHome {
+            let wasOn = LaunchAtLogin.isEnabled
+            LaunchAtLogin.setEnabled(false)
+            VideoStore.shared.update { $0.target = .none }
+            UserDefaults.standard.set(true, forKey: SettingsWindowController.offerLoginKey)
+            host.reloadFromStore()
+            click(card(.template("space")), "first wallpaper again")
+            check(!LaunchAtLogin.isEnabled, "open at login: not before saving")
+            press("save"); wait(1)
+            check(LaunchAtLogin.isEnabled && status().contains(L("Settings")), "first save: opens at login and says so: \(status())")
+            click(card(.template("aurora")), "after login"); press("save"); wait(1)
+            check(!status().contains("log"), "open at login is only offered once: \(status())")
+            LaunchAtLogin.setEnabled(false)
+            click(card(.template("space")), "user said no"); press("save"); wait(1)
+            check(!LaunchAtLogin.isEnabled, "once turned off it stays off")
+            UserDefaults.standard.removeObject(forKey: SettingsWindowController.offerLoginKey)
+            LaunchAtLogin.setEnabled(wasOn)
+        }
         VideoStore.shared.update { $0 = before }
         host.reloadFromStore()
         host.scheduleRefresh()
