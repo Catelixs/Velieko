@@ -1,0 +1,31 @@
+name: "💡 Idea"
+description: "Something Velieko could do, or do better: a template, a clock style, a rule. Nederlands mag ook."
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      placeholder: "It would be nice if Velieko…"
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: About which part?
+      options:
+        - Templates and wallpapers
+        - The clock
+        - Lock screen or screen saver
+        - Rules, energy and sound
+        - The look of the window
+        - Something else
+    validations:
+      required: false
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help you?
+      description: What would it make easier? This helps us more than anything.
+    validations:
+      required: false

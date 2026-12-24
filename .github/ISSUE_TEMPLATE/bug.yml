@@ -1,0 +1,85 @@
+name: "🐞 Something doesn't work"
+description: "Velieko does something wrong, crashes, or a wallpaper or clock does not show. Nederlands mag ook."
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for letting us know! A few short questions help us find it quickly.
+        *Je mag ook in het Nederlands schrijven.*
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+      placeholder: "I chose Aurora for the desktop, clicked Save, and the desktop stayed black…"
+    validations:
+      required: true
+  - type: dropdown
+    id: place
+    attributes:
+      label: Where?
+      multiple: true
+      options:
+        - Desktop
+        - Lock screen
+        - Screen saver
+        - The clock
+        - The Velieko window or settings
+        - Menu bar or updates
+        - Somewhere else
+    validations:
+      required: true
+  - type: input
+    id: wallpaper
+    attributes:
+      label: Which wallpaper?
+      description: The template (for example Forest Road or Black Hole), or your own video, GIF or photo (what kind of file, roughly how big).
+      placeholder: "Black Hole / my own .mov of 2 GB"
+    validations:
+      required: false
+  - type: dropdown
+    id: screens
+    attributes:
+      label: Screens
+      options:
+        - One screen (the Mac's own)
+        - More than one screen
+        - Only an external screen
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Velieko version
+      description: In Velieko under Settings → About Velieko.
+      placeholder: "1.6.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Apple menu → About This Mac.
+      placeholder: "macOS 26.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: mac
+    attributes:
+      label: Mac
+      options:
+        - Apple Silicon (M1 or newer)
+        - Intel
+        - I don't know
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshot or anything else
+      description: |
+        Drag a screenshot or a short screen recording here if you have one.
+        Please leave out private things such as your name, passwords or private photos.
+    validations:
+      required: false

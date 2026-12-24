@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "❓ How do I install or open Velieko?"
+    url: https://github.com/Catelixs/Velieko#install
+    about: "The steps, and why macOS warns the first time."
+  - name: "🧹 How do I remove Velieko?"
+    url: https://github.com/Catelixs/Velieko#remove
+    about: "Removing Velieko and getting your old wallpaper back."
+  - name: "📚 The other apps (Nuviko, Curviko, Widiko and more)"
+    url: https://github.com/Catelixs/Nuviko#the-family
+    about: "Something about one of the other apps? Report it on that app's own page."
