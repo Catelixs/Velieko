@@ -168,7 +168,8 @@ if [ -n "${SIGN_IDENTITY:-}" ]; then
 else
   OWN="$(security find-identity -p codesigning 2>/dev/null | awk '/"Catelixs Self-Signed"/ { print $2; exit }' || true)"
   if [ -z "$OWN" ]; then echo "Note: no \"Catelixs Self-Signed\" certificate, so ad hoc signed." >&2; fi
-  codesign --force --deep --sign "${OWN:--}" "$APP"
+  # Hardened runtime: no other program can slip its own code into the app (DYLD_INSERT_LIBRARIES).
+  codesign --force --deep --options runtime --sign "${OWN:--}" "$APP"
 fi
 codesign --verify --deep --strict "$APP"
 if grep -rqaF "$HOME" "$APP"; then
