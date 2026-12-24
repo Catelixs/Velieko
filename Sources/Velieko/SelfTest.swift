@@ -149,6 +149,8 @@ final class SelfTest {
         NSApp.windows.last { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) }?.contentView
     }
     private var heard: Double { (desktop as? VideoWallpaperView)?.diagnosticState()["volume"] as? Double ?? -1 }
+    /// Whether the sound track of the desktop video is decoded; nil for a video without sound.
+    private var soundTrack: Bool? { (desktop as? VideoWallpaperView)?.diagnosticState()["soundTrack"] as? Bool }
 
     // MARK: - Tests
 
@@ -203,6 +205,7 @@ final class SelfTest {
             slide("volume", x)
             check(host.isListening, "preview can be heard while changing the volume")
             check(old <= 0 || heard == 0, "desktop is quiet meanwhile (\(old) -> \(heard))")
+            check(soundTrack != true, "quiet desktop does not decode its sound (\(String(describing: soundTrack)))")
             press("save")
             wait(2) { self.heard > 0 }
         }
@@ -213,6 +216,8 @@ final class SelfTest {
             press("save")
             wait(2) { abs(self.heard - self.saved.playlist[index].volume) < 0.01 }
             check(abs(heard - saved.playlist[index].volume) < 0.01, "desktop plays video \(index) at \(heard)")
+            wait(2) { self.soundTrack != false }
+            check(soundTrack != false, "sound track of video \(index) is on (\(String(describing: soundTrack)))")
         }
         slide("volume", 0.002)
         check(host.pickedVideo?.volume == 0 && !host.isListening && control("listen", NSButton.self) == nil, "volume off")

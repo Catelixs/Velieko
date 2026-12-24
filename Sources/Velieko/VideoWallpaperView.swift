@@ -166,6 +166,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         self.volume = volume
         player.isMuted = muted || Self.isSilentTest
         player.volume = muted ? 0 : Float(volume)
+        applySound()
         guard speed != self.speed else { return }
         self.speed = speed
         if hasStarted, !isPaused { player.rate = Float(speed) }
@@ -183,6 +184,8 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
             "time": seconds.isFinite ? seconds : 0,
             "file": fileURL.lastPathComponent
         ]
+        let sound = player.currentItem?.tracks.filter { $0.assetTrack?.mediaType == .audio } ?? []
+        if !sound.isEmpty { state["soundTrack"] = sound.contains { $0.isEnabled } }
         switch player.timeControlStatus {
         case .playing: state["playback"] = "playing"
         case .paused: state["playback"] = "paused"
@@ -256,6 +259,10 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         statusObservers.append(player.observe(\.currentItem?.status, options: [.new]) { [weak self] player, _ in
             if player.currentItem?.status == .failed { self?.reportFailure() }
         })
+        // Each loop is a new copy of the item: its tracks are known once it is loaded.
+        statusObservers.append(player.observe(\.currentItem?.tracks, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.applySound() }
+        })
 
         guard trimStart > 0 || trimEnd > 0 else { return startLooper(with: item, durationSeconds: nil) }
         // AVPlayerLooper needs a finite time range, so load the duration first.
@@ -288,6 +295,18 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
             })
         }
         startIfNeeded()
+    }
+
+    /// A silent video still decodes its sound, which costs about a quarter of the
+    /// work: while nothing can be heard, the sound track is switched off.
+    private func applySound() {
+        // `player.volume`, not `isMuted`: a test with SILENT=1 must still see the track switched on.
+        let silent = player.volume == 0
+        for item in player.items() {
+            for track in item.tracks where track.assetTrack?.mediaType == .audio && track.isEnabled == silent {
+                track.isEnabled = !silent
+            }
+        }
     }
 
     private func startIfNeeded() {

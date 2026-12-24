@@ -96,7 +96,6 @@ struct ClockStyle: Codable, Equatable {
     }
 
     var goesBehind: Bool { isOn && isBehind }
-    var dateGoesBehind: Bool { goesBehind && dateBehind }
     var leans: Bool { isOn && moves }
 
     init() {}
