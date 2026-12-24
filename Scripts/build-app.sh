@@ -157,14 +157,18 @@ cat > "$APP/Contents/Info.plist" << PLIST
 </plist>
 PLIST
 
-# Ad-hoc sign the bundle so macOS accepts it when double-clicked and the
-# icon/Info.plist are properly bound to the signature.
+# Sign the bundle so macOS accepts it when double-clicked and the
+# icon/Info.plist are properly bound to the signature. The family signs with the one
+# "Catelixs Self-Signed" certificate on this Mac, so macOS keeps its permissions over updates;
+# without it (someone else building it) the app is signed ad hoc.
 xattr -cr "$APP"
 # With an Apple Developer account: SIGN_IDENTITY="Developer ID Application: …"
 if [ -n "${SIGN_IDENTITY:-}" ]; then
   codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
 else
-  codesign --force --deep --sign - "$APP"
+  OWN="$(security find-identity -p codesigning 2>/dev/null | awk '/"Catelixs Self-Signed"/ { print $2; exit }' || true)"
+  if [ -z "$OWN" ]; then echo "Note: no \"Catelixs Self-Signed\" certificate, so ad hoc signed." >&2; fi
+  codesign --force --deep --sign "${OWN:--}" "$APP"
 fi
 codesign --verify --deep --strict "$APP"
 if grep -rqaF "$HOME" "$APP"; then
