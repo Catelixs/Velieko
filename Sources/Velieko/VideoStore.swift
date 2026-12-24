@@ -709,7 +709,10 @@ final class VideoStore: NSObject {
     }
 
     private static func load(_ url: URL) -> WallpaperSettings? {
-        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }
+        // Real settings are well under a megabyte; a giant file is not read into memory.
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size <= 50_000_000 else { return nil }
+        return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }
     }
 
     /// Makes sure there is a second copy, also when nothing is changed.

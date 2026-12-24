@@ -20,7 +20,8 @@ enum Widiko {
     static func clock(_ clock: ClockStyle, with patch: String) -> ClockStyle? {
         guard patch.utf8.count < 10_000, let changes = (try? JSONSerialization.jsonObject(with: Data(patch.utf8))) as? [String: Any],
               let data = try? JSONEncoder().encode(clock), var all = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        for (key, value) in changes { all[key] = value is NSNull ? nil : value }
+        // The town is only chosen in Velieko itself: another program must never make Velieko ask the weather somewhere.
+        for (key, value) in changes where key != "town" { all[key] = value is NSNull ? nil : value }
         return (try? JSONSerialization.data(withJSONObject: all)).flatMap { try? JSONDecoder().decode(ClockStyle.self, from: $0) }
     }
 

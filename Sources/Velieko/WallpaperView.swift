@@ -297,9 +297,9 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     private func cutOutIfNeeded() {
         guard layers == nil, !isCutting, template.depth || wantsBehind, let url = template.photo, let photo = sharpPicture else { return }
         isCutting = true
-        let round = cutRound
+        let round = cutRound, moves = template.depth
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let layers = PhotoLayers.make(url, photo)
+            let layers = PhotoLayers.make(url, photo, moves: moves)
             DispatchQueue.main.async {
                 guard let self, round == self.cutRound else { return }
                 self.layers = layers // stays nil without a clear figure, and is not tried again
@@ -336,7 +336,7 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         CATransaction.setDisableActions(true)
         frontLayer.contents = layers.front
         frontHolder.isHidden = !(template.depth || wantsBehind)
-        if template.depth { imageLayer.contents = layers.back }
+        if template.depth, let back = layers.back { imageLayer.contents = back }
         // The clock goes in front of the figure or behind it.
         let order = layer.sublayers ?? []
         if ((order.firstIndex(of: clock.layer) ?? 0) < (order.firstIndex(of: frontHolder) ?? 0)) != wantsBehind {

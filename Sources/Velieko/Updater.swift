@@ -48,10 +48,22 @@ enum Updater {
     static func release(from answer: Data) -> Release? {
         guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any], let tag = json["tag_name"] as? String,
               let file = (json["assets"] as? [[String: Any]])?.first(where: { $0["name"] as? String == "Velieko.dmg" }),
-              let url = (file["browser_download_url"] as? String).flatMap(URL.init), url.scheme == "https" || latest.scheme == "http",
-              let digest = file["digest"] as? String, digest.hasPrefix("sha256:") else { return nil }
-        return Release(version: tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV ")), download: url, digest: String(digest.dropFirst(7)))
+              let url = (file["browser_download_url"] as? String).flatMap(URL.init), isOurs(url) || latest.scheme == "http",
+              let digest = file["digest"] as? String, digest.hasPrefix("sha256:"), digest.count == 71 else { return nil }
+        let version = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
+        // Only a version number such as 1.6.0.
+        guard (1...20).contains(version.count), version.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }) else { return nil }
+        return Release(version: version, download: url, digest: String(digest.dropFirst(7)))
     }
+
+    /// Only a disk image of Velieko's own releases on GitHub, over HTTPS.
+    static func isOurs(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host?.lowercased() == "github.com"
+            && url.path.lowercased().hasPrefix("/\(AppInfo.repository.lowercased())/releases/download/") && !url.path.contains("..")
+    }
+
+    /// The disk image is about 120 MB; something far larger is not Velieko.
+    static let mostBytes: Int64 = 500_000_000
 
     static func isNewer(_ a: String, than b: String) -> Bool { a.compare(b, options: .numeric) == .orderedDescending }
 
@@ -79,6 +91,8 @@ enum Updater {
         let (download, response) = try await URLSession.shared.download(from: release.download)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem(text: "download") }
         try files.moveItem(at: download, to: image)
+        let size = (try? files.attributesOfItem(atPath: image.path)[.size] as? NSNumber)?.int64Value ?? 0
+        guard size > 0, size <= mostBytes else { throw Problem(text: "size") }
         let hash = SHA256.hash(data: try Data(contentsOf: image, options: .mappedIfSafe)).map { String(format: "%02x", $0) }.joined()
         guard hash == release.digest.lowercased() else { throw Problem(text: "digest") }
 

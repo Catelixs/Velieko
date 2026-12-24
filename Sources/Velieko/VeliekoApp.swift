@@ -63,11 +63,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Translations.use(VideoStore.shared.settings.language)
         // Apply the saved UI appearance before any window is built.
         NSApp.appearance = VideoStore.shared.settings.uiAppearance.nsAppearance
-        // Hidden test hook: `--ui-theme standard|blur|frost|space|aurora|…`.
+        // Hidden test hook: `--ui-theme standard|blur|frost|space|aurora|…`. Test hooks only exist in debug builds.
+        #if DEBUG
         if let i = CommandLine.arguments.firstIndex(of: "--ui-theme"), i + 1 < CommandLine.arguments.count,
            let theme = UITheme(rawValue: CommandLine.arguments[i + 1]) {
             VideoStore.shared.update { $0.uiTheme = theme }
         }
+        #endif
 
         windowController = DesktopWindowController()
         settingsWindow = SettingsWindowController(onRefresh: { [weak self] in self?.applySettings() })
@@ -97,7 +99,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appearanceObserver = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
             DispatchQueue.main.async { self?.settingsWindow.applyTheme() }
         }
+        #if DEBUG
         settingsWindow.autoConfirmShares = CommandLine.arguments.contains("--auto-confirm")
+        #endif
         windowController.setProblemHandler { [weak self] text in
             self?.settingsWindow.setProblem(text, about: "desktop")
         }
@@ -177,7 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Updater.checkDaily { self?.showUpdate($0) }
         }
 
-        // Hidden testing hooks: import videos and/or write diagnostics to a file.
+        // Hidden testing hooks: import videos and/or write diagnostics to a file. Only in debug builds:
+        // in the real app nobody can make Velieko write a file somewhere by starting it with an argument.
+        #if DEBUG
         if let i = CommandLine.arguments.firstIndex(of: "--import-video"), i + 1 < CommandLine.arguments.count {
             settingsWindow.importVideos([URL(fileURLWithPath: CommandLine.arguments[i + 1])])
         }
@@ -219,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Test hooks for sharing: export, import packages and import share texts.
         runShareHooks()
+        #endif
 
         // Files / URLs the app was launched with (double-clicked .lwp, velieko:// link).
         if !pendingOpenURLs.isEmpty {
@@ -228,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // Test hook: simulate the pause hotkey N seconds after launch (may repeat).
+        #if DEBUG
         var argIndex = 0
         let arguments = CommandLine.arguments
         while argIndex < arguments.count {
@@ -242,11 +250,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 argIndex += 1
             }
         }
+        #endif
 
         // Open the window when the user starts the app, so it is obvious that it
         // opened. `--background` is used at login; `--tab 1` or `2` is a test hook.
         if !CommandLine.arguments.contains("--background") {
+            #if DEBUG
             let tab = CommandLine.arguments.firstIndex(of: "--tab").flatMap { Int(CommandLine.arguments[min($0 + 1, CommandLine.arguments.count - 1)]) }
+            #else
+            let tab: Int? = nil
+            #endif
             settingsWindow.show(tab.flatMap(SettingsWindowController.Tab.init) ?? .wallpaper)
             if AppInfo.isRunningFromDownload {
                 settingsWindow.setStatus(L("Tip: drag Velieko to Applications so everything keeps working."))
@@ -340,6 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    #if DEBUG
     /// Hidden test hooks: `--export-share <dir> [--share-video-url <url>]`,
     /// `--import-package <file.lwp>` and `--import-share <text>`.
     private func runShareHooks() {
@@ -361,6 +375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindow.handleShareText(args[index + 1])
         }
     }
+    #endif
 
     func applicationWillTerminate(_ notification: Notification) {
         Recovery.markHealthy()

@@ -59,6 +59,16 @@ final class SelfTest {
         }
         check(Updater.isNewer("0.10.0", than: "0.9.2") && Updater.isNewer("1.0", than: "0.9")
               && !Updater.isNewer("0.6.0", than: "0.6.0") && !Updater.isNewer("0.5.9", than: "0.6.0"), "compare versions")
+        func answer(_ tag: String, _ address: String, _ digest: String = "sha256:" + String(repeating: "a", count: 64)) -> Updater.Release? {
+            let json: [String: Any] = ["tag_name": tag, "assets": [["name": "Velieko.dmg", "browser_download_url": address, "digest": digest]]]
+            return (try? JSONSerialization.data(withJSONObject: json)).flatMap(Updater.release)
+        }
+        let ours = "https://github.com/Catelixs/Velieko/releases/download/v1.6.0/Velieko.dmg"
+        check(answer("v1.6.0", ours)?.version == "1.6.0", "update: our own release")
+        check(answer("v1.6.0", "https://evil.example/Catelixs/Velieko/releases/download/v1.6.0/Velieko.dmg") == nil
+              && answer("v1.6.0", "https://github.com/someone/else/releases/download/v1/Velieko.dmg") == nil
+              && answer("v1.6.0", "http://github.com/Catelixs/Velieko/releases/download/v1.6.0/Velieko.dmg") == nil
+              && answer("1.6.0; rm -rf ~", ours) == nil && answer("v1.6.0", ours, "sha256:abc") == nil, "update: refuses another place, version or digest")
         lines.append(String(format: "slowest click: %.0f ms (%@)", slowest.ms, slowest.name))
         pinging = false
         for (name, ms) in stalls.sorted(by: { $0.value > $1.value }).prefix(15) { lines.append(String(format: "stall %5.0f ms after %@", ms, name)) }
@@ -1316,6 +1326,8 @@ final class SelfTest {
                 var wish = old
                 (wish.size, wish.colour, wish.fadesTo) = (ClockStyle.sizes.upperBound, "#112233", nil)
                 check(new == wish && Widiko.clock(old, with: "[]") == nil, "a change from Widiko")
+                let elsewhere = Widiko.clock(old, with: ##"{"town":{"name":"Elsewhere","latitude":1,"longitude":2},"showsWeather":true}"##)
+                check(elsewhere?.town == nil && elsewhere?.showsWeather == false, "another program cannot choose the town for the weather")
             }
             var pictures: [CGImage] = [], sky: CGImage?
             if out != nil {
@@ -1679,7 +1691,8 @@ final class SelfTest {
         MouseFollower.shared.tell(NSPoint(x: screen.minX + 5, y: screen.midY))
         let left = view?.depthForTest ?? 0
         if let folder = ProcessInfo.processInfo.environment["DEPTHOUT"], let layers = view?.layers {
-            for (image, name) in [(layers.back, "back"), (layers.front, "front")] {
+            for (image, name) in [(layers.back, "back"), (layers.front, "front")] as [(CGImage?, String)] {
+                guard let image else { continue }
                 try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
             }
         }

@@ -152,7 +152,8 @@ final class DesktopWindowController {
     private func videoFailed(_ item: VideoItem, _ file: URL) {
         // The lighter copy may be damaged: then the original gets its turn first.
         if file.path == item.path || !VideoOptimizer.shared.discard(file) { failures[item.path, default: 0] += 1 }
-        NSLog("Video could not be played (%d): %@", failures[item.path] ?? 0, item.name)
+        // Only the kind of file: the name of someone's own video stays out of the system log.
+        NSLog("Video could not be played (%d): a .%@ file", failures[item.path] ?? 0, (item.name as NSString).pathExtension)
         let signature = lastSignature
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, self.lastSignature == signature else { return }

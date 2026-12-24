@@ -180,6 +180,7 @@ De app is nagekeken op onnodig CPU-, geheugen- en schijfgebruik:
 Nuttig voor ontwikkelaars en geautomatiseerd testen:
 
 - `--background` — starten zonder het instellingenvenster te tonen (zoals bij inloggen).
+- Alle andere opties hieronder werken **alleen in debug-builds** (`swift build`); de echte app negeert ze, zodat niemand Velieko via een startargument een bestand laat schrijven of een vraag laat overslaan.
 - `--tab 0|1` — het venster op een bepaalde tab openen.
 - `--snapshot-wallpaper <png>` — stilstaand frame van het gekozen sjabloon opslaan (zelfde renderer als het lockscreen-beeld); optioneel `--snapshot-size 1920x1080`.
 - `--diagnostics <json>` — elke seconde een JSON-bestand met de actieve wallpaperstatus schrijven (incl. sjablonen, UI-thema, UI-zichtbaarheid, pauzereden en scherminfo).

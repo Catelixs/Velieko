@@ -7,7 +7,8 @@ import Vision
 struct PhotoLayers {
     let front: CGImage
     /// The photo with the figure painted away, so nothing shows double when the layers move.
-    let back: CGImage
+    /// Only made for 3D: a clock behind the figure uses the photo itself, which saves a whole copy in memory.
+    let back: CGImage?
 
     /// Busy pictures give many small pieces, and an outline that is wrong.
     private static let mostFigures = 6
@@ -33,11 +34,12 @@ struct PhotoLayers {
     private static func remember(_ url: URL, _ found: Front) { lock.lock(); known[url.path] = found; lock.unlock() }
 
     /// Takes a moment, so not on the main thread. `nil` without a clear figure.
-    static func make(_ url: URL, _ photo: CGImage) -> PhotoLayers? {
+    static func make(_ url: URL, _ photo: CGImage, moves: Bool = true) -> PhotoLayers? {
         // The answer that the window shows and what the wallpaper does stay the same.
         let kind = remembered(url)
         let own = FrontEdits.front(of: photo, for: url)
         guard let front = own ?? (kind == .nothing ? nil : (kind == .landscape ? nil : cutOut(photo)) ?? (kind == .figure ? nil : underSky(photo))) else { return nil }
+        guard moves else { return PhotoLayers(front: front, back: nil) }
         let image = CIImage(cgImage: photo), figure = CIImage(cgImage: front), area = image.extent, side = max(area.width, area.height)
         // A little wider than the figure: its soft edge has to go as well.
         let hole = figure.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0, y: 0, z: 0, w: 1), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 1),
