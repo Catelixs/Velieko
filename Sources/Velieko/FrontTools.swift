@@ -28,29 +28,35 @@ enum FrontTools {
     static func wand(_ pixels: Pixels, x: Int, y: Int, tolerance: Double, touching: Bool) -> [UInt8] {
         let width = pixels.width, height = pixels.height, count = width * height
         var chosen = [UInt8](repeating: 0, count: count)
-        guard (0..<width).contains(x), (0..<height).contains(y) else { return chosen }
-        let data = pixels.data, start = (y * width + x) * 4
-        let r = Int(data[start]), g = Int(data[start + 1]), b = Int(data[start + 2])
+        guard (0..<width).contains(x), (0..<height).contains(y), pixels.data.count >= count * 4 else { return chosen }
         // Within this distance in RGB; a little tolerance always takes the colour itself.
         let most = Int((max(0.005, tolerance) * 441.7).rounded()), limit = most * most
-        @inline(__always) func fits(_ index: Int) -> Bool {
-            let i = index * 4, dr = Int(data[i]) - r, dg = Int(data[i + 1]) - g, db = Int(data[i + 2]) - b
-            return dr * dr + dg * dg + db * db <= limit
-        }
-        guard touching else {
-            for index in 0..<count where fits(index) { chosen[index] = 255 }
-            return chosen
-        }
-        // Row by row: much quicker than one pixel at a time on a large picture.
-        var stack = [y * width + x]
-        chosen[y * width + x] = 255
-        while let index = stack.popLast() {
-            let px = index % width, py = index / width
-            for (nx, ny) in [(px - 1, py), (px + 1, py), (px, py - 1), (px, py + 1)] where nx >= 0 && nx < width && ny >= 0 && ny < height {
-                let next = ny * width + nx
-                if chosen[next] == 0 && fits(next) {
-                    chosen[next] = 255
-                    stack.append(next)
+        pixels.data.withUnsafeBufferPointer { data in
+            chosen.withUnsafeMutableBufferPointer { chosen in
+                let start = (y * width + x) * 4
+                let r = Int(data[start]), g = Int(data[start + 1]), b = Int(data[start + 2])
+                @inline(__always) func fits(_ index: Int) -> Bool {
+                    let i = index * 4, dr = Int(data[i]) - r, dg = Int(data[i + 1]) - g, db = Int(data[i + 2]) - b
+                    return dr * dr + dg * dg + db * db <= limit
+                }
+                guard touching else {
+                    for index in 0..<count where fits(index) { chosen[index] = 255 }
+                    return
+                }
+                // A plain list of places still to look around; no new memory for every pixel.
+                var stack = [Int32]()
+                stack.reserveCapacity(4096)
+                @inline(__always) func visit(_ next: Int) {
+                    if chosen[next] == 0 && fits(next) { chosen[next] = 255; stack.append(Int32(next)) }
+                }
+                chosen[y * width + x] = 255
+                stack.append(Int32(y * width + x))
+                while let last = stack.popLast() {
+                    let index = Int(last), px = index % width
+                    if px > 0 { visit(index - 1) }
+                    if px < width - 1 { visit(index + 1) }
+                    if index >= width { visit(index - width) }
+                    if index < count - width { visit(index + width) }
                 }
             }
         }

@@ -417,6 +417,8 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         canvas.clickForTest(at: point, erasing: erasing)
     }
     var toolsReadyForTest: Bool { canvas.toolsReadyForTest }
+    var busyForTest: Int { canvas.busyForTest }
+    var canUndoForTest: Bool { canvas.canUndo }
     var noteForTest: String? { canvas.note }
     func scrollForTest(_ distance: CGSize) { canvas.pan(by: distance) }
     var zoomForTest: (zoom: CGFloat, label: String, canZoomIn: Bool) { (canvas.zoom, zoomWhole.title, zoomIn.isEnabled) }
@@ -492,6 +494,8 @@ final class FrontCanvas: NSView {
     private var objectsLooked = false
     private var session = 0
     private let work = DispatchQueue(label: "Velieko.front-tools", qos: .userInitiated)
+    /// Clicks with the wand or the object that are still being worked out.
+    private var busy = 0
 
     init(clock style: ClockStyle, screen: CGSize) {
         self.screen = screen
@@ -660,17 +664,23 @@ final class FrontCanvas: NSView {
             let tolerance = tolerance, touching = touching
             // Rows of the picture go from the top.
             let x = Int(spot.x), y = height - 1 - Int(spot.y)
+            busy += 1
             work.async { [weak self] in
                 let chosen = FrontTools.wand(pixels, x: x, y: y, tolerance: tolerance, touching: touching)
                 let image = FrontTools.image(chosen, width: width, height: height)
-                DispatchQueue.main.async { if self?.session == mine { self?.add(image, erasing: erasing, nothing: L("Nothing chosen.")) } }
+                DispatchQueue.main.async {
+                    self?.busy -= 1
+                    if self?.session == mine { self?.add(image, erasing: erasing, nothing: L("Nothing chosen.")) }
+                }
             }
         case .object:
             guard objectsLooked else { return say(L("Looking for objects…")) }
             guard let objects else { return say(L("Velieko sees no person, animal or thing here. Try the magic wand.")) }
+            busy += 1
             work.async { [weak self] in
                 let image = objects.object(at: part)
                 DispatchQueue.main.async {
+                    self?.busy -= 1
                     if self?.session == mine { self?.add(image, erasing: erasing, nothing: L("No object there. Try the magic wand.")) }
                 }
             }
@@ -911,6 +921,7 @@ final class FrontCanvas: NSView {
     }
 
     var toolsReadyForTest: Bool { pixels != nil && objectsLooked }
+    var busyForTest: Int { busy }
 
     /// How much is in front there, 0...1.
     func coverage(at point: CGPoint) -> CGFloat {

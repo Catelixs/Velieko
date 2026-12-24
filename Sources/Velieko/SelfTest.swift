@@ -219,6 +219,15 @@ final class SelfTest {
             wait(2) { self.soundTrack != false }
             check(soundTrack != false, "sound track of video \(index) is on (\(String(describing: soundTrack)))")
         }
+        // Muted and heard again 200 times in a row (apps switching quickly): the last one counts, and it keeps playing.
+        if let desktop = desktop as? VideoWallpaperView {
+            let volume = heard
+            for i in 0..<200 { desktop.update(muted: i % 2 == 0, volume: volume, speed: 1) }
+            desktop.update(muted: false, volume: volume, speed: 1)
+            wait(2) { self.soundTrack != false }
+            let state = desktop.diagnosticState()
+            check(soundTrack != false && abs(heard - volume) < 0.01 && state["playback"] as? String == "playing", "sound on and off 200 times: heard and playing at the end")
+        }
         slide("volume", 0.002)
         check(host.pickedVideo?.volume == 0 && !host.isListening && control("listen", NSButton.self) == nil, "volume off")
         press("cancel")
@@ -1451,6 +1460,16 @@ final class SelfTest {
         wait(5) { editor.coverageForTest(at: ground) < 0.1 }
         check(before > 0.9 && editor.coverageForTest(at: ground) < 0.1, "magic wand takes away too")
         editor.undoForTest()
+        // Impatient: 30 clicks with the wand as fast as possible, adding and taking away.
+        let started = Date()
+        for i in 0..<30 { editor.clickForTest(.wand, at: i % 2 == 0 ? sky : ground, erasing: i % 3 == 0, tolerance: 0.1 + Double(i % 5) * 0.05) }
+        wait(30) { editor.busyForTest == 0 }
+        let took = Date().timeIntervalSince(started)
+        check(editor.busyForTest == 0 && took < 20, "30 quick wand clicks are all worked out (\(String(format: "%.1f", took)) s)")
+        var undos = 0
+        while editor.canUndoForTest && undos < 100 { editor.undoForTest(); undos += 1 }
+        check(undos == 25, "undo keeps the last 25 steps (\(undos))")
+        editor.startOverForTest()
         editor.clickForTest(.object, at: sky)
         wait(5) { editor.noteForTest != nil }
         check(editor.noteForTest != nil && editor.isAutomaticForTest && editor.coverageForTest(at: sky) < 0.1, "object: says so when there is none: \(editor.noteForTest ?? "-")")
