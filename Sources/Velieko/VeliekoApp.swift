@@ -392,7 +392,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Self.waveTemplateIcon()
         item.button?.image?.isTemplate = true
-        item.button?.toolTip = AppInfo.name
+        // A name for VoiceOver, not a tooltip: a tooltip on the menu bar icon could stay hanging in the
+        // middle of the screen when another app (such as a cursor app with a window over everything)
+        // takes the mouse away before macOS hides it.
+        item.button?.toolTip = nil
+        item.button?.setAccessibilityLabel(AppInfo.name)
         item.menu = statusMenu()
         statusItem = item
         updateStatusMenuItem()
