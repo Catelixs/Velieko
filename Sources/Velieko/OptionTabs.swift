@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Options of the app itself; these apply right away.
 final class SettingsTab: NSView {
@@ -49,6 +50,7 @@ final class SettingsTab: NSView {
         middle.orientation = .vertical // centres what is in it
         middle.addArrangedSubview(more)
         sections.append(middle)
+        sections.append(Form.section(L("About Velieko"), aboutRows()))
         let page = Form.page(sections)
         if let old {
             let position = old.contentView.bounds.origin
@@ -119,6 +121,14 @@ final class SettingsTab: NSView {
         store.update(change)
         if !rebuild, wasShown { shown = key(store.settings) }
         host.scheduleRefresh()
+    }
+
+    /// The version, and the family's coffee button: always there, never pushy.
+    private func aboutRows() -> [NSView] {
+        let coffee = NSHostingView(rootView: CoffeeButton(dutch: store.settings.language.code == "nl"))
+        coffee.identifier = NSUserInterfaceItemIdentifier("coffeeButton")
+        coffee.setContentHuggingPriority(.required, for: .horizontal)
+        return [Form.row(L("Version %@", AppInfo.version), coffee)]
     }
 
     private func generalRows(_ s: WallpaperSettings) -> [NSView] {

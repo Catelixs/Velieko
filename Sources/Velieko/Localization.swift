@@ -184,6 +184,7 @@ enum Translations {
         "Weather by Open-Meteo.com. It only gets this place.": "Weer van Open-Meteo.com. Die krijgt alleen deze plaats door.",
         "Weather data by %@, places from %@": "Weergegevens van %@, plaatsen van %@",
         "About Velieko": "Over Velieko",
+        "Version %@": "Versie %@",
         "Wallpapers that come with Velieko": "Wallpapers die bij Velieko horen",
         "NASA media": "NASA-beeld",
         "public domain": "publiek domein",

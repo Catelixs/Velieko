@@ -1724,7 +1724,16 @@ final class SelfTest {
     }
 
     private func testSettings() {
+        // The family's coffee link: always under About, and in the footer only while nothing waits to be saved.
+        // Never clicked here: it opens a web page.
+        tab(0)
+        let coffeeShown = control("coffeeNote", NSView.self) != nil
+        click(card(.template(saved.templateID == "dunes" ? "calm-sea" : "dunes")), "template")
+        check(host.hasChanges && control("coffeeNote", NSView.self) == nil, "coffee link steps aside while something is not saved")
+        press("cancel")
+        check(!host.hasChanges && (control("coffeeNote", NSView.self) != nil) == coffeeShown, "coffee link back after cancel (\(coffeeShown))")
         tab(2)
+        check(control("coffeeButton", NSView.self) != nil, "coffee button under About")
         press("more")
         for situation in Situation.allCases {
             let before = saved[situation]

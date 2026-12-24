@@ -93,6 +93,10 @@ open Velieko.app
 
 More technical details (in Dutch) are in [docs/ONTWIKKELING.md](docs/ONTWIKKELING.md).
 
+## Support
+
+Velieko is free and stays free. If you like it, you can [buy us a coffee on Ko-fi](https://ko-fi.com/catelixs).
+
 ## Licence
 
 The code is available under the [MIT licence](LICENSE): use, change and share it as you like, as long as you include the licence text.

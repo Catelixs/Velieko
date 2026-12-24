@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import SwiftUI
 import UniformTypeIdentifiers
 
 /// The app's window: three tabs and one Save button.
@@ -65,6 +66,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var changedLabel: NSTextField!
     private var cancelButton: NSButton!
     private var saveButton: NSButton!
+    /// The family's small "buy us a coffee" link; out of the way while something is not saved yet.
+    private var coffeeNote: NSView!
     private let background = ThemedDocumentView()
     /// Snow, stars and so on; `nil` when the look has none.
     private var effectView: ParticleView?
@@ -165,7 +168,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             $0.controlSize = .large
             $0.widthAnchor.constraint(greaterThanOrEqualToConstant: 92).isActive = true
         }
-        let footer = Form.row([statusLabel, Form.spacer(), changedLabel, cancelButton, saveButton])
+        let coffee = NSHostingView(rootView: CoffeeNote(dutch: store.settings.language.code == "nl"))
+        coffee.identifier = NSUserInterfaceItemIdentifier("coffeeNote")
+        coffee.setContentHuggingPriority(.required, for: .horizontal)
+        coffee.setContentCompressionResistancePriority(.required, for: .horizontal)
+        coffeeNote = coffee
+        let footer = Form.row([statusLabel, Form.spacer(), coffee, changedLabel, cancelButton, saveButton])
         footer.heightAnchor.constraint(equalToConstant: 32).isActive = true
 
         wallpaperTab = WallpaperTab(host: self)
@@ -246,6 +254,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func refreshFooter() {
         let changed = hasChanges
         changedLabel.isHidden = !changed
+        coffeeNote.isHidden = changed
         cancelButton.isHidden = !changed
         saveButton.isEnabled = changed
         saveButton.isHidden = !changed && tab != .wallpaper

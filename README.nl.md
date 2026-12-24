@@ -91,6 +91,10 @@ open Velieko.app
 
 Meer techniek staat in [docs/ONTWIKKELING.md](docs/ONTWIKKELING.md).
 
+## Steunen
+
+Velieko is gratis en blijft gratis. Vind je het leuk, dan kun je [ons op een koffie trakteren via Ko-fi](https://ko-fi.com/catelixs).
+
 ## Licentie
 
 De code valt onder de [MIT-licentie](LICENSE): gebruik, verander en deel hem zoals je wilt, zolang de licentietekst erbij blijft.
