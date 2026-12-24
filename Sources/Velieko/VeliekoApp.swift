@@ -55,9 +55,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isUpdating = false
     private var backOnline: AnyCancellable?
     private var mayQuit = false
+    private var stopSignal: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let safeStart = Recovery.begin()
+        // `kill` or `killall Velieko` asks to stop, it is no crash: quit normally, so the next start
+        // is not counted as a failed one and the lock screen is put back as on any other quit.
+        signal(SIGTERM, SIG_IGN)
+        stopSignal = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        stopSignal?.setEventHandler { [weak self] in
+            self?.mayQuit = true
+            NSApp.terminate(nil)
+        }
+        stopSignal?.resume()
         VideoStore.shared.saveBackup()
         LaunchAtLogin.updateIfNeeded()
         Translations.use(VideoStore.shared.settings.language)
