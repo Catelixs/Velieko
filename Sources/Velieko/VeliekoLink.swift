@@ -49,10 +49,22 @@ enum VeliekoLink {
 
     /// After every change of the wallpaper. Sends nothing when the colours stay the same.
     @MainActor private static var lastPicture: String?
+    /// A drawn landscape changes colour through the day on its own, without a change of the settings.
+    @MainActor private static var dayTimer: Timer?
 
     @MainActor static func wallpaperChanged(always: Bool = false) {
         guard isOn else { return }
         let content = current()
+        dayTimer?.invalidate()
+        dayTimer = nil
+        if let content, content.video == nil, content.drawn.livesThroughDay {
+            let timer = Timer(fire: DayPart.nextChange(after: Date()).addingTimeInterval(1), interval: 0, repeats: false) { _ in
+                MainActor.assumeIsolated { wallpaperChanged() }
+            }
+            timer.tolerance = 30
+            RunLoop.main.add(timer, forMode: .common)
+            dayTimer = timer
+        }
         // Most changes (sound, clock, a rule) keep the same picture: then there is nothing to measure.
         let key = content.map { $0.video.map { "\($0.path)|\(Int($0.trimStart))" } ?? "\($0.drawn.id)|\(DayPart.now.rawValue)" }
         guard always || key != lastPicture else { return }
