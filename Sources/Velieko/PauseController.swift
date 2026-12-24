@@ -333,8 +333,15 @@ final class PauseController {
 
     /// "Safari fills the screen" instead of "app fills the screen", so you know what to close.
     private func reason(for situation: Situation) -> String {
-        if situation == .fullScreen, let name = screenFiller, !name.isEmpty { return L("%@ fills the screen", name) }
+        if situation == .fullScreen, let name = screenFiller.map(Self.shownName), !name.isEmpty { return L("%@ fills the screen", name) }
         return situation.reason
+    }
+
+    /// An app chooses its own name: without invisible characters that turn the text around, and not too long.
+    static func shownName(_ name: String) -> String {
+        let kept = name.unicodeScalars.filter { $0.properties.generalCategory != .format && !CharacterSet.controlCharacters.contains($0) }
+        let text = String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.count > 40 ? String(text.prefix(39)) + "…" : text
     }
 
     /// The name of the app whose window fills a screen, or nil.

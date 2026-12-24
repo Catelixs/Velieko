@@ -189,6 +189,8 @@ extension SettingsWindowController {
             setStatus(L("You don't have the video “%@”.", name))
         } else if let template = payload.templateID, WallpaperTemplates.exists(template) {
             present(WallpaperSettings.Choice.template(WallpaperTemplates.template(id: template).id))
+        } else {
+            setStatus(L("There is no wallpaper in it that Velieko knows."))
         }
     }
 

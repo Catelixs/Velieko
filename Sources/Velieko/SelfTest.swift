@@ -69,6 +69,18 @@ final class SelfTest {
               && answer("v1.6.0", "https://github.com/someone/else/releases/download/v1/Velieko.dmg") == nil
               && answer("v1.6.0", "http://github.com/Catelixs/Velieko/releases/download/v1.6.0/Velieko.dmg") == nil
               && answer("1.6.0; rm -rf ~", ours) == nil && answer("v1.6.0", ours, "sha256:abc") == nil, "update: refuses another place, version or digest")
+        let sideways = ["https://github.com/Catelixs/Velieko/releases/download/v1/%2e%2e/%2E%2E/%2e%2e/evil/x/releases/download/Velieko.dmg",
+                        "https://github.com/Catelixs/Velieko/releases/download/../../../evil/Velieko.dmg",
+                        "https://github.com.evil.example/Catelixs/Velieko/releases/download/v1/Velieko.dmg",
+                        "https://github.com@evil.example/Catelixs/Velieko/releases/download/v1/Velieko.dmg",
+                        "https://github.com./Catelixs/Velieko/releases/download/v1/Velieko.dmg",
+                        "https://gіthub.com/Catelixs/Velieko/releases/download/v1/Velieko.dmg",
+                        "file:///Catelixs/Velieko/releases/download/v1/Velieko.dmg",
+                        "https://github.com/Catelixs/Velieko-evil/releases/download/v1/Velieko.dmg",
+                        "https://github.com/Catelixs/Velieko/releases/downloadx/v1/Velieko.dmg", ""]
+        check(sideways.allSatisfy { answer("v1.6.0", $0) == nil }, "update: refuses look-alike places")
+        check(answer("v1.6.0", ours, "sha256:" + String(repeating: "z", count: 64)) == nil && answer("v1.6.0", ours, "sha256:" + String(repeating: "é", count: 64)) == nil && answer("v1.6.0", ours, "sha256:" + String(repeating: "Ａ", count: 64)) == nil
+              && answer("v１.６.０", ours) == nil && answer("v1.6.0\n", ours) == nil && answer("v" + String(repeating: "9", count: 30), ours) == nil, "update: refuses a strange digest or version")
         lines.append(String(format: "slowest click: %.0f ms (%@)", slowest.ms, slowest.name))
         pinging = false
         for (name, ms) in stalls.sorted(by: { $0.value > $1.value }).prefix(15) { lines.append(String(format: "stall %5.0f ms after %@", ms, name)) }
@@ -1927,6 +1939,27 @@ final class SelfTest {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
+        check(PauseController.shownName("\u{202E}nacs\u{200B}Safari\n") == "nacsSafari" && PauseController.shownName(String(repeating: "Z", count: 90)).count == 40
+              && PauseController.shownName("\u{202E}").isEmpty && PauseController.shownName("Mail") == "Mail", "the name of the app that fills the screen is cleaned")
+
+        // A changed system-video.json must never make Velieko delete outside its own movies, also not a file marked as ours.
+        if !AppInfo.isRealHome, let system = SystemVideoController.forTest {
+            let videos = system.videosForTest, files = FileManager.default
+            try? files.createDirectory(at: videos, withIntermediateDirectories: true)
+            let victim = videos.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("victim.mov")
+            let apple = videos.appendingPathComponent("DD7690D7-1B94-4FAA-910C-993C182B6874.mov")
+            let mine = videos.appendingPathComponent("C42AADA1-9110-472A-BF86-B1EF306DA846.mov")
+            for file in [victim, apple, mine] { try? Data("x".utf8).write(to: file) }
+            for file in [victim, mine] { setxattr(file.path, "io.github.catelixs.velieko", [49], 1, 0, 0) }
+            system.removeGoneForTest(["../../victim", "%2e%2e/%2e%2e/victim", "DD7690D7-1B94-4FAA-910C-993C182B6874", "C42AADA1-9110-472A-BF86-B1EF306DA846"])
+            check(files.fileExists(atPath: victim.path), "system video: a strange number deletes nothing outside")
+            check(files.fileExists(atPath: apple.path), "system video: a movie of macOS stays")
+            check(!files.fileExists(atPath: mine.path), "system video: our own old movie goes")
+            let json = Data(#"{"lock":{"key":"a","assetID":"../../victim"},"saver":{"key":"b","assetID":"C42AADA1-9110-472A-BF86-B1EF306DA846"},"assetID":"/etc/x","desktop":true}"#.utf8)
+            check(system.loadStateForTest(json) == ["C42AADA1-9110-472A-BF86-B1EF306DA846"], "system video: strange numbers in the file are dropped")
+            for file in [victim, apple] { try? files.removeItem(at: file) }
+        }
+
         // Not a video, although the name says so, and sound without a picture.
         let broken = dir.appendingPathComponent("broken.avi"), sound = dir.appendingPathComponent("sound.wav"), cut = dir.appendingPathComponent("cut.mp4")
         try? Data(repeating: 7, count: 300_000).write(to: broken)
@@ -1991,6 +2024,20 @@ final class SelfTest {
             host.importPackage(at: trick)
             wait(5) { status() != L("Adding…") }
             check(saved.playlist.count == before.playlist.count && FileManager.default.fileExists(atPath: trick.path), "a file that points elsewhere is refused: \(status())")
+
+            // Nothing in it that Velieko knows: say so, never "Adding…" forever.
+            let bare = dir.appendingPathComponent("bare"), empty = dir.appendingPathComponent("empty.lwp")
+            try? FileManager.default.createDirectory(at: bare, withIntermediateDirectories: true)
+            try? Data(#"{"version":1,"templateID":"no-such-theme"}"#.utf8).write(to: bare.appendingPathComponent("manifest.json"))
+            let pack = Process()
+            pack.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            pack.currentDirectoryURL = bare
+            pack.arguments = ["-qry", empty.path, "."]
+            try? pack.run()
+            pack.waitUntilExit()
+            host.importPackage(at: empty)
+            wait(5) { status() != L("Adding…") }
+            check(!status().isEmpty && status() != L("Adding…") && saved.playlist.count == before.playlist.count, "an empty package says so: \(status())")
         }
 
         // Settings with parts this version does not know.

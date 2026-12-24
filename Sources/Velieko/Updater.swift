@@ -49,7 +49,8 @@ enum Updater {
         guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any], let tag = json["tag_name"] as? String,
               let file = (json["assets"] as? [[String: Any]])?.first(where: { $0["name"] as? String == "Velieko.dmg" }),
               let url = (file["browser_download_url"] as? String).flatMap(URL.init), isOurs(url) || latest.scheme == "http",
-              let digest = file["digest"] as? String, digest.hasPrefix("sha256:"), digest.count == 71 else { return nil }
+              let digest = file["digest"] as? String, digest.hasPrefix("sha256:"), digest.count == 71,
+              digest.dropFirst(7).allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
         let version = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
         // Only a version number such as 1.6.0.
         guard (1...20).contains(version.count), version.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }) else { return nil }

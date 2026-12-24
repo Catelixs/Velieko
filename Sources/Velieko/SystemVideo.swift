@@ -462,10 +462,11 @@ final class SystemVideoController {
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Keys.self)
-            lock = try c.decodeIfPresent(Movie.self, forKey: .lock)
-            saver = try c.decodeIfPresent(Movie.self, forKey: .saver)
+            // A number that is not one of Apple's (for example `../../file`) is never used as a file name.
+            lock = try c.decodeIfPresent(Movie.self, forKey: .lock).flatMap { SystemVideoController.isAssetID($0.assetID) ? $0 : nil }
+            saver = try c.decodeIfPresent(Movie.self, forKey: .saver).flatMap { SystemVideoController.isAssetID($0.assetID) ? $0 : nil }
             // Until 0.7 both places shared one movie.
-            if let id = try c.decodeIfPresent(String.self, forKey: .assetID), !id.isEmpty {
+            if let id = try c.decodeIfPresent(String.self, forKey: .assetID), SystemVideoController.isAssetID(id) {
                 let movie = Movie(key: try c.decodeIfPresent(String.self, forKey: .key) ?? "", assetID: id)
                 if try c.decodeIfPresent(Bool.self, forKey: .desktop) == true { lock = movie }
                 if try c.decodeIfPresent(Bool.self, forKey: .idle) == true { saver = movie }
@@ -507,6 +508,16 @@ final class SystemVideoController {
     private var videos: URL { WallpaperIndex.root.appendingPathComponent("aerials/videos", isDirectory: true) }
     private func file(_ id: String) -> URL { videos.appendingPathComponent("\(id).mov") }
 
+    /// Apple's numbers for moving wallpapers only have letters, digits and dashes.
+    static func isAssetID(_ id: String) -> Bool {
+        (1...64).contains(id.count) && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+    }
+
+    /// Removes movies of ours that are not used any more; never a file of macOS or of someone else.
+    private func removeGone(_ gone: Set<String>) {
+        for id in gone where Self.isAssetID(id) && AssetFile.isOurs(file(id)) { try? FileManager.default.removeItem(at: file(id)) }
+    }
+
     private var state = State()
     private let library = MovieLibrary()
     private var exporter: WallpaperMovieExporter?
@@ -545,6 +556,9 @@ final class SystemVideoController {
     var saverKey: String? { state.saver?.key }
     func hasMovie(_ text: String) -> Bool { library.keysForTest.contains { $0.contains(text) } }
     var isBusy: Bool { pending != nil }
+    func removeGoneForTest(_ ids: Set<String>) { removeGone(ids) }
+    func loadStateForTest(_ data: Data) -> [String] { ((try? JSONDecoder().decode(State.self, from: data))?.movies ?? []).map(\.assetID) }
+    var videosForTest: URL { videos }
     #endif
 
     var isSupported: Bool { Self.isPossible }
@@ -781,7 +795,7 @@ final class SystemVideoController {
         state.saver = saver
         if let data = try? JSONEncoder().encode(state) { try? data.write(to: stateURL, options: .atomic) }
         let gone = old.subtracting(state.movies.map(\.assetID))
-        for id in gone { try? FileManager.default.removeItem(at: file(id)) }
+        removeGone(gone)
         confirm(before, gone, triesLeft: 2)
     }
 
