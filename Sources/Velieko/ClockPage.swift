@@ -94,19 +94,17 @@ extension WallpaperTab {
         return [showRow(clock, update)] + (clock.showsWeather ? [OfflineBar(.weather)] : []) + [
                 menu("clockDateForm", L("Date"), examples, forms.firstIndex(of: clock.dateForm) ?? 0) { $0.dateForm = forms[$1] },
                 slider("clockDateSize", L("Size"), 0.5...3, clock.dateSize) { value in change { $0.dateSize = value } },
-                swatches("clockDateColour", L("Colour"), Array(ClockStyle.colours[0...4]), clock.dateColour) { hex in change { $0.dateColour = hex } }]
+                swatches("clockDateColour", L("Colour"), Array(ClockStyle.colours[0...4]), clock.dateColour) { hex in change { $0.dateColour = hex } },
+                dateBehindRow(clock, change)]
     }
 
     private func morePage(_ clock: ClockStyle, _ change: @escaping (@escaping Edit) -> Void) -> [NSView] {
         let hours = ClockStyle.Hours.allCases, plates = ClockStyle.Plate.allCases
-        let dateBehind = dateBehindRow(clock, change)
-        let dateSwitch = dateBehind.arrangedSubviews.compactMap { $0 as? NSSwitch }.first
         var rows: [NSView] = [
             menu("clockHours", L("Hours"), hours.map(\.label), hours.firstIndex(of: clock.hours) ?? 0) { $0.hours = hours[$1] },
             menu("clockPlate", L("Background"), plates.map(\.label), plates.firstIndex(of: clock.plate) ?? 0) { $0.plate = plates[$1] },
             Form.toggle("clockSeconds", L("Seconds"), clock.showsSeconds) { control in change { $0.showsSeconds = control.state == .on } },
-            behindRow(clock, change) { [weak dateSwitch] in dateSwitch?.isEnabled = $0 },
-            dateBehind
+            behindRow(clock, change)
         ]
         // A photo has its own switch, next to its effects.
         if shownContent.movie != nil {
@@ -115,12 +113,20 @@ extension WallpaperTab {
         return rows
     }
 
-    /// Only does something while the clock itself stands behind: `behindRow` turns it on.
+    /// Only does something while the clock itself stands behind the landscape (More › Behind the landscape).
     private func dateBehindRow(_ clock: ClockStyle, _ change: @escaping (@escaping Edit) -> Void) -> NSStackView {
-        let row = Form.toggle("clockDateBehind", L("Date and weather behind it too"), clock.dateBehind) { control in change { $0.dateBehind = control.state == .on } }
+        let row = Form.toggle("clockDateBehind", L("Behind the foreground, like the clock"), clock.dateBehind) { control in change { $0.dateBehind = control.state == .on } }
         let toggle = row.arrangedSubviews.compactMap { $0 as? NSSwitch }.first
+        let name = row.arrangedSubviews.first as? NSTextField
         toggle?.isEnabled = false
-        toggle?.toolTip = L("Small letters can be hard to read when something stands in front of them.")
+        let off = L("First put the clock behind the landscape, under More.")
+        toggle?.toolTip = off
+        checkFront { [weak toggle, weak name] found, _ in
+            let stands = found && clock.isBehind
+            toggle?.isEnabled = stands
+            name?.textColor = stands ? .labelColor : .secondaryLabelColor
+            toggle?.toolTip = stands ? L("Small letters can be hard to read when something stands in front of them.") : off
+        }
         return row
     }
 

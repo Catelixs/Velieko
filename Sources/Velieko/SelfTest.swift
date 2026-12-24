@@ -1395,6 +1395,54 @@ final class SelfTest {
         editor.undoForTest()
         editor.undoForTest()
         check(editor.coverageForTest(at: sky) < 0.1 && editor.isAutomaticForTest, "undo")
+        // Zoomed in, the brush keeps its size on screen and paints finer.
+        editor.zoomForTest(4)
+        check(editor.zoomForTest.zoom == 4 && editor.zoomForTest.label == "400%", "zoomed in: \(editor.zoomForTest)")
+        editor.scrollForTest(CGSize(width: 200, height: -150))
+        editor.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
+        check(editor.coverageForTest(at: sky) > 0.9 && editor.coverageForTest(at: CGPoint(x: 0.5, y: 0.91)) < 0.1, "zoomed in: a finer line")
+        editor.undoForTest()
+        editor.zoomForTest(100)
+        check(editor.zoomForTest.zoom == FrontCanvas.zooms.upperBound && !editor.zoomForTest.canZoomIn, "no further than 800%")
+        editor.zoomForTest(0.1)
+        check(editor.zoomForTest.zoom == 1 && editor.zoomForTest.label == "100%", "back to the whole picture")
+        editor.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
+        check(editor.coverageForTest(at: CGPoint(x: 0.5, y: 0.91)) > 0.9, "whole picture: the brush as before")
+        editor.startOverForTest()
+        check(editor.isAutomaticForTest && editor.coverageForTest(at: sky) < 0.1, "analyse: what Velieko found again")
+        editor.undoForTest()
+        check(!editor.isAutomaticForTest && editor.coverageForTest(at: sky) > 0.9, "undo brings the painting back")
+        editor.undoForTest()
+        // Magic wand and object, one click each.
+        wait(20) { editor.toolsReadyForTest }
+        check(editor.toolsReadyForTest, "wand and object ready")
+        editor.clickForTest(.wand, at: sky)
+        wait(5) { editor.coverageForTest(at: sky) > 0.9 }
+        check(editor.coverageForTest(at: sky) > 0.9 && editor.coverageForTest(at: CGPoint(x: 0.2, y: 0.95)) > 0.9 && !editor.isAutomaticForTest, "magic wand: the sky in one click")
+        editor.undoForTest()
+        editor.clickForTest(.wand, at: sky, tolerance: 0.02)
+        wait(5) { !editor.isAutomaticForTest }
+        let little = (0...20).map { editor.coverageForTest(at: CGPoint(x: Double($0) / 20, y: 0.93)) }.filter { $0 > 0.5 }.count
+        editor.undoForTest()
+        editor.clickForTest(.wand, at: sky, tolerance: 0.3)
+        wait(5) { !editor.isAutomaticForTest }
+        let much = (0...20).map { editor.coverageForTest(at: CGPoint(x: Double($0) / 20, y: 0.93)) }.filter { $0 > 0.5 }.count
+        check(much >= little && much > 10, "magic wand: more tolerance, more sky (\(little), \(much))")
+        editor.undoForTest()
+        let ground = CGPoint(x: 0.5, y: 0.15), before = editor.coverageForTest(at: ground)
+        editor.clickForTest(.wand, at: ground, erasing: true, tolerance: 0.2)
+        wait(5) { editor.coverageForTest(at: ground) < 0.1 }
+        check(before > 0.9 && editor.coverageForTest(at: ground) < 0.1, "magic wand takes away too")
+        editor.undoForTest()
+        editor.clickForTest(.object, at: sky)
+        wait(5) { editor.noteForTest != nil }
+        check(editor.noteForTest != nil && editor.isAutomaticForTest && editor.coverageForTest(at: sky) < 0.1, "object: says so when there is none: \(editor.noteForTest ?? "-")")
+        if let path = ProcessInfo.processInfo.environment["OBJECTPHOTO"], let photo = TemplateImages.picture(URL(fileURLWithPath: path), pixels: 1024) {
+            let object = FrontTools.Objects(photo)?.object(at: CGPoint(x: 0.5, y: 0.5))
+            let part = object.flatMap(DayFit.lightness) ?? 0
+            check(object != nil && object!.width == photo.width && part > 0.03 && part < 0.9, "object in \(URL(fileURLWithPath: path).lastPathComponent)")
+        }
+        editor.clickForTest(.brush, at: sky)
         editor.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
         editor.finishForTest(saving: false)
         wait(0.3)
@@ -1468,11 +1516,16 @@ final class SelfTest {
         check(shown?.clockIsBehind == false, "in front again")
         flip("clockBehind")
         check(shown?.clockIsBehind == true, "and behind again")
+        // The date's own switch is on the Date page.
+        clockPage(.date)
+        wait(8) { self.control("clockDateBehind", NSSwitch.self)?.isEnabled == true }
         check(shown?.dateIsBehind == false && control("clockDateBehind", NSSwitch.self)?.isEnabled == true, "the date stays in front at first")
         flip("clockDateBehind")
         check(shown?.dateIsBehind == true, "the date behind the landscape too")
         flip("clockDateBehind")
         check(shown?.dateIsBehind == false, "the date in front again")
+        clockPage(.more)
+        wait(8) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
         MouseFollower.shared.tell(NSPoint(x: screen.maxX - 5, y: screen.midY))
         check(view?.depthForTest == 0, "stands still without 3D")
         flip("clockMoves")
@@ -1589,13 +1642,21 @@ final class SelfTest {
         wait(8) { (self.preview?.content as? WallpaperView)?.clockIsBehind == true }
         check((preview?.content as? WallpaperView)?.clockIsBehind == true, "photo of a landscape: clock behind it")
         check((preview?.content as? WallpaperView)?.dateIsBehind == false, "photo: the date in front at first")
+        func datePage() { clockPage(.date); wait(8) { !self.texts().contains(L("Looking what is in front…")) } }
+        func morePage() { clockPage(.more); wait(8) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true } }
+        datePage()
         flip("clockDateBehind")
         check((preview?.content as? WallpaperView)?.dateIsBehind == true, "photo: the date behind it too")
+        morePage()
         flip("clockBehind")
+        datePage()
         check((preview?.content as? WallpaperView)?.dateIsBehind == false && control("clockDateBehind", NSSwitch.self)?.isEnabled == false, "photo: clock in front, date too")
+        morePage()
         flip("clockBehind")
+        datePage()
         flip("clockDateBehind")
         check((preview?.content as? WallpaperView)?.dateIsBehind == false, "photo: the date in front again")
+        morePage()
         guard #available(macOS 14, *) else { return check(true, "figures need macOS 14") }
         host.importVideos([figure])
         wait(5) { self.host.pickedVideo?.title == "Figure" }

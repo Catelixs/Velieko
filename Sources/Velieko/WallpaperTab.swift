@@ -475,7 +475,7 @@ final class WallpaperTab: NSView {
     var shownContent: WallpaperSettings.Content { host.draft.content(of: host.picked) ?? host.draft.mainContent }
 
     /// Whether the wallpaper in the preview has something to stand behind.
-    private func checkFront(_ show: @escaping (Bool, String) -> Void) {
+    func checkFront(_ show: @escaping (Bool, String) -> Void) {
         let landscape = L("Behind the landscape"), nothing = L("Nothing clear to stand behind")
         show(false, L("Looking what is in front…"))
         if let movie = shownContent.movie {
