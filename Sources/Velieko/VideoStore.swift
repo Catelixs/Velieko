@@ -693,7 +693,13 @@ final class VideoStore: NSObject {
         // Until 1.0.1 this stayed on, without effect, for a template.
         if settings.mode != .video { settings.rotationEnabled = false }
         super.init()
-        guard stored == nil, FileManager.default.fileExists(atPath: Self.fileURL.path) || backup != nil else { return }
+        let firstStart = stored == nil && backup == nil && !FileManager.default.fileExists(atPath: Self.fileURL.path)
+        if firstStart {
+            // The very first start keeps your own desktop: nothing changes before you pick a wallpaper and save.
+            settings.target = .none
+            return
+        }
+        guard stored == nil else { return }
         // Keep a damaged file for inspection instead of overwriting it.
         let damaged = Self.supportDirectory.appendingPathComponent("settings-damaged.json")
         if FileManager.default.fileExists(atPath: Self.fileURL.path) {

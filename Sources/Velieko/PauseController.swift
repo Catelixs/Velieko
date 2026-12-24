@@ -230,7 +230,7 @@ final class PauseController {
         let general: [Situation] = rules.contains { $0.action.isInUse } ? [.battery, .lowPower, .locked, .away] : Situation.allCases
         let active = general.filter { settings[$0] != .keep && applies($0, fresh: force) }
         let autoReason = rules.first { $0.action.reaction == .pause }.map { $0.action.isInUse ? L("%@ in use", $0.name) : L("%@ is open", $0.name) }
-            ?? active.first { settings[$0] == .pause }?.reason ?? ""
+            ?? active.first { settings[$0] == .pause }.map(reason(for:)) ?? ""
         let autoPaused = !autoReason.isEmpty
         isMuted = active.contains { settings[$0] == .mute } || rules.contains { $0.action.reaction == .mute }
         isHot = Self.macIsHot
@@ -269,7 +269,9 @@ final class PauseController {
         switch situation {
         case .otherApp: return Self.isOtherAppInUse
         case .otherSound: return otherSound.isPlaying()
-        case .fullScreen: return Self.isScreenFilled()
+        case .fullScreen:
+            screenFiller = Self.screenFiller()
+            return screenFiller != nil
         case .battery: return isOnBattery(fresh: fresh)
         case .lowPower: return Self.isLowPower
         case .locked: return screenLocked
@@ -326,10 +328,20 @@ final class PauseController {
     /// True when normal windows of other apps cover every screen: full screen, or
     /// as large as the menu bar and Dock allow. With a second screen the
     /// wallpaper can still be seen there, so it keeps playing.
-    private static func isScreenFilled() -> Bool {
+    /// The app that filled a screen at the last check, to say which one pauses the wallpaper.
+    private var screenFiller: String?
+
+    /// "Safari fills the screen" instead of "app fills the screen", so you know what to close.
+    private func reason(for situation: Situation) -> String {
+        if situation == .fullScreen, let name = screenFiller, !name.isEmpty { return L("%@ fills the screen", name) }
+        return situation.reason
+    }
+
+    /// The name of the app whose window fills a screen, or nil.
+    private static func screenFiller() -> String? {
         guard let list = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
-        ) as? [[String: Any]] else { return false }
+        ) as? [[String: Any]] else { return nil }
 
         let myPID = ProcessInfo.processInfo.processIdentifier
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
@@ -339,7 +351,8 @@ final class PauseController {
         }
 
         var free = screenRects
-        guard !free.isEmpty else { return false }
+        var filler: String?
+        guard !free.isEmpty else { return nil }
         for window in list {
             guard let layer = window[kCGWindowLayer as String] as? Int, layer == 0 else { continue }
             if let pid = window[kCGWindowOwnerPID as String] as? Int32, pid == myPID { continue }
@@ -348,10 +361,12 @@ final class PauseController {
             if owner == "Dock" || owner == "Window Server" || owner == "Wallpaper" { continue }
             guard let boundsInfo = window[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsInfo as CFDictionary) else { continue }
+            let before = free.count
             free.removeAll { bounds.insetBy(dx: -8, dy: -8).contains($0) }
-            if free.isEmpty { return true }
+            if free.count < before { filler = owner }
+            if free.isEmpty { return filler }
         }
-        return false
+        return nil
     }
 }
 

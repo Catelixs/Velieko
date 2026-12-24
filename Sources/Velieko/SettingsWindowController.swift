@@ -334,6 +334,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         change(refresh: true) { if isOn { $0.skipped.remove(item.id) } else { $0.skipped.insert(item.id) } }
     }
 
+    static let shortcutTipKey = "shortcutTipShown"
+
     func save() {
         guard hasChanges else { return }
         setProblem(nil, about: "settings") // a notice about damaged settings has been seen
@@ -342,8 +344,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let newSaver = draft.useAsScreenSaver && !base.useAsScreenSaver
         discardDraft()
         onWallpaperChosen?()
-        setStatus(newSaver && ScreenSaverSettings.idleSeconds == 0
-            ? L("Saved. Your Mac never starts the screen saver; choose a time under Settings.") : L("Saved"))
+        if newSaver && ScreenSaverSettings.idleSeconds == 0 {
+            setStatus(L("Saved. Your Mac never starts the screen saver; choose a time under Settings."))
+        } else if !UserDefaults.standard.bool(forKey: Self.shortcutTipKey) {
+            // Once: the quick keys, for who wants to switch without opening this window.
+            UserDefaults.standard.set(true, forKey: Self.shortcutTipKey)
+            setStatus(L("Saved. Tip: %@ pauses, %@ shows the next video, also from the menu bar.", HotKeyCenter.pauseShortcut, HotKeyCenter.nextShortcut))
+        } else {
+            setStatus(L("Saved"))
+        }
         scheduleRefresh()
     }
 

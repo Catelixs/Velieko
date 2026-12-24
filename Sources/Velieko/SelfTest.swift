@@ -2009,7 +2009,21 @@ final class SelfTest {
         click(card(.template(saved.templateID == "space" ? "aurora" : "space")), "another")
         press("save")
         wait(1.5)
-        check(status() == L("Saved"), "“Saved” can be read: \(status())")
+        check(status() == L("Saved") || status().hasPrefix(L("Saved") + "."), "“Saved” can be read: \(status())")
+        // The quick keys are named once, after that only "Saved".
+        let hadTip = UserDefaults.standard.bool(forKey: SettingsWindowController.shortcutTipKey)
+        UserDefaults.standard.removeObject(forKey: SettingsWindowController.shortcutTipKey)
+        let first = VideoStore.shared.settings.templateID == "aurora" ? "space" : "aurora"
+        click(card(.template(first)), "tip 1"); press("save"); wait(1)
+        check(status().contains(HotKeyCenter.pauseShortcut), "first save names the quick keys: \(status())")
+        click(card(.template(first == "aurora" ? "space" : "aurora")), "tip 2"); press("save"); wait(1)
+        check(status() == L("Saved"), "second save only says Saved: \(status())")
+        UserDefaults.standard.set(hadTip, forKey: SettingsWindowController.shortcutTipKey)
+        // A first start keeps your own desktop; picking a wallpaper and saving turns it on.
+        VideoStore.shared.update { $0.target = .none }
+        host.reloadFromStore()
+        click(card(.template("aurora")), "first wallpaper"); press("save"); wait(1)
+        check(VideoStore.shared.settings.onDesktop && VideoStore.shared.settings.mode == .animated && VideoStore.shared.settings.templateID == "aurora", "first start: pick and save turns the desktop on")
         VideoStore.shared.update { $0 = before }
         host.reloadFromStore()
         host.scheduleRefresh()
