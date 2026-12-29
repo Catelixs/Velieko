@@ -238,10 +238,9 @@ enum WallpaperSharing {
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 600
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        let session = URLSession(configuration: configuration)
-        defer { session.finishTasksAndInvalidate() }
-
-        let (temporaryURL, response) = try await session.download(for: request)
+        let temporaryURL: URL, response: URLResponse
+        do { (temporaryURL, response) = try await CappedDownload.fetch(request, configuration: configuration, maxBytes: maxBytes) }
+        catch is CappedDownload.TooLarge { throw ShareError.tooLarge }
         defer { try? FileManager.default.removeItem(at: temporaryURL) }
 
         if let http = response as? HTTPURLResponse {

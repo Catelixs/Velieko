@@ -99,6 +99,23 @@ final class SelfTest {
         if FileManager.default.fileExists(atPath: family.path) {
             check(Updater.isSignedByUs(family, as: "io.github.catelixs.widiko") && !Updater.isSignedByUs(family), "update: accepts our certificate, but only for Velieko itself")
         }
+        // A download stops once it is too large, instead of filling the disk first.
+        let big = FileManager.default.temporaryDirectory.appendingPathComponent("Velieko-BigTest-\(UUID().uuidString)")
+        FileManager.default.createFile(atPath: big.path, contents: Data(count: 3_000_000))
+        var outcomes: [String] = []
+        for cap in [Int64(1_000_000), 10_000_000] {
+            Task {
+                do {
+                    let (file, _) = try await CappedDownload.fetch(URLRequest(url: big), maxBytes: cap)
+                    let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0
+                    try? FileManager.default.removeItem(at: file)
+                    outcomes.append("\(cap):\(size)")
+                } catch is CappedDownload.TooLarge { outcomes.append("\(cap):large") } catch { outcomes.append("\(cap):\(error)") }
+            }
+            wait(10) { outcomes.count == (cap == 1_000_000 ? 1 : 2) }
+        }
+        check(outcomes == ["1000000:large", "10000000:3000000"], "download: stops when too large, keeps a file that fits (\(outcomes))")
+        try? FileManager.default.removeItem(at: big)
         lines.append(String(format: "slowest click: %.0f ms (%@)", slowest.ms, slowest.name))
         pinging = false
         for (name, ms) in stalls.sorted(by: { $0.value > $1.value }).prefix(15) { lines.append(String(format: "stall %5.0f ms after %@", ms, name)) }

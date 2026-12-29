@@ -100,7 +100,10 @@ enum Updater {
         defer { try? files.removeItem(at: work) }
 
         let image = work.appendingPathComponent("Velieko.dmg")
-        let (download, response) = try await URLSession.shared.download(from: release.download)
+        let download: URL, response: URLResponse
+        do { (download, response) = try await CappedDownload.fetch(URLRequest(url: release.download), configuration: .default, maxBytes: mostBytes) }
+        catch is CappedDownload.TooLarge { throw Problem(text: "size") }
+        defer { try? files.removeItem(at: download) }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem(text: "download") }
         try files.moveItem(at: download, to: image)
         let size = (try? files.attributesOfItem(atPath: image.path)[.size] as? NSNumber)?.int64Value ?? 0
