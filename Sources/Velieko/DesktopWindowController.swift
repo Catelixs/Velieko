@@ -189,7 +189,16 @@ final class DesktopWindowController {
             // Let the new wallpaper draw its first frame before the old one
             // disappears, so switching does not flash.
             old.forEach { ($0.contentView as? PausableWallpaper)?.setPaused(true) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { old.forEach { $0.close() } }
+            // A video can need longer than that: then the old one stays until its first picture is there (at most 2 seconds).
+            let new = windows
+            func closeOld(after tries: Int) {
+                let ready = new.allSatisfy { ($0.contentView as? VideoWallpaperView)?.hasFirstPicture ?? true }
+                guard (ready && tries >= 4) || tries >= 20 else {
+                    return DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { closeOld(after: tries + 1) }
+                }
+                old.forEach { $0.close() }
+            }
+            closeOld(after: 0)
         } else {
             setPaused(PauseController.shared.isPaused)
             old.forEach { ($0.contentView as? PausableWallpaper)?.setPaused(true) }

@@ -195,6 +195,9 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         return state
     }
 
+    /// The first picture is there, so the wallpaper before it can go.
+    var hasFirstPicture: Bool { hasFailed || playerLayer.isReadyForDisplay }
+
     /// Where the video is now; nil while it is meant to stand still.
     var position: Double? { hasStarted && !isPaused && !hasFailed ? CMTimeGetSeconds(player.currentTime()) : nil }
 
@@ -264,26 +267,34 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
             DispatchQueue.main.async { self?.applySound() }
         })
 
-        guard trimStart > 0 || trimEnd > 0 else { return startLooper(with: item, durationSeconds: nil) }
-        // AVPlayerLooper needs a finite time range, so load the duration first.
+        // The loop ends where the picture ends, not the sound: a sound track that is a little
+        // longer (often so in films from a phone or camera) gave a black moment at every loop.
         Task { [weak self] in
-            let seconds = (try? await item.asset.load(.duration)).map(CMTimeGetSeconds)
-            DispatchQueue.main.async { self?.startLooper(with: item, durationSeconds: seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }) }
+            let asset = item.asset
+            let duration = (try? await asset.load(.duration)).map(CMTimeGetSeconds)
+            let picture = try? await asset.loadTracks(withMediaType: .video).first?.load(.timeRange)
+            DispatchQueue.main.async { self?.startLooper(with: item, durationSeconds: duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }, picture: picture) }
         }
     }
 
-    private func startLooper(with item: AVPlayerItem, durationSeconds: Double?) {
-        guard looper == nil else { return }
-        var timeRange: CMTimeRange?
-        if let duration = durationSeconds, duration > 0 {
-            let end = trimEnd > trimStart && trimEnd <= duration ? trimEnd : duration
-            let startS = min(max(trimStart, 0), max(end - 0.1, 0))
-            if startS > 0.01 || end < duration - 0.01 {
-                let start = CMTime(seconds: startS, preferredTimescale: 600)
-                let length = CMTime(seconds: max(end - startS, 0.1), preferredTimescale: 600)
-                timeRange = CMTimeRange(start: start, duration: length)
-            }
+    /// The part of the video that loops: the trimmed part, within where there is a picture.
+    static func loopRange(duration: Double?, picture: CMTimeRange?, trimStart: Double, trimEnd: Double) -> CMTimeRange? {
+        guard let duration, duration > 0 else { return nil }
+        var first = 0.0, last = duration
+        if let picture, picture.isValid, !picture.isEmpty {
+            let from = CMTimeGetSeconds(picture.start), to = CMTimeGetSeconds(picture.end)
+            if from.isFinite, to.isFinite, to - from > 0.1 { first = max(from, 0); last = min(to, duration) }
         }
+        let end = trimEnd > trimStart && trimEnd <= last ? trimEnd : last
+        let start = min(max(trimStart, first), max(end - 0.1, first))
+        guard start > 0.01 || end < duration - 0.01 else { return nil }
+        return CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
+                           duration: CMTime(seconds: max(end - start, 0.1), preferredTimescale: 600))
+    }
+
+    private func startLooper(with item: AVPlayerItem, durationSeconds: Double?, picture: CMTimeRange? = nil) {
+        guard looper == nil else { return }
+        let timeRange = Self.loopRange(duration: durationSeconds, picture: picture, trimStart: trimStart, trimEnd: trimEnd)
         if let timeRange {
             looper = AVPlayerLooper(player: player, templateItem: item, timeRange: timeRange)
         } else {

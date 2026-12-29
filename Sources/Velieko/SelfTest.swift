@@ -99,6 +99,14 @@ final class SelfTest {
         if FileManager.default.fileExists(atPath: family.path) {
             check(Updater.isSignedByUs(family, as: "io.github.catelixs.widiko") && !Updater.isSignedByUs(family), "update: accepts our certificate, but only for Velieko itself")
         }
+        // A video loops where its picture ends, not where a longer sound track ends.
+        func loop(_ duration: Double?, _ picture: (Double, Double)?, _ trim: (Double, Double) = (0, 0)) -> String {
+            let range = picture.map { CMTimeRange(start: CMTime(seconds: $0.0, preferredTimescale: 600), end: CMTime(seconds: $0.1, preferredTimescale: 600)) }
+            guard let found = VideoWallpaperView.loopRange(duration: duration, picture: range, trimStart: trim.0, trimEnd: trim.1) else { return "all" }
+            return String(format: "%.2f-%.2f", CMTimeGetSeconds(found.start), CMTimeGetSeconds(found.end))
+        }
+        let loops = [loop(10, (0, 10)), loop(10, (0, 9.5)), loop(10, nil), loop(nil, (0, 9)), loop(10, (0, 9.5), (2, 5)), loop(10, (0, 9.5), (2, 9.8)), loop(10, (0.5, 10)), loop(10, (0, 0.05))]
+        check(loops == ["all", "0.00-9.50", "all", "all", "2.00-5.00", "2.00-9.50", "0.50-10.00", "all"], "video: loops where the picture ends (\(loops))")
         // A download stops once it is too large, instead of filling the disk first.
         let big = FileManager.default.temporaryDirectory.appendingPathComponent("Velieko-BigTest-\(UUID().uuidString)")
         FileManager.default.createFile(atPath: big.path, contents: Data(count: 3_000_000))
