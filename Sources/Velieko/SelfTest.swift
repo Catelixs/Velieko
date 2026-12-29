@@ -94,11 +94,22 @@ final class SelfTest {
         check(signer.terminationStatus == 0 && !Updater.isSignedByUs(adHoc) && !Updater.isSignedByUs(URL(fileURLWithPath: "/usr/bin/true"))
               && !Updater.isSignedByUs(signing.appendingPathComponent("missing.app")), "update: refuses an app signed by someone else (ad hoc, Apple, none)")
         try? FileManager.default.removeItem(at: signing)
-        // Only reads the signature of a family app that is already signed with the certificate, if there is one.
-        let family = URL(fileURLWithPath: "/Applications/Widiko.app")
-        if FileManager.default.fileExists(atPath: family.path) {
-            check(Updater.isSignedByUs(family, as: "io.github.catelixs.widiko") && !Updater.isSignedByUs(family), "update: accepts our certificate, but only for Velieko itself")
+        // A clean copy of a family app that is signed with the certificate (the one in Applications may carry a
+        // custom icon from Ikooniko, which the strict check refuses as it should). The original is only read.
+        let familyCopy = FileManager.default.temporaryDirectory.appendingPathComponent("Velieko-FamilyTest-\(UUID().uuidString)", isDirectory: true)
+        for name in ["Widiko", "Curviko", "Dockiko", "Ikooniko"] where FileManager.default.fileExists(atPath: "/Applications/\(name).app") {
+            let copy = familyCopy.appendingPathComponent("\(name).app")
+            let ditto = Process()
+            ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            ditto.arguments = ["--norsrc", "--noextattr", "--noqtn", "/Applications/\(name).app", copy.path]
+            try? ditto.run(); ditto.waitUntilExit()
+            try? FileManager.default.removeItem(at: copy.appendingPathComponent("Icon\r"))
+            let id = "io.github.catelixs.\(name.lowercased())"
+            guard Updater.isSignedByUs(copy, as: id) else { continue }
+            check(!Updater.isSignedByUs(copy), "update: accepts our certificate, but only for Velieko itself (\(name))")
+            break
         }
+        try? FileManager.default.removeItem(at: familyCopy)
         // A video loops where its picture ends, not where a longer sound track ends.
         func loop(_ duration: Double?, _ picture: (Double, Double)?, _ trim: (Double, Double) = (0, 0)) -> String {
             let range = picture.map { CMTimeRange(start: CMTime(seconds: $0.0, preferredTimescale: 600), end: CMTime(seconds: $0.1, preferredTimescale: 600)) }
