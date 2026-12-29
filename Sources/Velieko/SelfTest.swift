@@ -123,6 +123,18 @@ final class SelfTest {
             wait(10) { outcomes.count == (cap == 1_000_000 ? 1 : 2) }
         }
         check(outcomes == ["1000000:large", "10000000:3000000"], "download: stops when too large, keeps a file that fits (\(outcomes))")
+        // 20 at once: all stop, none is left behind on the disk.
+        let leftBefore = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path))?.filter { $0.hasPrefix("Velieko-Download-") }.count ?? 0
+        var many = 0
+        for _ in 0..<20 {
+            Task {
+                let result = try? await CappedDownload.fetch(URLRequest(url: big), maxBytes: 1_000_000)
+                if let (file, _) = result { try? FileManager.default.removeItem(at: file) } else { many += 1 }
+            }
+        }
+        wait(20) { many == 20 }
+        let leftAfter = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path))?.filter { $0.hasPrefix("Velieko-Download-") }.count ?? 0
+        check(many == 20 && leftAfter == leftBefore, "download: 20 at once all stop, nothing left behind (\(many), \(leftAfter - leftBefore))")
         try? FileManager.default.removeItem(at: big)
         lines.append(String(format: "slowest click: %.0f ms (%@)", slowest.ms, slowest.name))
         pinging = false
@@ -201,7 +213,7 @@ final class SelfTest {
     private func pictures() -> [CGImage?] { window.contentView?.all(PlaceButton.self).map(\.shownPicture) ?? [] }
 
     private var desktop: NSView? {
-        NSApp.windows.last { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) }?.contentView
+        NSApp.windows.last { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && $0.identifier != DesktopWindowController.leavingID }?.contentView
     }
     private var heard: Double { (desktop as? VideoWallpaperView)?.diagnosticState()["volume"] as? Double ?? -1 }
     /// Whether the sound track of the desktop video is decoded; nil for a video without sound.
@@ -244,7 +256,7 @@ final class SelfTest {
             let name = template.videoName! + ".mp4"
             wait(4) { let state = (self.desktop as? VideoWallpaperView)?.diagnosticState(); return state?["file"] as? String == name && state?["playback"] as? String == "playing" }
             let state = (desktop as? VideoWallpaperView)?.diagnosticState()
-            check(state?["file"] as? String == name && state?["playback"] as? String == "playing" && heard == 0, "\(name) plays on the desktop without sound")
+            check(state?["file"] as? String == name && state?["playback"] as? String == "playing" && heard == 0, "\(name) plays on the desktop without sound (\(state?["file"] as? String ?? "-"), \(state?["playback"] as? String ?? "-"), \(heard))")
         }
         click(card(.template("space")), "space")
         press("save")
@@ -556,7 +568,7 @@ final class SelfTest {
             return check(control("screen0", NSButton.self)?.title == L("Desktop") && control("screen1", NSButton.self) == nil, "one screen: just the desktop")
         }
         func windows() -> [NSWindow] {
-            NSApp.windows.filter { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) }.sorted { $0.frame.minX < $1.frame.minX }
+            NSApp.windows.filter { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && $0.identifier != DesktopWindowController.leavingID }.sorted { $0.frame.minX < $1.frame.minX }
         }
         func shown() -> [String] {
             windows().map {
@@ -669,7 +681,7 @@ final class SelfTest {
     /// The screen comes back after sleep or the screen saver.
     private func testRecover() {
         func view() -> NSView? {
-            NSApp.windows.filter { $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && $0.isVisible }.compactMap(\.contentView)
+            NSApp.windows.filter { $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && $0.isVisible && $0.identifier != DesktopWindowController.leavingID }.compactMap(\.contentView)
                 .last { $0 is VideoWallpaperView || $0 is WallpaperView }
         }
         func video() -> VideoWallpaperView? { view() as? VideoWallpaperView }
@@ -2374,7 +2386,7 @@ final class SelfTest {
         var moves = false
         // With more screens the others can show something else, so the main screen is the one to look at.
         func mainVideo() -> VideoWallpaperView? {
-            NSApp.windows.filter { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) }.min { $0.frame.minX < $1.frame.minX }?.contentView as? VideoWallpaperView
+            NSApp.windows.filter { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && $0.identifier != DesktopWindowController.leavingID }.min { $0.frame.minX < $1.frame.minX }?.contentView as? VideoWallpaperView
         }
         for _ in 0..<8 where !moves {
             let position = mainVideo()?.position ?? -1

@@ -5,6 +5,9 @@ import AVFoundation
 /// Respects per-display assignments, templates, day/night colours and smart pause.
 final class DesktopWindowController {
     private var windows: [NSWindow] = []
+    /// The wallpaper before, kept until the new one has its first picture.
+    private var leaving: [NSWindow] = []
+    static let leavingID = NSUserInterfaceItemIdentifier("VeliekoLeaving")
     private var isVisible = true
     private var lastSignature: String?
     private var onProblem: ((String?) -> Void)?
@@ -171,6 +174,9 @@ final class DesktopWindowController {
     private func rebuild() {
         let settings = VideoStore.shared.settings
         let wasVisible = isVisible
+        // Switching fast: what was still waiting to leave goes now, so old players never pile up.
+        leaving.forEach { $0.close() }
+        leaving = []
         let old = windows
         windows.removeAll()
         guard wasVisible else {
@@ -191,12 +197,16 @@ final class DesktopWindowController {
             old.forEach { ($0.contentView as? PausableWallpaper)?.setPaused(true) }
             // A video can need longer than that: then the old one stays until its first picture is there (at most 2 seconds).
             let new = windows
+            leaving = old
+            old.forEach { $0.identifier = Self.leavingID }
             func closeOld(after tries: Int) {
+                guard old.contains(where: { self.leaving.contains($0) }) else { return } // closed by a newer switch
                 let ready = new.allSatisfy { ($0.contentView as? VideoWallpaperView)?.hasFirstPicture ?? true }
                 guard (ready && tries >= 4) || tries >= 20 else {
                     return DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { closeOld(after: tries + 1) }
                 }
                 old.forEach { $0.close() }
+                self.leaving.removeAll { old.contains($0) }
             }
             closeOld(after: 0)
         } else {

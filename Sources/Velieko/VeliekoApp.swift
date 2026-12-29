@@ -53,6 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingOpenURLs: [URL] = []
     private var newVersion: Updater.Release?
     private var isUpdating = false
+    /// "Check for updates" pressed again while asking: one question to GitHub, one answer.
+    private var isChecking = false
     private var backOnline: AnyCancellable?
     private var mayQuit = false
     private var stopSignal: DispatchSourceSignal?
@@ -547,8 +549,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.runModal()
             return
         }
+        guard !isChecking else { return }
+        isChecking = true
         Updater.check { [weak self] result in
             guard let self else { return }
+            self.isChecking = false
             let alert = NSAlert()
             var run: () -> Void = {}
             switch result {
