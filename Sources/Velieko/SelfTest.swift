@@ -81,6 +81,24 @@ final class SelfTest {
         check(sideways.allSatisfy { answer("v1.6.0", $0) == nil }, "update: refuses look-alike places")
         check(answer("v1.6.0", ours, "sha256:" + String(repeating: "z", count: 64)) == nil && answer("v1.6.0", ours, "sha256:" + String(repeating: "é", count: 64)) == nil && answer("v1.6.0", ours, "sha256:" + String(repeating: "Ａ", count: 64)) == nil
               && answer("v１.６.０", ours) == nil && answer("v1.6.0\n", ours) == nil && answer("v" + String(repeating: "9", count: 30), ours) == nil, "update: refuses a strange digest or version")
+        // An update must be signed with the family certificate, not just signed.
+        let signing = FileManager.default.temporaryDirectory.appendingPathComponent("Velieko-SignTest-\(UUID().uuidString)", isDirectory: true)
+        let adHoc = signing.appendingPathComponent("true")
+        try? FileManager.default.createDirectory(at: signing, withIntermediateDirectories: true)
+        try? FileManager.default.copyItem(atPath: "/usr/bin/true", toPath: adHoc.path)
+        let signer = Process()
+        signer.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        signer.arguments = ["--force", "-s", "-", "-i", AppInfo.bundleID, adHoc.path]
+        signer.standardError = FileHandle.nullDevice
+        try? signer.run(); signer.waitUntilExit()
+        check(signer.terminationStatus == 0 && !Updater.isSignedByUs(adHoc) && !Updater.isSignedByUs(URL(fileURLWithPath: "/usr/bin/true"))
+              && !Updater.isSignedByUs(signing.appendingPathComponent("missing.app")), "update: refuses an app signed by someone else (ad hoc, Apple, none)")
+        try? FileManager.default.removeItem(at: signing)
+        // Only reads the signature of a family app that is already signed with the certificate, if there is one.
+        let family = URL(fileURLWithPath: "/Applications/Widiko.app")
+        if FileManager.default.fileExists(atPath: family.path) {
+            check(Updater.isSignedByUs(family, as: "io.github.catelixs.widiko") && !Updater.isSignedByUs(family), "update: accepts our certificate, but only for Velieko itself")
+        }
         lines.append(String(format: "slowest click: %.0f ms (%@)", slowest.ms, slowest.name))
         pinging = false
         for (name, ms) in stalls.sorted(by: { $0.value > $1.value }).prefix(15) { lines.append(String(format: "stall %5.0f ms after %@", ms, name)) }

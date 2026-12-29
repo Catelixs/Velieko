@@ -66,6 +66,17 @@ enum Updater {
     /// The disk image is about 120 MB; something far larger is not Velieko.
     static let mostBytes: Int64 = 500_000_000
 
+    /// Who may sign a new version: only the family certificate "Catelixs Self-Signed".
+    /// To move to another certificate: first a version, signed with this one, that also accepts the new one ("… or certificate leaf = H…").
+    static func maker(_ identifier: String = AppInfo.bundleID) -> String {
+        "identifier \"\(identifier)\" and certificate leaf = H\"e3d12cf853b529a214309ec7a9113d3fb3a7d3b7\""
+    }
+
+    /// True when the app at `url` is complete, is Velieko (or `identifier`) and is signed by us.
+    static func isSignedByUs(_ url: URL, as identifier: String = AppInfo.bundleID) -> Bool {
+        (try? run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R=\(maker(identifier))", url.path])) != nil
+    }
+
     static func isNewer(_ a: String, than b: String) -> Bool { a.compare(b, options: .numeric) == .orderedDescending }
 
     // MARK: - Installing
@@ -105,7 +116,7 @@ enum Updater {
         defer { try? files.removeItem(at: near) }
         let new = near.appendingPathComponent("Velieko.app")
         try run("/usr/bin/ditto", [disk.appendingPathComponent("Velieko.app").path, new.path])
-        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", new.path])
+        guard isSignedByUs(new) else { throw Problem(text: "signature") }
         let info = NSDictionary(contentsOf: new.appendingPathComponent("Contents/Info.plist"))
         guard info?["CFBundleIdentifier"] as? String == AppInfo.bundleID,
               info?["CFBundleShortVersionString"] as? String == release.version else { throw Problem(text: "contents") }
