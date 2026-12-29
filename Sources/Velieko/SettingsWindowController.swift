@@ -456,12 +456,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         setStatus(L("Adding…"))
         let screen = (window?.screen ?? NSScreen.main)?.frame.size ?? CGSize(width: 16, height: 10)
         let shape = screen.width / max(screen.height, 1)
-        let known = Dictionary(store.settings.playlist.map { ($0.path, $0.id) }, uniquingKeysWith: { first, _ in first })
         let before = Self.lastImport
         Self.lastImport = Task.detached(priority: .userInitiated) { [weak self] in
             await before?.value
+            // Read now, after the import before this one has finished: it may have added the same file.
+            var known = await MainActor.run { Dictionary(VideoStore.shared.settings.playlist.map { ($0.path, $0.id) }, uniquingKeysWith: { first, _ in first }) }
             var added: [Added] = []
-            for url in files { added.append(await Self.makeReady(url, known, shape)) }
+            for url in files {
+                let one = await Self.makeReady(url, known, shape)
+                // The same file twice in one go: the second time it is already there.
+                if case let .new(item) = one {
+                    known[item.path] = item.id
+                    VideoStore.shared.remember(item.path, madeFrom: url)
+                }
+                added.append(one)
+            }
             await self?.finishImport(added)
         }
     }
@@ -469,6 +478,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private static func makeReady(_ url: URL, _ known: [String: UUID], _ shape: Double) async -> Added {
         let store = VideoStore.shared, path = url.standardizedFileURL.path, name = url.lastPathComponent
         if let id = known[path] { return .known(id) }
+        if let made = store.libraryPath(madeFrom: url), let id = known[made] { return .known(id) }
         let failed = Added.problem(L("Could not add %@", name))
         // A moving GIF becomes a video; one that stands still, a photo.
         if GIFMovie.isAnimated(url) {

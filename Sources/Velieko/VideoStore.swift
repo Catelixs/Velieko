@@ -748,6 +748,41 @@ final class VideoStore: NSObject {
         return dir
     }
 
+    /// Where each imported file came from (the original's path, size and date), so adding the
+    /// same file again chooses the one that is already there. Stays on this Mac, never shared.
+    private let origins = Guarded<[String: String]?>(nil)
+    private var originsFile: URL { AppInfo.supportDirectory.appendingPathComponent("imported-from.json") }
+
+    /// Changes when the original file changes, so an edited file is added as a new one.
+    static func originKey(_ url: URL) -> String? {
+        let file = url.standardizedFileURL.resolvingSymlinksInPath()
+        guard let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+              let size = values.fileSize, let date = values.contentModificationDate else { return nil }
+        return "\(file.path)|\(size)|\(Int(date.timeIntervalSince1970))"
+    }
+
+    /// The library file that was made from `url` before, if it is still there.
+    func libraryPath(madeFrom url: URL) -> String? {
+        guard let key = Self.originKey(url) else { return nil }
+        return origins.withLock { map in
+            if map == nil { map = (try? Data(contentsOf: originsFile)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] }
+            return map?[key]
+        }
+    }
+
+    func remember(_ file: String, madeFrom url: URL) {
+        guard let key = Self.originKey(url), file != url.standardizedFileURL.path else { return }
+        _ = libraryPath(madeFrom: url) // loads what is stored
+        let data: Data? = origins.withLock { map in
+            map?[key] = file
+            // Forget files that are gone, so the list stays small.
+            map = map?.filter { FileManager.default.fileExists(atPath: $0.value) }
+            return try? JSONEncoder().encode(map ?? [:])
+        }
+        try? FileManager.default.createDirectory(at: AppInfo.supportDirectory, withIntermediateDirectories: true)
+        try? data?.write(to: originsFile, options: .atomic)
+    }
+
     /// Files removed since the app started. Pictures and movies of a wallpaper are
     /// remembered by its file, so a new one does not get the name of an old one.
     private let removed = Guarded<Set<String>>([])

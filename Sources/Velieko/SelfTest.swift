@@ -976,6 +976,11 @@ final class SelfTest {
         guard let photo = host.pickedVideo, photo.isPhoto else { return check(false, "photo in preview") }
         check(control("volume", NSSlider.self) == nil && control("amount", NSSlider.self)?.isEnabled == false, "photo has its own options")
         press("save")
+        // The same file again, also twice in one go and right after each other: no copies.
+        host.importVideos([copy, copy])
+        host.importVideos([copy])
+        wait(3)
+        check(VideoStore.shared.settings.playlist.count == count + 1 && host.pickedVideo?.id == photo.id, "the same photo again is not added twice (\(VideoStore.shared.settings.playlist.count - count))")
         for (index, effect) in TemplateAnimation.forPhotos.enumerated() {
             pick("effect", index)
             check(host.pickedVideo?.effect == effect && control("amount", NSSlider.self)?.isEnabled == (effect != .none), "effect \(effect.rawValue)")
