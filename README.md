@@ -1,41 +1,45 @@
 <div align="center">
 
-<img src="docs/images/icoon.png" width="128" alt="Velieko icon">
+<a href="https://github.com/Catelixs/Velieko/releases/latest"><img src="docs/images/readme/hero-en.svg" width="100%" alt="Velieko: bring your desktop to life. A barn owl on a green wallpaper, with a big clock behind its head"></a>
 
-# Velieko <sup>beta</sup>
+# Velieko
 
-**Bring your desktop to life.** Live wallpapers for your Mac: your own videos and photos, or calm, moving landscapes.
+**Bring your desktop to life.**
+
+[![Download Velieko](https://img.shields.io/github/v/release/Catelixs/Velieko?style=for-the-badge&label=Download&color=f2a43a)](https://github.com/Catelixs/Velieko/releases/latest/download/Velieko.dmg)
+[![macOS 13 or newer](https://img.shields.io/badge/macOS-13%2B-1c2a10?style=for-the-badge&logo=apple&logoColor=white)](#install)
+[![Ko-fi](https://img.shields.io/badge/Support-Ko--fi-ff5e5b?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/catelixs)
+
+Free · open source · no account · no tracking · Apple silicon and Intel · in beta
 
 **English** · [Nederlands](README.nl.md)
 
-### [⬇︎ Download Velieko](https://github.com/catelixs/Velieko/releases/latest/download/Velieko.dmg)
-
-**Velieko is in beta.** We are still working hard on it, so some things may change or not work perfectly yet. Something wrong? [Let us know](https://github.com/catelixs/Velieko/issues).
-
-macOS 13 or newer · Apple Silicon and Intel · free
-
-<img src="docs/images/venster.png" width="640" alt="The Velieko window">
-
 </div>
 
-## Install
+Velieko puts a moving wallpaper on your desktop: your own video, GIF or photo, or one of the sixteen that come with it. Add a clock if you like. **You see everything first; nothing changes until you click Save.**
 
-1. Download and open **Velieko.dmg**.
-2. Drag **Velieko** to **Applications**.
-3. Open Velieko. macOS says it *could not verify* that Velieko is free of malware. Click **Done** (not *Move to Trash*).
-4. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Velieko. Confirm with your password or Touch ID.
+It is still in beta: things can change or go wrong.
 
-You only do this once. Updates from inside the app don't show the warning again.
+## What you can do with it
 
-**Why the warning?** Apple only trusts apps from developers who pay for a developer account and send every version to Apple to be checked. Velieko is a free hobby project without that account. The warning does not mean something is wrong: all the source code is here, so anyone can check it or build the app themselves.
+<img src="docs/images/readme/behind-en.svg" width="100%" alt="Your clock can step behind: a red clock and the date, half behind a white lighthouse">
 
-**Prefer Terminal?** After step 2 this does the same as step 3 and 4:
+Velieko looks for what stands in front by itself: the city or mountains under a clear sky, or in a photo one clear person, animal or thing (macOS 14 or newer). Not quite right? Click **Adjust…** and paint it yourself.
 
-```bash
-xattr -dr com.apple.quarantine /Applications/Velieko.app
-```
+<br>
 
-## What can it do?
+<img src="docs/images/readme/font-en.svg" width="100%" alt="Any font on your Mac: a glowing yellow clock next to palm trees at sunset">
+
+Digital, with hands or in words. Drag the clock where you want it, or let **Find match** suggest one that suits your wallpaper.
+
+<br>
+
+<img src="docs/images/readme/templates-en.svg" width="100%" alt="Sixteen live wallpapers: the northern lights, a black hole, a waterfall and the sun">
+
+Four of them follow your clock, from sunrise to starry night. Or let your own videos and photos take turns, by the time of day or at times you choose.
+
+<details>
+<summary><b>Everything it can do</b></summary>
 
 - **See it first, then save**: choose the place (desktop, lock screen or screen saver), click a wallpaper and click **Save**. Nothing changes before that.
 - **Your own videos** as wallpaper: drag them into the window and set the volume, speed, start and end for each video. Remove one with the bin on its picture.
@@ -47,7 +51,6 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 - **Sixteen live templates**, free to use: Forest Road, Mountain Day, Desert Dunes, Calm Sea and Colour Waves (these four follow your clock, from sunrise to starry night), Aurora, Blue Planet, Sunrise Lake, Waterfall, Grand Canyon, Mountain Cloud, Misty River, Thunderstorm, Lava Lake, The Sun and Black Hole.
 - **Playlist for the desktop**: turn on **Switch automatically** and tick the videos and photos that take turns. Choose **By time of day** for a lighter wallpaper in the morning and afternoon and a darker one in the evening and at night, or set yourself under **When** which one comes when. Or choose **At set times** and pick under **From** the time each one comes, such as 14:00 and 20:30. With more screens, tick **Every screen** and each screen shows another one.
 - **Desktop, lock screen and screen saver**: each shows one wallpaper, the same or a different one. The picture in each button shows what is there now (the moving lock screen is experimental; if it stays still, the panel tells you why and how to fix it). macOS itself turns the display off a few seconds after you lock your Mac; press a key and your wallpaper plays on.
-- **Clock behind your landscape**: the numbers (and if you like the date and the weather too) stand behind the mountains, trees or city. Not quite right? Click **Customise…** and paint yourself what stands in front.
 - **Several screens**, each with its own wallpaper.
 - **Quality or battery**: choose Battery, Balanced or Quality, or set the sharpness and frames per second yourself. When your Mac gets hot, Velieko plays lighter by itself.
 - **Your rules**: mute or pause when you use another app, another app plays sound, an app fills the screen, you are on battery or in Low Power Mode, the screen is locked or you are away. You can also set a rule for one particular app, such as a game.
@@ -56,31 +59,60 @@ xattr -dr com.apple.quarantine /Applications/Velieko.app
 - **Updates with one click**, from the menu bar.
 - **A look of your own**: nine themes, your own colours (or those of your wallpaper), round or straight corners, letters and effects. Or click **Surprise me**.
 - **English and Dutch**, to choose under Settings.
+</details>
 
-<img src="docs/images/sjablonen.jpg" alt="The templates">
+## Install
 
-## More apps
+1. Download and open **Velieko.dmg**, and drag **Velieko** to **Applications**.
+2. Open Velieko. macOS says it *could not verify* Velieko. Click **Done** (not *Move to Trash*).
+3. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. Confirm with your password or Touch ID.
 
-Velieko is part of a family of small, free apps for your Mac. They share one style and work together.
+You only do this once. Updates from inside the app don't show the warning again. Even easier: install it with **[Nuviko](https://github.com/Catelixs/Nuviko)**, and the warning is gone for every app of the family.
 
-**Try [Nuviko](https://github.com/catelixs/Nuviko)** (beta): it installs and updates all of them with one click, and after Nuviko itself you don't see the macOS warning again.
+<details>
+<summary><b>Why does macOS warn?</b></summary>
 
-| App | What it does |
-|---|---|
-| [**Curviko**](https://github.com/catelixs/Curviko) | Make your cursor your own: custom cursors, trails, click effects and a little buddy. |
-| [**Widiko**](https://github.com/catelixs/Widiko) | Widgets you design yourself: clocks, weather, calendar, photos and more. |
-| **Ikooniko** | Coming soon: make your icons your own: other icons, folder colours and packs for your whole Mac. |
-| **Dockiko** | Coming soon: make your Dock your own. |
+Apple only trusts apps from developers who pay for a developer account and send every version to Apple to be checked. Velieko is a free hobby project without that account. The warning does not mean something is wrong: all the source code is here, so anyone can check it or build the app themselves.
+
+**Prefer Terminal?** After step 1 this does the same as step 2 and 3:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Velieko.app
+```
+</details>
+
+<details>
+<summary><b>Removing Velieko</b></summary>
+
+In Velieko, choose **Lock screen**, turn off the switch and click **Save**; do the same for **Screen saver**. Then turn off **Open when I log in** under **Settings**. Your own background and screen saver come back. Quit the app and drag it to the Trash. Your videos and photos are in `~/Library/Videos/Velieko`, the settings in `~/Library/Application Support/Velieko`.
+</details>
 
 ## Privacy
 
 No account, no ads, no tracking. Your videos and photos stay on your Mac; the place where a photo was taken is left out of the copy Velieko keeps. Once a day Velieko checks GitHub for a new version; you can turn that off. It only installs one when you click **Update now**. If you turn on the weather, Velieko asks [Open-Meteo](https://open-meteo.com) for the weather in the town you typed in; nothing else is sent along. Otherwise the app only goes online when you open a shared link.
 
-## Remove
+## Say hello
 
-In Velieko, choose **Lock screen**, turn off the switch and click **Save**; do the same for **Screen saver**. Then turn off **Open when I log in** under **Settings**. Your own background and screen saver come back. Quit the app and drag it to the Trash. Your videos and photos are in `~/Library/Videos/Velieko`, the settings in `~/Library/Application Support/Velieko`.
+| | |
+|---|---|
+| 🐛 **Something wrong?** | [Report a problem](https://github.com/Catelixs/Velieko/issues/new/choose) |
+| 💡 **An idea?** | [Tell us](https://github.com/Catelixs/Velieko/issues/new/choose) |
+| ☕ **Like it?** | Everything is free and stays free. You can [buy us a coffee](https://ko-fi.com/catelixs), or give Velieko a star. |
 
-## Build it yourself
+## The family
+
+Velieko is one of a few small, free apps that give your Mac a look of its own.
+
+| | App | What it does |
+|:---:|---|---|
+| <img src="docs/images/apps/Nuviko.png" width="40"> | **[Nuviko](https://github.com/Catelixs/Nuviko)** | Installs and updates every app of the family with one click. |
+| <img src="docs/images/apps/Curviko.png" width="40"> | **[Curviko](https://github.com/Catelixs/Curviko)** | Your own cursors, trails, click effects and a little buddy. |
+| <img src="docs/images/apps/Widiko.png" width="40"> | **[Widiko](https://github.com/Catelixs/Widiko)** | Desktop widgets you design yourself: clocks, weather, calendar, photos and more. |
+| <img src="docs/images/apps/Ikooniko.png" width="40"> | **[Ikooniko](https://github.com/Catelixs/Ikooniko)** | Other icons for your apps and folders, and packs that restyle your whole Mac. |
+| <img src="docs/images/apps/Dockiko.png" width="40"> | **Dockiko** | Coming soon: give your Dock a look of its own. |
+
+<details>
+<summary><b>For developers</b></summary>
 
 You don't need Xcode, only the Command Line Tools (`xcode-select --install`):
 
@@ -92,14 +124,14 @@ open Velieko.app
 ```
 
 More technical details (in Dutch) are in [docs/ONTWIKKELING.md](docs/ONTWIKKELING.md).
-
-## Support
-
-Velieko is free and stays free. If you like it, you can [buy us a coffee on Ko-fi](https://ko-fi.com/catelixs).
+</details>
 
 ## Licence
 
 The code is available under the [MIT licence](LICENSE): use, change and share it as you like, as long as you include the licence text.
+
+<details>
+<summary><b>Who made the wallpapers and photos</b></summary>
 
 The wallpapers that come with Velieko are not covered by that licence:
 
@@ -122,3 +154,6 @@ Mountain Day, Desert Dunes, Calm Sea and Colour Waves are drawn by Velieko itsel
 The weather comes from [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://open-meteo.com/en/licence)), and towns are found with place names from [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
 The videos were cropped, made lighter and turned into seamless loops. NASA and the National Park Service have nothing to do with Velieko and do not endorse it.
+
+The photos on this page are not in the app and are all CC0: [barn owl](https://commons.wikimedia.org/wiki/File:Tyto_furcata.jpg) by LubosHouska (mirrored, with more background), [Chicago Harbor lighthouse](https://commons.wikimedia.org/wiki/File:ChicagoHarborLighthouseJuly2019.jpg) by JohnDziak and [palm trees at Venice Beach](https://commons.wikimedia.org/wiki/File:Venice_Beach_palm_trees_at_sunset_%28Unsplash%29.jpg) by Stuart Guest-Smith.
+</details>
