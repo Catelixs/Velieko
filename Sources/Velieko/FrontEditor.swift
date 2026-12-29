@@ -35,6 +35,14 @@ enum FrontEdits {
         return image
     }
 
+    /// As on a full disk. For the self-test.
+    static var failNextSaveForTest = false
+
+    /// As after a restart: read again from the files. For the self-test.
+    static func forgetRemembered() {
+        lock.lock(); masks = [:]; skies = [:]; version += 1; lock.unlock()
+    }
+
     static func has(_ url: URL) -> Bool { mask(for: url) != nil }
 
     /// The other way around: where the clock can be seen, as `SkyFinder` gives it.
@@ -78,10 +86,13 @@ enum FrontEdits {
             let data = NSMutableData()
             if let target = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) {
                 CGImageDestinationAddImage(target, mask, nil)
-                if !CGImageDestinationFinalize(target) || (try? data.write(to: file, options: .atomic)) == nil { stored = nil }
+                if failNextSaveForTest || !CGImageDestinationFinalize(target) || (try? data.write(to: file, options: .atomic)) == nil { stored = nil }
+                failNextSaveForTest = false
             } else {
                 stored = nil
             }
+            // Could not be kept: the old one must not come back after a restart either.
+            if stored == nil { try? files.removeItem(at: file) }
         } else {
             try? files.removeItem(at: file)
         }
@@ -641,12 +652,17 @@ final class FrontCanvas: NSView {
         let width = mask.width, height = mask.height
         work.async { [weak self] in
             let pixels = FrontTools.pixels(of: picture, width: width, height: height)
-            DispatchQueue.main.async { if self?.session == mine { self?.pixels = pixels } }
+            DispatchQueue.main.async {
+                guard let self, self.session == mine else { return }
+                self.pixels = pixels
+                self.ready(L("One moment…"))
+            }
             let objects = Self.canFindObjects ? FrontTools.Objects(picture) : nil
             DispatchQueue.main.async {
                 guard let self, self.session == mine else { return }
                 self.objects = objects
                 self.objectsLooked = true
+                self.ready(L("Looking for objects…"))
             }
         }
     }
@@ -685,6 +701,12 @@ final class FrontCanvas: NSView {
                 }
             }
         }
+    }
+
+    /// A tool is ready: "wait" goes away, so the window does not keep saying it.
+    private func ready(_ waiting: String) {
+        if note == waiting { note = nil }
+        changed?()
     }
 
     private func say(_ text: String) {

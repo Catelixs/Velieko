@@ -1458,6 +1458,16 @@ final class SelfTest {
             return FrontEditor.shown?.isReady == true ? FrontEditor.shown : nil
         }
         guard let editor = open() else { return check(false, "editor opens") }
+        // A click before the tools are ready says "wait"; once they are, that goes away by itself.
+        if !editor.toolsReadyForTest {
+            editor.clickForTest(.object, at: CGPoint(x: 0.5, y: 0.5))
+            editor.clickForTest(.wand, at: CGPoint(x: 0.5, y: 0.5))
+            let waiting = editor.noteForTest
+            wait(20) { editor.toolsReadyForTest }
+            wait(0.3)
+            check(editor.noteForTest == nil, "the wait note goes away when the tools are ready (\(waiting ?? "-"))")
+            editor.clickForTest(.brush, at: .zero)
+        }
         // For a look at it: `FRONTLOOK=seconds`.
         if let seconds = ProcessInfo.processInfo.environment["FRONTLOOK"].flatMap(Double.init) {
             editor.paintForTest(from: CGPoint(x: 0.62, y: 0.55), to: CGPoint(x: 0.75, y: 0.62))
@@ -1580,6 +1590,18 @@ final class SelfTest {
         }
         wait(8) { videoView?.clockIsBehind == false }
         check(!FrontEdits.has(video) && videoView?.clockIsBehind == false, "video: back to nothing in front")
+        // Saving fails (as on a full disk): the old one must not come back after a restart.
+        let lost = URL(fileURLWithPath: "/nowhere/Front test \(getpid()).mov")
+        let white = ClockDrawing.picture(CGSize(width: 8, height: 8), 1) { $0.setFillColor(.white); $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) }
+        FrontEdits.save(white, for: lost)
+        FrontEdits.forgetRemembered()
+        let wasKept = FrontEdits.has(lost)
+        FrontEdits.failNextSaveForTest = true
+        FrontEdits.save(white, for: lost)
+        let now = FrontEdits.has(lost)
+        FrontEdits.forgetRemembered()
+        check(wasKept && !now && !FrontEdits.has(lost), "a foreground that could not be saved does not come back after a restart")
+        FrontEdits.save(nil, for: lost)
     }
 
     private var shownContent: WallpaperSettings.Content? { host.draft.content(of: host.picked) }
