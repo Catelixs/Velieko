@@ -24,7 +24,7 @@ struct PhotoLayers {
         if let known = remembered(url) { return answer(known) }
         DispatchQueue.global(qos: .userInitiated).async {
             let photo = TemplateImages.picture(url, pixels: 1024)
-            let found: Front = photo.flatMap(cutOut) != nil ? .figure : photo.flatMap(underSky) != nil ? .landscape : .nothing
+            let found: Front = photo.map { found($0, of: url).front } ?? .nothing
             remember(url, found)
             DispatchQueue.main.async { answer(found) }
         }
@@ -37,8 +37,7 @@ struct PhotoLayers {
     static func make(_ url: URL, _ photo: CGImage, moves: Bool = true) -> PhotoLayers? {
         // The answer that the window shows and what the wallpaper does stay the same.
         let kind = remembered(url)
-        let own = FrontEdits.front(of: photo, for: url)
-        guard let front = own ?? (kind == .nothing ? nil : (kind == .landscape ? nil : cutOut(photo)) ?? (kind == .figure ? nil : underSky(photo))) else { return nil }
+        guard let front = FrontEdits.front(of: photo, for: url) ?? (kind == .nothing ? nil : kind == .landscape ? underSky(photo) : automaticFront(photo, of: url)) else { return nil }
         guard moves else { return PhotoLayers(front: front, back: nil) }
         let image = CIImage(cgImage: photo), figure = CIImage(cgImage: front), area = image.extent, side = max(area.width, area.height)
         // A little wider than the figure: its soft edge has to go as well.
@@ -58,7 +57,7 @@ struct PhotoLayers {
 
     /// What a clock behind the figure or the landscape is not covered by; `nil` when nothing is in front.
     static func free(_ photo: CGImage, of url: URL) -> CGImage? {
-        guard let front = FrontEdits.front(of: photo, for: url) ?? automaticFront(photo) else { return nil }
+        guard let front = FrontEdits.front(of: photo, for: url) ?? automaticFront(photo, of: url) else { return nil }
         let area = CGRect(x: 0, y: 0, width: photo.width, height: photo.height)
         return ClockDrawing.picture(area.size, 1) { context in
             context.fill(area)
@@ -68,7 +67,35 @@ struct PhotoLayers {
     }
 
     /// What Velieko finds in front itself: the figure, or else the landscape.
-    static func automaticFront(_ photo: CGImage) -> CGImage? { cutOut(photo) ?? underSky(photo) }
+    static func automaticFront(_ photo: CGImage, of url: URL) -> CGImage? { found(photo, of: url).picture }
+
+    private static func found(_ photo: CGImage, of url: URL) -> (front: Front, picture: CGImage?) {
+        if let known = keptAnswer(photo, of: url) { return known }
+        let figure = cutOut(photo)
+        // A landscape needs no hair, so then the model does not have to work.
+        if figure == nil, let ground = underSky(photo) { Cutout.keep([], for: url); return (.landscape, ground) }
+        Cutout.lock.lock(); defer { Cutout.lock.unlock() }
+        // Another screen or the preview may have found it while this one waited.
+        if let known = keptAnswer(photo, of: url) { return known }
+        guard let mask = Cutout.mask(photo, figure: { figure }) else { return figure.map { (.figure, $0) } ?? (.nothing, nil) }
+        // Next to nothing, or nearly everything: then there is nothing to stand behind.
+        guard figure != nil || isClear(mask) else { Cutout.keep([], for: url); return (.nothing, nil) }
+        Cutout.keep(mask, for: url)
+        return Cutout.apply(mask, to: photo).map { (.figure, $0) } ?? (.nothing, nil)
+    }
+
+    /// The answer of an earlier time; an empty mask means there is no figure.
+    private static func keptAnswer(_ photo: CGImage, of url: URL) -> (front: Front, picture: CGImage?)? {
+        guard let mask = Cutout.kept(for: url) else { return nil }
+        if !mask.isEmpty { return Cutout.apply(mask, to: photo).map { (.figure, $0) } }
+        return underSky(photo).map { (.landscape, $0) } ?? (.nothing, nil)
+    }
+
+    /// When macOS itself sees no figure, the model must be sure: one part of the picture, and little haze.
+    private static func isClear(_ mask: [UInt8]) -> Bool {
+        let share = Cutout.share(mask), hazy = Double(mask.reduce(0) { $0 + ((40...215).contains($1) ? 1 : 0) }) / Double(mask.count)
+        return (0.02...0.8).contains(share) && hazy < share * 0.35
+    }
 
     /// The photo without its sky.
     private static func underSky(_ photo: CGImage) -> CGImage? {

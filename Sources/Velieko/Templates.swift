@@ -76,7 +76,7 @@ enum TemplateImages {
 
     static func videoURL(forName name: String) -> URL? { file("\(name).mp4", in: "LiveVideos") }
 
-    private static func file(_ file: String, in folder: String) -> URL? {
+    static func file(_ file: String, in folder: String) -> URL? {
         directories(folder).map { $0.appendingPathComponent(file) }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 

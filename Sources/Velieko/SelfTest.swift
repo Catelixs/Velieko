@@ -1768,8 +1768,37 @@ final class SelfTest {
         host.cancel()
     }
 
+    /// The two finders together: hair of the one, whole things of the other.
+    private func testCutout() {
+        let side = Cutout.side
+        func mask(_ value: (Int, Int) -> UInt8) -> [UInt8] { (0..<side * side).map { value($0 % side, $0 / side) } }
+        func at(_ values: [UInt8], _ x: Int, _ y: Int) -> UInt8 { values[y * side + x] }
+        let body = { (x: Int, y: Int) in (300..<700).contains(x) && (300..<900).contains(y) }
+        // Soft hair above the body, and faint haze in a corner.
+        let hair = mask { x, y in body(x, y) ? 255 : (300..<700).contains(x) && (280..<300).contains(y) ? 120 : x > 950 && y > 950 ? 110 : 0 }
+        // macOS: the body, a staff next to it, and a strip of background along the hair.
+        let figure = mask { x, y in body(x, y) || ((100..<160).contains(x) && (100..<900).contains(y)) || ((300..<700).contains(x) && (278..<300).contains(y)) ? 255 : 0 }
+        let both = Cutout.join(hair, figure)
+        check(at(both, 500, 600) == 255 && at(both, 130, 500) > 240, "cutout: the staff comes along (\(at(both, 130, 500)))")
+        check((100...140).contains(at(both, 500, 290)), "cutout: hair stays soft (\(at(both, 500, 290)))")
+        check(at(both, 1000, 1000) == 0 && at(both, 850, 500) == 0, "cutout: haze far away goes")
+        check(Cutout.join(mask { _, _ in 0 }, figure) == figure, "cutout: when the model sees nothing, macOS decides")
+        check(at(Cutout.join(hair, nil), 500, 600) == 255, "cutout: also without macOS")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("cutout\(getpid()).bin")
+        try? Data([1, 2, 3]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        check(Cutout.kept(for: file) == nil, "cutout: nothing kept yet")
+        Cutout.keep(both, for: file)
+        check(Cutout.kept(for: file) == both, "cutout: kept")
+        Cutout.keep([], for: file)
+        check(Cutout.kept(for: file) == [], "cutout: kept that there is nothing")
+        try? Data([1, 2, 3, 4]).write(to: file)
+        check(Cutout.kept(for: file) == nil, "cutout: another photo in the same place is looked at again")
+    }
+
     private func testDepth() {
         tab(0)
+        testCutout()
         testSky()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("depth\(getpid())")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -355,7 +355,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
                 // The picture right away; looking what is in front takes a moment.
                 DispatchQueue.main.async { self?.canvas.preview(picture) }
                 // The same size as the window looks at, so "what Velieko found" is the same answer.
-                return (picture, video == nil ? TemplateImages.picture(url, pixels: 1024).flatMap(PhotoLayers.automaticFront) : nil)
+                return (picture, video == nil ? TemplateImages.picture(url, pixels: 1024).flatMap { PhotoLayers.automaticFront($0, of: url) } : nil)
             }
             DispatchQueue.main.async {
                 guard let self else { return }
