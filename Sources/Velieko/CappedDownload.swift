@@ -1,15 +1,19 @@
 import Foundation
 
 /// A download that stops as soon as it grows past `maxBytes`, so a file that is far too
-/// large never fills the disk first. The file it gives back is the caller's to remove.
-final class CappedDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+/// large never fills the disk first. Velieko writes the file itself, so a download that is
+/// stopped, fails or is cancelled leaves nothing behind. The file it gives back is the caller's to remove.
+final class CappedDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     struct TooLarge: Error {}
 
     private let maxBytes: Int64
+    private let file = FileManager.default.temporaryDirectory.appendingPathComponent("Velieko-Download-\(UUID().uuidString)")
     private let lock = NSLock()
     private var continuation: CheckedContinuation<(URL, URLResponse), Error>?
-    private var kept: URL?
+    private var handle: FileHandle?
+    private var written: Int64 = 0
     private var tooLarge = false
+    private var failed: Error?
 
     private init(maxBytes: Int64) { self.maxBytes = maxBytes }
 
@@ -18,7 +22,7 @@ final class CappedDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sen
         let download = CappedDownload(maxBytes: maxBytes)
         let session = URLSession(configuration: configuration, delegate: download, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        let task = session.downloadTask(with: request)
+        let task = session.dataTask(with: request)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 download.lock.withLock { download.continuation = continuation }
@@ -27,44 +31,46 @@ final class CappedDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sen
         } onCancel: { task.cancel() }
     }
 
-    private func finish(_ result: Result<(URL, URLResponse), Error>) {
-        let waiting = lock.withLock { () -> CheckedContinuation<(URL, URLResponse), Error>? in
-            defer { continuation = nil }
-            return continuation
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        if response.expectedContentLength > maxBytes {
+            lock.withLock { tooLarge = true }
+            return completionHandler(.cancel)
         }
-        guard let waiting else {
-            if case .success(let (file, _)) = result { try? FileManager.default.removeItem(at: file) }
-            return
+        guard FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]),
+              let opened = try? FileHandle(forWritingTo: file) else {
+            lock.withLock { failed = URLError(.cannotCreateFile) }
+            return completionHandler(.cancel)
         }
-        waiting.resume(with: result)
+        lock.withLock { handle = opened }
+        completionHandler(.allow)
     }
 
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard totalBytesWritten > maxBytes || totalBytesExpectedToWrite > maxBytes else { return }
-        lock.withLock { tooLarge = true }
-        downloadTask.cancel()
-    }
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        // The system removes `location` when this returns: keep it under a name of our own.
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Velieko-Download-\(UUID().uuidString)")
-        if (try? FileManager.default.moveItem(at: location, to: file)) != nil { lock.withLock { kept = file } }
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let stop: Bool = lock.withLock {
+            guard !tooLarge, failed == nil, let handle else { return true }
+            written += Int64(data.count)
+            if written > maxBytes { tooLarge = true; return true }
+            do { try handle.write(contentsOf: data) } catch { failed = error; return true } // a full disk
+            return false
+        }
+        if stop { dataTask.cancel() }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        let (file, large) = lock.withLock { (kept, tooLarge) }
-        let size = file.flatMap { (try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? NSNumber)?.int64Value } ?? 0
-        if large || size > maxBytes {
-            if let file { try? FileManager.default.removeItem(at: file) }
-            finish(.failure(TooLarge()))
-        } else if let error {
-            if let file { try? FileManager.default.removeItem(at: file) }
-            finish(.failure(error))
-        } else if let file, let response = task.response {
-            finish(.success((file, response)))
-        } else {
-            finish(.failure(URLError(.cannotCreateFile)))
+        let (waiting, large, problem): (CheckedContinuation<(URL, URLResponse), Error>?, Bool, Error?) = lock.withLock {
+            try? handle?.close()
+            handle = nil
+            defer { continuation = nil }
+            return (continuation, tooLarge, failed ?? error)
         }
+        let result: Result<(URL, URLResponse), Error>
+        if large { result = .failure(TooLarge()) }
+        else if let problem { result = .failure(problem) }
+        else if let response = task.response, FileManager.default.fileExists(atPath: file.path) { result = .success((file, response)) }
+        else { result = .failure(URLError(.zeroByteResource)) }
+        if case .failure = result { try? FileManager.default.removeItem(at: file) }
+        guard let waiting else { try? FileManager.default.removeItem(at: file); return }
+        waiting.resume(with: result)
     }
 }

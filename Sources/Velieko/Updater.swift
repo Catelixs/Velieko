@@ -101,7 +101,11 @@ enum Updater {
 
         let image = work.appendingPathComponent("Velieko.dmg")
         let download: URL, response: URLResponse
-        do { (download, response) = try await CappedDownload.fetch(URLRequest(url: release.download), configuration: .default, maxBytes: mostBytes) }
+        // A server that sends one byte now and then must not keep "Updating" busy for days.
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForResource = 15 * 60
+        do { (download, response) = try await CappedDownload.fetch(URLRequest(url: release.download), configuration: configuration, maxBytes: mostBytes) }
         catch is CappedDownload.TooLarge { throw Problem(text: "size") }
         defer { try? files.removeItem(at: download) }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem(text: "download") }
