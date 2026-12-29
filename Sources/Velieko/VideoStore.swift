@@ -751,7 +751,10 @@ final class VideoStore: NSObject {
     /// Where each imported file came from (the original's path, size and date), so adding the
     /// same file again chooses the one that is already there. Stays on this Mac, never shared.
     private let origins = Guarded<[String: String]?>(nil)
-    private var originsFile: URL { AppInfo.supportDirectory.appendingPathComponent("imported-from.json") }
+    var originsFile: URL { AppInfo.supportDirectory.appendingPathComponent("imported-from.json") }
+    #if DEBUG
+    func forgetOriginsForTest() { origins.withLock { $0 = nil } }
+    #endif
 
     /// Changes when the original file changes, so an edited file is added as a new one.
     static func originKey(_ url: URL) -> String? {
@@ -765,7 +768,13 @@ final class VideoStore: NSObject {
     func libraryPath(madeFrom url: URL) -> String? {
         guard let key = Self.originKey(url) else { return nil }
         return origins.withLock { map in
-            if map == nil { map = (try? Data(contentsOf: originsFile)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] }
+            // Only a list Velieko wrote itself: small, and broken is the same as empty (it is only a help).
+            if map == nil {
+                // A plain file only: a link or a pipe put there by someone else could make reading it wait forever.
+                let info = try? FileManager.default.attributesOfItem(atPath: originsFile.path)
+                let plain = info?[.type] as? FileAttributeType == .typeRegular && ((info?[.size] as? NSNumber)?.intValue ?? 0) <= 2_000_000
+                map = plain ? (try? Data(contentsOf: originsFile)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] : [:]
+            }
             return map?[key]
         }
     }

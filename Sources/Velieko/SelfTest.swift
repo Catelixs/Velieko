@@ -110,26 +110,28 @@ final class SelfTest {
         // A download stops once it is too large, instead of filling the disk first.
         let big = FileManager.default.temporaryDirectory.appendingPathComponent("Velieko-BigTest-\(UUID().uuidString)")
         FileManager.default.createFile(atPath: big.path, contents: Data(count: 3_000_000))
-        var outcomes: [String] = []
+        let found = Guarded<[String]>([])
+        var outcomes: [String] { found.withLock { $0 } }
         for cap in [Int64(1_000_000), 10_000_000] {
             Task {
                 do {
                     let (file, _) = try await CappedDownload.fetch(URLRequest(url: big), maxBytes: cap)
                     let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0
                     try? FileManager.default.removeItem(at: file)
-                    outcomes.append("\(cap):\(size)")
-                } catch is CappedDownload.TooLarge { outcomes.append("\(cap):large") } catch { outcomes.append("\(cap):\(error)") }
+                    found.withLock { $0.append("\(cap):\(size)") }
+                } catch is CappedDownload.TooLarge { found.withLock { $0.append("\(cap):large") } } catch { found.withLock { $0.append("\(cap):\(error)") } }
             }
             wait(10) { outcomes.count == (cap == 1_000_000 ? 1 : 2) }
         }
         check(outcomes == ["1000000:large", "10000000:3000000"], "download: stops when too large, keeps a file that fits (\(outcomes))")
         // 20 at once: all stop, none is left behind on the disk.
         let leftBefore = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path))?.filter { $0.hasPrefix("Velieko-Download-") }.count ?? 0
-        var many = 0
+        let stopped = Guarded(0)
+        var many: Int { stopped.withLock { $0 } }
         for _ in 0..<20 {
             Task {
                 let result = try? await CappedDownload.fetch(URLRequest(url: big), maxBytes: 1_000_000)
-                if let (file, _) = result { try? FileManager.default.removeItem(at: file) } else { many += 1 }
+                if let (file, _) = result { try? FileManager.default.removeItem(at: file) } else { stopped.withLock { $0 += 1 } }
             }
         }
         wait(20) { many == 20 }
@@ -1027,6 +1029,25 @@ final class SelfTest {
         VideoStore.shared.remember(shared.path, madeFrom: second)
         check(before == shared.path && VideoStore.shared.libraryPath(madeFrom: first) == nil && VideoStore.shared.libraryPath(madeFrom: second) == shared.path,
               "a re-used library name forgets its old original")
+        // The list made unreadable by someone else: broken, far too large, a link to a pipe. Adding still works, and never waits.
+        let list = VideoStore.shared.originsFile, pipe = temp.appendingPathComponent("Velieko pipe \(getpid())")
+        mkfifo(pipe.path, 0o600)
+        var survived: [Bool] = []
+        for attack in 0..<3 {
+            try? files.removeItem(at: list)
+            switch attack {
+            case 0: files.createFile(atPath: list.path, contents: Data("{\"a\": [1, 2".utf8))
+            case 1: files.createFile(atPath: list.path, contents: Data(count: 3_000_000))
+            default: try? files.createSymbolicLink(at: list, withDestinationURL: pipe)
+            }
+            VideoStore.shared.forgetOriginsForTest()
+            var done = false
+            DispatchQueue.global().async { _ = VideoStore.shared.libraryPath(madeFrom: first); VideoStore.shared.remember(shared.path, madeFrom: first); done = true }
+            wait(3) { done }
+            survived.append(done && VideoStore.shared.libraryPath(madeFrom: first) == shared.path)
+        }
+        check(survived == [true, true, true] && (try? files.destinationOfSymbolicLink(atPath: list.path)) == nil, "a broken, huge or linked origins list is ignored and replaced (\(survived))")
+        try? files.removeItem(at: pipe)
         for file in [first, second, shared] { try? files.removeItem(at: file) }
     }
 
