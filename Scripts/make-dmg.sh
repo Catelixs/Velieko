@@ -13,6 +13,12 @@ trap 'rm -rf "$STAGE"' EXIT
 ditto "$ROOT/Velieko.app" "$STAGE/Velieko.app"
 xattr -cr "$STAGE/Velieko.app"
 codesign --verify --deep --strict "$STAGE/Velieko.app"
+# Velieko 1.7.0 and later only take an update signed with the family certificate (Updater.maker):
+# a release signed otherwise can never reach them. Someone else building it: ALLOW_AD_HOC=1.
+if ! codesign --verify --deep --strict -R='identifier "io.github.catelixs.velieko" and certificate leaf = H"e3d12cf853b529a214309ec7a9113d3fb3a7d3b7"' "$STAGE/Velieko.app" 2>/dev/null; then
+  echo "Not signed with the family certificate \"Catelixs Self-Signed\": Velieko 1.7.0+ would refuse this update." >&2
+  [ "${ALLOW_AD_HOC:-}" = 1 ] || exit 1
+fi
 ln -s /Applications "$STAGE/Applications"
 
 # The window shows how to install and how to open the app the first time:

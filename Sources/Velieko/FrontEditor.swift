@@ -35,6 +35,7 @@ enum FrontEdits {
         return image
     }
 
+    #if DEBUG
     /// As on a full disk. For the self-test.
     static var failNextSaveForTest = false
 
@@ -42,6 +43,9 @@ enum FrontEdits {
     static func forgetRemembered() {
         lock.lock(); masks = [:]; skies = [:]; version += 1; lock.unlock()
     }
+    #else
+    private static let failNextSaveForTest = false
+    #endif
 
     static func has(_ url: URL) -> Bool { mask(for: url) != nil }
 
@@ -87,7 +91,9 @@ enum FrontEdits {
             if let target = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) {
                 CGImageDestinationAddImage(target, mask, nil)
                 if failNextSaveForTest || !CGImageDestinationFinalize(target) || (try? data.write(to: file, options: .atomic)) == nil { stored = nil }
+                #if DEBUG
                 failNextSaveForTest = false
+                #endif
             } else {
                 stored = nil
             }

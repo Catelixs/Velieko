@@ -774,9 +774,10 @@ final class VideoStore: NSObject {
         guard let key = Self.originKey(url), file != url.standardizedFileURL.path else { return }
         _ = libraryPath(madeFrom: url) // loads what is stored
         let data: Data? = origins.withLock { map in
+            // Forget files that are gone, so the list stays small, and an older original of this same
+            // library file (a removed wallpaper whose name came back): that one is not here any more.
+            map = map?.filter { $0.value != file && FileManager.default.fileExists(atPath: $0.value) }
             map?[key] = file
-            // Forget files that are gone, so the list stays small.
-            map = map?.filter { FileManager.default.fileExists(atPath: $0.value) }
             return try? JSONEncoder().encode(map ?? [:])
         }
         try? FileManager.default.createDirectory(at: AppInfo.supportDirectory, withIntermediateDirectories: true)

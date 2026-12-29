@@ -1005,6 +1005,17 @@ final class SelfTest {
         host.remove(item)
         wait()
         check(saved.playlist.count == count && !FileManager.default.fileExists(atPath: item.path), "photo removed")
+        // A library file that gets a new original (same name after a restart) forgets the old original.
+        let files = FileManager.default, temp = files.temporaryDirectory
+        let first = temp.appendingPathComponent("Origin A \(getpid()).jpg"), second = temp.appendingPathComponent("Origin B \(getpid()).jpg")
+        let shared = VideoStore.shared.importedVideosDirectory().appendingPathComponent("Origin test \(getpid()).jpg")
+        for file in [first, second, shared] { files.createFile(atPath: file.path, contents: Data(file.lastPathComponent.utf8)) }
+        VideoStore.shared.remember(shared.path, madeFrom: first)
+        let before = VideoStore.shared.libraryPath(madeFrom: first)
+        VideoStore.shared.remember(shared.path, madeFrom: second)
+        check(before == shared.path && VideoStore.shared.libraryPath(madeFrom: first) == nil && VideoStore.shared.libraryPath(madeFrom: second) == shared.path,
+              "a re-used library name forgets its old original")
+        for file in [first, second, shared] { try? files.removeItem(at: file) }
     }
 
     private var preview: WallpaperPreviewView? { window.contentView?.all(WallpaperPreviewView.self).first }
