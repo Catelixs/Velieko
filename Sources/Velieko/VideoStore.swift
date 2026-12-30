@@ -766,9 +766,13 @@ final class VideoStore: NSObject {
         if save { self.save() }
     }
 
+    /// False when the last change is not on the disk, for example because it is full.
+    private(set) var isSaved = true
+
     func save() {
+        isSaved = false
         if let data = try? JSONEncoder().encode(settings) {
-            try? data.write(to: Self.fileURL, options: .atomic)
+            isSaved = (try? data.write(to: Self.fileURL, options: .atomic)) != nil
             try? data.write(to: Self.backupURL, options: .atomic)
         }
     }

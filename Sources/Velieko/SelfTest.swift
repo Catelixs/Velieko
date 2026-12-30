@@ -255,6 +255,21 @@ final class SelfTest {
         check(host.hasChanges && control("save", NSButton.self)?.isEnabled == true, "save is available")
         press("cancel")
         check(!host.hasChanges && host.draft.mode == before.mode && control("cancel", NSButton.self) == nil, "cancel restores")
+        // A folder that cannot be written is like a full disk: then it does not say "Saved".
+        let support = VideoStore.fileURL.deletingLastPathComponent().path
+        try? FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: support)
+        click(card(.template("dunes")), "dunes")
+        press("save")
+        let said = host.diagnostics["status"] as? String ?? ""
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: support)
+        check(!VideoStore.shared.isSaved && said.contains(L("This could not be saved, so it is gone after a restart. Is the disk full? Make room and save again.")), "says so when saving failed (\(said))")
+        wait(0.3)
+        check(host.hasChanges && control("save", NSButton.self)?.isEnabled == true, "Save stays there to try again")
+        press("save")
+        let onDisk = (try? Data(contentsOf: VideoStore.fileURL)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }
+        check(VideoStore.shared.isSaved && !host.hasChanges && onDisk?.templateID == "dunes", "and works once there is room")
+        VideoStore.shared.update { $0 = before }
+        host.reloadFromStore()
         for id in ["foto-forest", "mountain-day"] {
             click(card(.template(id)), id)
             press("save")

@@ -24,7 +24,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private(set) var draft = VideoStore.shared.settings
     /// What `draft` started from; a difference means there is something to save.
     private var base = VideoStore.shared.settings
-    var hasChanges: Bool { !base.hasSameWallpaper(as: draft) }
+    /// Also when saving failed: then Save stays there to try again.
+    var hasChanges: Bool { !base.hasSameWallpaper(as: draft) || !store.isSaved }
 
     /// The place you are picking a wallpaper for. Every place has one.
     private(set) var place = Place.all[0]
@@ -432,6 +433,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let newSaver = draft.useAsScreenSaver && !base.useAsScreenSaver
         discardDraft()
         onWallpaperChosen?()
+        guard store.isSaved else {
+            // It is shown now, but would be gone after a restart: never say "Saved".
+            setStatus(L("This could not be saved, so it is gone after a restart. Is the disk full? Make room and save again."))
+            NSSound.beep()
+            scheduleRefresh()
+            return
+        }
         let defaults = UserDefaults.standard
         if defaults.bool(forKey: Self.offerLoginKey), store.settings.target != .none {
             // A wallpaper that is gone after a restart looks broken: from the first save on, Velieko opens at login.
