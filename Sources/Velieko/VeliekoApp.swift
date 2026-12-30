@@ -340,6 +340,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // The Mac shuts down or you log out: never hold that up with a question.
         let why = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: 0x7768793F) // 'why?'
+        // ⌘Q while painting would throw the painting away: first Done or Cancel.
+        if why == nil, !mayQuit, FrontEditor.isOpen { NSSound.beep(); return .terminateCancel }
         guard why == nil, !mayQuit, settingsWindow?.hasChanges == true, settingsWindow.window?.isVisible == true else { return .terminateNow }
         settingsWindow.show()
         settingsWindow.confirmChanges { [weak self] in

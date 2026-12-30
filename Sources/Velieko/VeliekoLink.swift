@@ -66,7 +66,7 @@ enum VeliekoLink {
             dayTimer = timer
         }
         // Most changes (sound, clock, a rule) keep the same picture: then there is nothing to measure.
-        let key = content.map { $0.video.map { "\($0.path)|\(Int($0.trimStart))" } ?? "\($0.drawn.id)|\(DayPart.now.rawValue)" }
+        let key = content.map { $0.video.map { "\($0.path)|\(Int($0.trimStart))" } ?? "\($0.drawn.id)|\(DayPart.now.rawValue)" + ($0.canFit ? $0.fit.key : "") }
         guard always || key != lastPicture else { return }
         lastPicture = key
         request += 1
@@ -96,10 +96,11 @@ enum VeliekoLink {
     }
 
     /// A small picture: a frame of the video, the photo, or the drawn wallpaper.
-    @MainActor private static func picture(of content: WallpaperSettings.Content?, _ done: @escaping (CGImage?) -> Void) {
+    @MainActor static func picture(of content: WallpaperSettings.Content?, _ done: @escaping (CGImage?) -> Void) {
         guard let content else { return done(nil) }
         if let item = content.video, item.fileExists {
-            return VideoThumbnails.load(item) { done($0) }
+            // Zoomed or moved: only the part on the screen.
+            return VideoThumbnails.load(item) { done(content.fit.cut($0, for: WallpaperFit.systemShape)) }
         }
         let size = CGSize(width: 320, height: 180)
         let view = WallpaperView(frame: NSRect(origin: .zero, size: size), template: content.drawn)

@@ -137,6 +137,7 @@ enum FrontEdits {
 /// Velieko found itself.
 final class FrontEditor: NSObject, NSWindowDelegate {
     private static var open: FrontEditor?
+    static var isOpen: Bool { open != nil }
     /// For tests: the editor that is open now.
     static var shown: FrontEditor? { open }
 
@@ -323,6 +324,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         sheet.setContentSize(holder.fittingSize)
         sheet.delegate = self
         sheet.setAccessibilityIdentifier("frontEditor")
+        sheet.preventsApplicationTerminationWhenModal = false // never holds up shutting down
         update()
     }
 

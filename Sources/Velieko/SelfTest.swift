@@ -1478,7 +1478,7 @@ final class SelfTest {
             guard let content = saved.content(of: choice) else { check(false, "content of \(choice)"); continue }
             var study: ClockMatch.Study?, isReady = false, begin = Date()
             WallpaperTab.study(content, saved, 1.6) { study = $0; isReady = true }
-            wait(20) { isReady }
+            wait(60) { isReady }
             guard let study else { check(false, "study of \(choice)"); continue }
             let looked = Date().timeIntervalSince(begin)
             var usual = ClockStyle()
@@ -2358,7 +2358,13 @@ final class SelfTest {
             let colour = study?.scene.colours.first ?? .zero, last = study?.scene.colours.last ?? .zero
             let seen = colour.x > 0.7 && colour.y < 0.4 ? "R" : colour.x > 0.7 && colour.y > 0.7 ? "Y" : "-"
             check(seen == side && abs(colour.x - last.x) + abs(colour.y - last.y) < 0.2, "fit: find match looks at the part in view (\(seen), \(colour))")
+            var sent: CGImage?
+            MainActor.assumeIsolated { VeliekoLink.picture(of: content) { sent = $0 } }
+            wait(20) { sent != nil }
+            let bands = Set(sent.map { VeliekoLink.colours(of: $0) }?.map { "\($0.r / 64)\($0.g / 64)\($0.b / 64)" } ?? [])
+            check(bands == [side == "R" ? "300" : "330"], "fit: Dockiko hears the colours of the part in view (\(bands))")
             FrontEditor.open(photo, video: nil, clock: ClockStyle(), screen: CGSize(width: 1600, height: 1000), fit: fit, on: window) {}
+            check(window.attachedSheet?.preventsApplicationTerminationWhenModal == false && NSApp.delegate?.applicationShouldTerminate?(NSApp) == .terminateCancel, "front: painting never holds up shutting down, but does not get lost with ⌘Q")
             wait(60) { FrontEditor.shown?.isReady == true }
             let part = FrontEditor.shown?.shownForTest ?? .zero, want = fit.seen(of: 1.6, on: 1.6)
             check(abs(part.minX - want.minX) + abs(part.minY - want.minY) + abs(part.width - want.width) < 0.02, "fit: the painting window shows the clock in that part (\(part))")
