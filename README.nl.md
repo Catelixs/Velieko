@@ -58,7 +58,7 @@ Vier ervan volgen je klok, van zonsopkomst tot sterrennacht. Of laat je eigen vi
 - **Jouw regels**: dempen of pauzeren als je een andere app gebruikt, een andere app geluid maakt, een app het scherm vult, je op batterij werkt of in de energiebesparingsstand, het scherm vergrendeld is of je weg bent. Je kunt ook een regel maken voor één bepaalde app, zoals een game.
 - **Een eigen uiterlijk**: negen thema's, je eigen kleuren (of die van je wallpaper), ronde of rechte hoeken, letters en effecten. Of klik op **Verras me**.
 - **Delen** met een code, link of bestand.
-- **Staat in de menubalk**, niet in het Dock. Je kunt daar meteen een andere wallpaper kiezen.
+- **Staat in de menubalk**, niet in het Dock. Je kunt daar meteen een andere wallpaper kiezen. Liever geen icoon? Zet het uit bij Instellingen; open Velieko nog een keer om het venster terug te krijgen.
 - **Zoeken** met ⌘F: wallpapers en instellingen.
 - **Bijwerken met één klik**, vanuit de menubalk of bij Instellingen.
 - **Engels en Nederlands**, te kiezen bij Instellingen.

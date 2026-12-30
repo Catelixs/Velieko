@@ -57,7 +57,7 @@ Four of them follow your clock, from sunrise to starry night. Or let your own vi
 - **Quality or battery**: choose Battery, Balanced or Quality, or set the sharpness and frames per second yourself. When your Mac gets hot, Velieko plays lighter by itself.
 - **Your rules**: mute or pause when you use another app, another app plays sound, an app fills the screen, you are on battery or in Low Power Mode, the screen is locked or you are away. You can also set a rule for one particular app, such as a game.
 - **Share** with a code, link or file.
-- **Lives in the menu bar**, not in the Dock. You can pick another wallpaper right there.
+- **Lives in the menu bar**, not in the Dock. You can pick another wallpaper right there. Rather no icon? Turn it off under Settings; open Velieko again to get its window back.
 - **Search** with ⌘F: wallpapers and settings.
 - **Updates with one click**, from the menu bar or under Settings.
 - **A look of your own**: nine themes, your own colours (or those of your wallpaper), round or straight corners, letters and effects. Or click **Surprise me**.
