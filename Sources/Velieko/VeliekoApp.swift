@@ -307,6 +307,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        // For a picture of the wallpapers in the menu bar.
+        if CommandLine.arguments.contains("--wallpaper-menu") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.wallpaperMenuForTest?.popUp(positioning: nil, at: NSPoint(x: 200, y: 900), in: nil) }
+        }
         if CommandLine.arguments.contains("--about") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.showAbout() } }
         if let i = CommandLine.arguments.firstIndex(of: "--self-test"), i + 1 < CommandLine.arguments.count {
             let path = CommandLine.arguments[i + 1]
@@ -532,8 +536,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mute.tag = 9003
         let update = item(newVersion.map { L("Update to %@…", $0.version) } ?? L("Check for updates…"), #selector(checkForUpdates))
         update.tag = 9002
+        let wallpapers = NSMenuItem(title: L("Wallpaper"), action: nil, keyEquivalent: "")
+        wallpapers.submenu = WallpaperMenu { [weak self] in self?.showOnDesktop($0) }
         let menu = NSMenu()
-        menu.items = [status, .separator(), item(L("Open Velieko…"), #selector(openWindow)), item(L("Settings…"), #selector(openSettings)), .separator()]
+        menu.items = [status, .separator(), item(L("Open Velieko…"), #selector(openWindow)), item(L("Settings…"), #selector(openSettings)), .separator(), wallpapers]
             + playbackItems() + [mute, .separator(), update, item(L("Quit Velieko"), #selector(quit))]
         return menu
     }
@@ -826,6 +832,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         rotate(forward: forward, automatic: false)
+    }
+
+    #if DEBUG
+    var wallpaperMenuForTest: WallpaperMenu? { statusItem?.menu?.items.lazy.compactMap { $0.submenu as? WallpaperMenu }.first }
+    #endif
+
+    /// Picked in the menu bar: right away, as the next video does. What was being changed in the window stays.
+    func showOnDesktop(_ choice: String) {
+        guard let place = Place.all.first else { return }
+        VideoStore.shared.update { settings in
+            settings.set(choice, at: place)
+            if settings.rotationEnabled {
+                // As in the window: a video takes part from now on, a built-in wallpaper stops the turns.
+                if let video = settings.playlist.first(where: { $0.id.uuidString == choice }) {
+                    settings.skipped.remove(video.id)
+                    settings.fillStartTimes()
+                    settings.spreadTurns()
+                } else { settings.rotationEnabled = false }
+            }
+        }
+        windowController.unhide()
+        applySettings()
+        let title = VideoStore.shared.settings.selectedVideo.flatMap { $0.id.uuidString == choice ? $0.title : nil }
+        settingsWindow.setStatus(L("Now playing: %@", title ?? WallpaperTemplates.template(id: String(choice.dropFirst(9))).title))
     }
 
     private func rotate(forward: Bool, automatic: Bool) {

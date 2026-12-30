@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("stress", testStress), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -2219,6 +2219,53 @@ final class SelfTest {
         confirm?.performClick(nil)
         wait(2) { self.saved.playlist.count == before.playlist.count }
         check(saved.playlist.map(\.id) == before.playlist.map(\.id) && !FileManager.default.fileExists(atPath: added.path) && !host.hasChanges, "removed again")
+    }
+
+    /// Pick a wallpaper in the menu bar.
+    private func testMenuBar() {
+        tab(0)
+        let before = saved
+        defer { VideoStore.shared.update { $0 = before }; host.scheduleRefresh(); wait(0.5) }
+        guard let menu = (NSApp.delegate as? AppDelegate)?.wallpaperMenuForTest, let main = Place.all.first else { return check(false, "menu bar: no wallpapers") }
+        func use(_ choice: String) {
+            menu.menuNeedsUpdate(menu)
+            guard let item = menu.items.first(where: { $0.representedObject as? String == choice }) else { return check(false, "menu bar: \(choice) missing") }
+            NSApp.sendAction(item.action!, to: item.target, from: item)
+            wait(0.5)
+            menu.menuNeedsUpdate(menu)
+        }
+        func ticked() -> [String] { menu.items.filter { $0.state == .on }.compactMap { $0.representedObject as? String } }
+        menu.menuNeedsUpdate(menu)
+        let own = before.playlist.filter(\.fileExists)
+        check(menu.items.filter { !$0.isSeparatorItem }.count == own.count + WallpaperTemplates.all.count, "menu bar: all wallpapers (\(menu.items.count))")
+        check(menu.items.allSatisfy { $0.isSeparatorItem || $0.image?.size == NSSize(width: 44, height: 25) }, "menu bar: each with a picture")
+        let sea = WallpaperSettings.Choice.template("calm-sea"), dunes = WallpaperSettings.Choice.template("dunes")
+        use(sea)
+        check(saved.choice(at: main) == sea && ticked() == [sea] && !host.hasChanges && host.picked == sea, "menu bar: a built-in one is on the desktop, the window follows")
+        guard let video = own.last else { return check(false, "menu bar: no video") }
+        VideoStore.shared.update { $0.rotationEnabled = true; $0.skipped = [video.id] }
+        host.reloadFromStore()
+        use(video.id.uuidString)
+        check(saved.choice(at: main) == video.id.uuidString && ticked() == [video.id.uuidString] && saved.rotationEnabled && !saved.skipped.contains(video.id), "menu bar: a video takes part in the turns")
+        // Something not saved in the window stays, also what the lock screen shows.
+        let lock = saved.choice(at: .lock), saver = saved.choice(at: .saver)
+        host.change { $0.clock.isOn.toggle() }
+        let clock = host.draft.clock.isOn
+        use(dunes)
+        check(host.hasChanges && host.draft.clock.isOn == clock && saved.clock.isOn != clock && saved.choice(at: main) == dunes && !saved.rotationEnabled, "menu bar: unsaved changes stay; a built-in one stops the turns")
+        check(saved.choice(at: .lock) == lock && saved.choice(at: .saver) == saver, "menu bar: lock screen and screen saver keep theirs")
+        press("cancel")
+        // Off or hidden: picking one shows it.
+        VideoStore.shared.update { $0.set(nil, at: main) }
+        host.scheduleRefresh()
+        wait(0.5)
+        check(ticked().isEmpty || { menu.menuNeedsUpdate(menu); return ticked().isEmpty }(), "menu bar: nothing ticked while off")
+        use(sea)
+        check(saved.onDesktop && saved.choice(at: main) == sea, "menu bar: turns the desktop on")
+        // Many quick picks: the last one wins.
+        for i in 0..<20 { (NSApp.delegate as? AppDelegate)?.showOnDesktop(i % 2 == 0 ? dunes : video.id.uuidString) }
+        wait(3)
+        check(saved.choice(at: main) == video.id.uuidString, "menu bar: twenty quick picks, the last one stays")
     }
 
     private func testRename(_ item: VideoItem) {
