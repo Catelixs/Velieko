@@ -45,7 +45,9 @@ Four of them follow your clock, from sunrise to starry night. Or let your own vi
 - **Your own videos** as wallpaper: drag them into the window and set the volume, speed, start and end for each video. Remove one with the bin on its picture.
 - **GIFs**: a moving GIF becomes a smooth looping video. One that does not fit your screen is shown whole, on a blurred copy of itself.
 - **Your own photos** with snow, rain, light rays, floating dust, mist or twinkling stars.
+- **The part you want to see**: drag a video or photo in the preview and zoom in. Each screen, the lock screen and the screen saver keep their own.
 - **A clock on your desktop**: digital, with hands or in words, in any font on your Mac (search it by name). Drag the clock and the date to where you want them, or set their exact place with sliders and numbers, and choose the size, thickness, colours, outline, glow and more, or let Velieko surprise you. The weather and your battery can stand next to the date. The digits can stand *behind* the mountains, trees or city in a video with a still camera and a clear sky, and in photos also behind one clear person, animal or thing (macOS 14 or newer). The date, weather and battery can go behind it as well. Not quite right? Click **Adjust…** and paint yourself what stands in front.
+- **Hair and fur** stay soft in photos (macOS 14 or newer). Is a bit missing? Sweep over it with the **Hair** brush under **Adjust…**. This all happens on your Mac; a new photo takes a few seconds, much longer on an Intel Mac.
 - **Find match** (experiment): Velieko looks at the light, colours and calm places of your whole wallpaper, suggests clocks that suit it, and first checks that each one can be read. This happens on your Mac, nothing is sent anywhere.
 - **3D**: the clock and the wallpaper, or the figure and the background of a photo, move apart along with your mouse.
 - **Sixteen live templates**, free to use: Forest Road, Mountain Day, Desert Dunes, Calm Sea and Colour Waves (these four follow your clock, from sunrise to starry night), Aurora, Blue Planet, Sunrise Lake, Waterfall, Grand Canyon, Mountain Cloud, Misty River, Thunderstorm, Lava Lake, The Sun and Black Hole.
@@ -55,8 +57,9 @@ Four of them follow your clock, from sunrise to starry night. Or let your own vi
 - **Quality or battery**: choose Battery, Balanced or Quality, or set the sharpness and frames per second yourself. When your Mac gets hot, Velieko plays lighter by itself.
 - **Your rules**: mute or pause when you use another app, another app plays sound, an app fills the screen, you are on battery or in Low Power Mode, the screen is locked or you are away. You can also set a rule for one particular app, such as a game.
 - **Share** with a code, link or file.
-- **Lives in the menu bar**, not in the Dock.
-- **Updates with one click**, from the menu bar.
+- **Lives in the menu bar**, not in the Dock. You can pick another wallpaper right there.
+- **Search** with ⌘F: wallpapers and settings.
+- **Updates with one click**, from the menu bar or under Settings.
 - **A look of your own**: nine themes, your own colours (or those of your wallpaper), round or straight corners, letters and effects. Or click **Surprise me**.
 - **English and Dutch**, to choose under Settings.
 </details>
@@ -150,6 +153,8 @@ The wallpapers that come with Velieko are not covered by that licence:
 | Black Hole | [NASA's Goddard Space Flight Center/Jeremy Schnittman](https://science.nasa.gov/svs/black-hole-accretion-disk-visualization) | [NASA media, not copyrighted](https://science.nasa.gov/svs/svs-faq) |
 
 Mountain Day, Desert Dunes, Calm Sea and Colour Waves are drawn by Velieko itself and are part of the code.
+
+Hair and fur are found by [BiRefNet_lite-matting](https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting) by Peng Zheng ([MIT licence](Resources/Models/LICENSE-BiRefNet.txt)), converted to Core ML and made smaller.
 
 The weather comes from [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://open-meteo.com/en/licence)), and towns are found with place names from [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 

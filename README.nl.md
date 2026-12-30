@@ -45,7 +45,9 @@ Vier ervan volgen je klok, van zonsopkomst tot sterrennacht. Of laat je eigen vi
 - **Eigen video's** als wallpaper: sleep ze in het venster en stel per video het volume, de snelheid, het begin en het einde in. Weghalen doe je met het prullenbakje op het plaatje.
 - **GIF's**: een bewegende GIF wordt een vloeiende video die rondgaat. Past hij niet bij je scherm, dan zie je hem heel, op een vervaagde kopie van zichzelf.
 - **Eigen foto's** met sneeuw, regen, lichtstralen, zwevend stof, mist of fonkelende sterren.
+- **Het stuk dat jij wilt zien**: sleep een video of foto in het voorbeeld en zoom in. Elk scherm, het lockscreen en de screensaver onthouden hun eigen stand.
 - **Een klok op je bureaublad**: digitaal, met wijzers of in woorden, in elk lettertype van je Mac (zoek het op naam). Sleep de klok en de datum waar je ze wilt, of zet ze precies goed met schuifjes en getallen, en kies de grootte, dikte, kleuren, omlijning, gloed en meer, of laat Velieko je verrassen. Het weer en je batterij kunnen naast de datum staan. De cijfers kunnen *achter* de bergen, bomen of stad staan in een video met een stilstaande camera en een heldere lucht, en in foto's ook achter één duidelijke persoon, dier of ding (macOS 14 of nieuwer). De datum, het weer en de batterij kunnen mee naar achteren. Klopt het niet helemaal? Klik op **Aanpassen…** en teken zelf wat vooraan staat.
+- **Haar en vacht** blijven zacht in foto's (macOS 14 of nieuwer). Mist er een stukje? Veeg er bij **Aanpassen…** overheen met **Haar**. Dit gebeurt allemaal op je Mac; een nieuwe foto duurt een paar seconden, op een Intel-Mac veel langer.
 - **Zoek een match** (experiment): Velieko kijkt naar het licht, de kleuren en de rustige plekken van je hele wallpaper, stelt klokken voor die erbij passen en kijkt eerst of je ze goed kunt lezen. Dat gebeurt op je Mac, er wordt niets verstuurd.
 - **3D**: de klok en de wallpaper, of de figuur en de achtergrond van een foto, schuiven los van elkaar mee met je muis.
 - **Zestien live sjablonen**, vrij te gebruiken: Bosweg, Bergdag, Woestijnduinen, Kalme zee en Kleurgolven (deze vier volgen je klok, van zonsopkomst tot sterrennacht), Poollicht, Blauwe planeet, Bergmeer, Waterval, Grand Canyon, Bergwolk, Mistige rivier, Onweer, Lavameer, De zon en Zwart gat.
@@ -56,8 +58,9 @@ Vier ervan volgen je klok, van zonsopkomst tot sterrennacht. Of laat je eigen vi
 - **Jouw regels**: dempen of pauzeren als je een andere app gebruikt, een andere app geluid maakt, een app het scherm vult, je op batterij werkt of in de energiebesparingsstand, het scherm vergrendeld is of je weg bent. Je kunt ook een regel maken voor één bepaalde app, zoals een game.
 - **Een eigen uiterlijk**: negen thema's, je eigen kleuren (of die van je wallpaper), ronde of rechte hoeken, letters en effecten. Of klik op **Verras me**.
 - **Delen** met een code, link of bestand.
-- **Staat in de menubalk**, niet in het Dock.
-- **Bijwerken met één klik**, vanuit de menubalk.
+- **Staat in de menubalk**, niet in het Dock. Je kunt daar meteen een andere wallpaper kiezen.
+- **Zoeken** met ⌘F: wallpapers en instellingen.
+- **Bijwerken met één klik**, vanuit de menubalk of bij Instellingen.
 - **Engels en Nederlands**, te kiezen bij Instellingen.
 </details>
 
@@ -150,6 +153,8 @@ De meegeleverde wallpapers vallen daar niet onder:
 | Zwart gat | [NASA's Goddard Space Flight Center/Jeremy Schnittman](https://science.nasa.gov/svs/black-hole-accretion-disk-visualization) | [NASA-media, geen auteursrecht](https://science.nasa.gov/svs/svs-faq) |
 
 Bergdag, Woestijnduinen, Kalme zee en Kleurgolven worden door Velieko zelf getekend en horen bij de code.
+
+Haar en vacht worden gevonden door [BiRefNet_lite-matting](https://huggingface.co/ZhengPeng7/BiRefNet_lite-matting) van Peng Zheng ([MIT-licentie](Resources/Models/LICENSE-BiRefNet.txt)), omgezet naar Core ML en kleiner gemaakt.
 
 Het weer komt van [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://open-meteo.com/en/licence)), en plaatsen worden gevonden met plaatsnamen van [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.nl)).
 
