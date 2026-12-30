@@ -54,6 +54,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     /// The window was closed; the app keeps running.
     var onClosed: (() -> Void)?
     private let onRefresh: () -> Void
+    /// The update button under About Velieko was pressed.
+    var onUpdate: () -> Void = {}
 
     private(set) var tab = Tab.wallpaper
     private var tabs: NSSegmentedControl!

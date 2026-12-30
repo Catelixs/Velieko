@@ -13,6 +13,19 @@ enum Updater {
     enum Result { case newer(Release), upToDate, failed }
     private struct Problem: Error { let text: String }
     private static let lastCheckKey = "lastUpdateCheck"
+    /// The newest version seen, so a restart does not hide it until tomorrow.
+    private static let newestKey = "newestVersion"
+
+    /// What is known about a new version; the menu bar and Settings › About Velieko show the same.
+    enum State: Equatable { case unknown, checking, upToDate, failed, newer(Release), installing(Release) }
+    static private(set) var state = State.unknown {
+        didSet { if state != oldValue { NotificationCenter.default.post(name: stateChanged, object: nil) } }
+    }
+    static let stateChanged = Notification.Name("VeliekoUpdateState")
+    /// Everyone who asked while the question to GitHub is under way: one question, one answer.
+    private static var waiting: [(Result) -> Void] = []
+
+    static func installing(_ release: Release, _ isBusy: Bool) { state = isBusy ? .installing(release) : .newer(release) }
 
     private static var latest: URL {
         #if DEBUG
@@ -25,22 +38,45 @@ enum Updater {
 
     static func checkDaily(_ completion: @escaping (Release) -> Void) {
         let last = UserDefaults.standard.object(forKey: lastCheckKey) as? Date ?? .distantPast
+        let forgotten = state == .unknown && UserDefaults.standard.string(forKey: newestKey).map { isNewer($0, than: AppInfo.version) } == true
         // Offline it waits; it is asked again once the Mac is online.
         guard VideoStore.shared.settings.checkForUpdates, Bundle.main.bundleIdentifier == AppInfo.bundleID, NuvikoOnline.shared.isOnline,
-              Date().timeIntervalSince(last) > 86_400 || Date() < last else { return }
-        check { if case let .newer(release) = $0 { completion(release) } }
+              Date().timeIntervalSince(last) > 86_400 || Date() < last || forgotten else { return }
+        check(quietly: true) { if case let .newer(release) = $0 { completion(release) } }
     }
 
-    static func check(_ completion: @escaping (Result) -> Void) {
+    /// On the main thread. `quietly`: nobody asked, so a failure is not shown.
+    static func check(quietly: Bool = false, _ completion: @escaping (Result) -> Void) {
+        // While a new version is being installed there is nothing to ask.
+        if case .installing = state { return }
+        waiting.append(completion)
+        guard waiting.count == 1 else {
+            if !quietly { state = .checking }
+            return
+        }
+        let before = state
+        if !quietly { state = .checking }
         var request = URLRequest(url: latest, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Velieko", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { data, response, _ in
             let release = (response as? HTTPURLResponse)?.statusCode == 200 ? data.flatMap(release) : nil
             DispatchQueue.main.async {
-                guard let release else { return completion(.failed) }
-                UserDefaults.standard.set(Date(), forKey: lastCheckKey)
-                completion(isNewer(release.version, than: AppInfo.version) ? .newer(release) : .upToDate)
+                let result: Result
+                if let release {
+                    UserDefaults.standard.set(Date(), forKey: lastCheckKey)
+                    UserDefaults.standard.set(release.version, forKey: newestKey)
+                    result = isNewer(release.version, than: AppInfo.version) ? .newer(release) : .upToDate
+                } else { result = .failed }
+                switch result {
+                case let .newer(release): state = .newer(release)
+                case .upToDate: state = .upToDate
+                // A new version that was already found stays on offer.
+                case .failed: if case .newer = before { state = before } else if state == .checking { state = .failed }
+                }
+                let all = waiting
+                waiting = []
+                all.forEach { $0(result) }
             }
         }.resume()
     }

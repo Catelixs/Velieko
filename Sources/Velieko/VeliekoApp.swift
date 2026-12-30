@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         windowController = DesktopWindowController()
         settingsWindow = SettingsWindowController(onRefresh: { [weak self] in self?.applySettings() })
+        settingsWindow.onUpdate = { [weak self] in self?.updateFromSettings() }
         settingsWindow.onWallpaperChosen = { [weak self] in
             self?.stillLockFor = nil // saved again: the moving lock screen gets another try
             self?.windowController.unhide()
@@ -582,9 +583,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The button under Settings › About Velieko: the answer appears next to it, without a pop-up.
+    private func updateFromSettings() {
+        guard !isUpdating else { return }
+        guard case let .newer(release) = Updater.state else {
+            Updater.check { [weak self] in if case let .newer(release) = $0 { self?.showUpdate(release) } }
+            return
+        }
+        guard Updater.canInstall else { NSWorkspace.shared.open(AppInfo.releasesPage); return }
+        settingsWindow.confirmChanges { [weak self] in self?.install(release) }
+    }
+
     private func install(_ release: Updater.Release) {
         guard !isUpdating else { return }
         isUpdating = true
+        Updater.installing(release, true)
         settingsWindow.setStatus(L("Downloading the new version…"))
         Task.detached(priority: .userInitiated) { [weak self] in
             var worked = true
@@ -592,13 +605,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSLog("Update failed: %@", "\(error)")
                 worked = false
             }
-            await self?.installed(worked)
+            await self?.installed(worked, release)
         }
     }
 
-    @MainActor private func installed(_ worked: Bool) {
+    @MainActor private func installed(_ worked: Bool, _ release: Updater.Release) {
         isUpdating = false
         guard worked else {
+            Updater.installing(release, false)
             settingsWindow.setStatus(L("The update did not work; you can download it yourself."))
             NSWorkspace.shared.open(AppInfo.releasesPage)
             return

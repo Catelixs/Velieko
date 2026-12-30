@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Options of the app itself; these apply right away.
@@ -9,9 +10,12 @@ final class SettingsTab: NSView {
     private static let idleMinutes = [1, 2, 5, 10, 20, 30, 60, 0]
     private var store: VideoStore { .shared }
 
+    private let updateRow = UpdateRow()
+
     init(host: SettingsWindowController) {
         self.host = host
         super.init(frame: .zero)
+        updateRow.onPress = { [weak host] in host?.onUpdate() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -128,7 +132,8 @@ final class SettingsTab: NSView {
         let coffee = NSHostingView(rootView: CoffeeButton(dutch: store.settings.language.code == "nl"))
         coffee.identifier = NSUserInterfaceItemIdentifier("coffeeButton")
         coffee.setContentHuggingPriority(.required, for: .horizontal)
-        return [Form.row(L("Version %@", AppInfo.version), coffee)]
+        updateRow.refresh()
+        return [Form.row(L("Version %@", AppInfo.version), coffee), updateRow, OfflineBar(.updates)]
     }
 
     private func generalRows(_ s: WallpaperSettings) -> [NSView] {
@@ -156,5 +161,62 @@ final class SettingsTab: NSView {
                 self?.apply { $0.muted = control.state == .on }
             }
         ]
+    }
+}
+
+/// Whether there is a new version, with one button: look, or update. It changes by itself, so the page
+/// around it does not have to be made again.
+final class UpdateRow: NSStackView {
+    var onPress: () -> Void = {}
+    private let label = Form.text(""), note = Form.note("")
+    private lazy var button = Form.button("update", "") { [weak self] _ in self?.onPress() }
+    private var watches: [AnyCancellable] = []
+
+    init() {
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = 4
+        label.identifier = NSUserInterfaceItemIdentifier("updateState")
+        let row = Form.row([label, Form.spacer(), button])
+        [row, note].forEach {
+            addArrangedSubview($0)
+            $0.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+        }
+        watches = [
+            NotificationCenter.default.publisher(for: Updater.stateChanged).sink { [weak self] _ in self?.refresh() },
+            NuvikoOnline.shared.$isOnline.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.refresh() }
+        ]
+        refresh()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func refresh() {
+        let state: String, title: String
+        var detail = "", isNew = false, isBusy = false
+        switch Updater.state {
+        case .unknown: (state, title) = (L("Is there a new version?"), L("Check for updates"))
+        case .checking: (state, title, isBusy) = (L("Looking for a new version…"), L("Check for updates"), true)
+        case .upToDate: (state, title) = (L("You have the latest version"), L("Check for updates"))
+        case .failed:
+            (state, title) = (L("Could not check for updates"), L("Try again"))
+            detail = L("Check your internet connection and try again later.")
+        case .newer(let release):
+            isNew = true
+            state = L("Velieko %@ is available", release.version)
+            title = Updater.canInstall ? L("Update now") : L("Go to download")
+            detail = Updater.canInstall ? L("Velieko restarts for a moment; your wallpapers and settings are kept.")
+                : L("Download the new version and drag it to Applications; your settings are kept.")
+        case .installing: (state, title, isNew, isBusy) = (L("Downloading the new version…"), L("Update now"), true, true)
+        }
+        label.stringValue = state
+        label.font = Look.font(13, isNew ? .semibold : .regular)
+        button.title = title
+        button.font = Look.font(13)
+        button.isEnabled = !isBusy && NuvikoOnline.shared.isOnline
+        note.stringValue = detail
+        note.font = Look.font(11)
+        note.isHidden = detail.isEmpty
     }
 }

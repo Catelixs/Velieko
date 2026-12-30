@@ -1990,6 +1990,42 @@ final class SelfTest {
         press("more")
     }
 
+    /// The update button under About, with an answer made here instead of the one of GitHub.
+    private func testUpdateButton() {
+        URLProtocol.registerClass(UpdateAnswer.self)
+        defer { URLProtocol.unregisterClass(UpdateAnswer.self) }
+        var text: String { control("updateState", NSTextField.self)?.stringValue ?? "" }
+        func ask(_ version: String?, _ wanted: String) {
+            UpdateAnswer.version = version
+            UpdateAnswer.asked = 0
+            press("update")
+            check(control("update", NSButton.self)?.isEnabled == false && text == L("Looking for a new version…"), "update button: says it is looking (\(text))")
+            // Pressed again, also from elsewhere, while it looks: still one question.
+            for _ in 0..<5 { Updater.check { _ in } }
+            wait(5) { Updater.state != .checking }
+            check(text == wanted && UpdateAnswer.asked == 1, "update button: \(wanted) (\(text), asked \(UpdateAnswer.asked)x)")
+        }
+        guard Updater.state == .unknown else { return check(false, "update button: starts without an answer (\(Updater.state))") }
+        ask(nil, L("Could not check for updates"))
+        ask(AppInfo.version, L("You have the latest version"))
+        ask("99.0", L("Velieko %@ is available", "99.0"))
+        check(control("update", NSButton.self)?.title == (Updater.canInstall ? L("Update now") : L("Go to download")), "update button: offers the new version")
+        let row = window.contentView?.all(UpdateRow.self).first, label = control("updateState", NSTextField.self)
+        check((row?.frame.width ?? 0) > 400 && label.map { $0.frame.width >= $0.intrinsicContentSize.width - 1 } == true, "update button: the page is wide and the text has room (\(row?.frame.width ?? 0))")
+        // A later question that fails does not take the offer away.
+        UpdateAnswer.version = nil
+        var answered = false
+        Updater.check(quietly: true) { _ in answered = true }
+        wait(5) { answered }
+        check(answered && text == L("Velieko %@ is available", "99.0"), "update button: the offer stays after a failed look")
+        if case let .newer(release) = Updater.state {
+            Updater.installing(release, true)
+            check(control("update", NSButton.self)?.isEnabled == false && text == L("Downloading the new version…"), "update button: busy while installing")
+            Updater.installing(release, false)
+            check(control("update", NSButton.self)?.isEnabled == true, "update button: back after a failed install")
+        }
+    }
+
     private func testSettings() {
         // The family's coffee link: always under About, and in the footer only while nothing waits to be saved.
         // Never clicked here: it opens a web page.
@@ -2001,6 +2037,7 @@ final class SelfTest {
         check(!host.hasChanges && (control("coffeeNote", NSView.self) != nil) == coffeeShown, "coffee link back after cancel (\(coffeeShown))")
         tab(2)
         check(control("coffeeButton", NSView.self) != nil, "coffee button under About")
+        testUpdateButton()
         press("more")
         for situation in Situation.allCases {
             let before = saved[situation]
@@ -2793,5 +2830,26 @@ final class SelfTest {
         }
         check(!host.hasChanges, "changes dropped")
     }
+}
+
+/// Answers instead of api.github.com, so the test sends nothing.
+private final class UpdateAnswer: URLProtocol {
+    static var version: String?
+    static var asked = 0
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "api.github.com" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+            Self.asked += 1
+            let answer = Self.version.map { version -> [String: Any] in
+                ["tag_name": "v\(version)", "assets": [["name": "Velieko.dmg", "digest": "sha256:" + String(repeating: "a", count: 64),
+                    "browser_download_url": "https://github.com/\(AppInfo.repository)/releases/download/v\(version)/Velieko.dmg"]]]
+            }
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: answer == nil ? 500 : 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            if let answer { client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: answer)) }
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+    override func stopLoading() {}
 }
 #endif
