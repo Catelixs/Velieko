@@ -20,6 +20,8 @@ enum Cutout {
     /// How much of each place is in front, rows from the top; nil when the model can't work here. Slow: not on the main thread.
     /// `figure`: what macOS found, at any size, nil when it found nothing.
     static func mask(_ photo: CGImage, figure: () -> CGImage?) -> [UInt8]? {
+        // Not tried on macOS 13, where photos had no figure before either: there everything stays as it was.
+        guard #available(macOS 14, *) else { return nil }
         guard let hair = autoreleasepool(invoking: { look(at: photo) }) else { return nil }
         return join(hair, figure().flatMap { gray($0) })
     }
