@@ -1913,6 +1913,7 @@ final class SelfTest {
     }
 
     private func testDepth() {
+        check(Cutout.Finder.hasRoom(nil) && Cutout.Finder.hasRoom(5_000_000_000) && !Cutout.Finder.hasRoom(0) && !Cutout.Finder.hasRoom(300_000_000), "depth: no hair model on a full disk, it would take 5 GB of memory")
         tab(0)
         testCutout()
         testSky()

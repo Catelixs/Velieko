@@ -34,7 +34,17 @@ enum Cutout {
     final class Finder {
         private let model: MLModel
 
+        /// macOS keeps about 180 MB of preparations for the model. When those do not fit on the disk it does without,
+        /// but then takes 5 GB of memory: better the plain cut-out of macOS.
+        static func hasRoom(_ free: Int64?) -> Bool { free.map { $0 > 700_000_000 } ?? true }
+        private static var free: Int64? {
+            let facts = try? FileManager.default.homeDirectoryForCurrentUser.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey])
+            guard let now = facts?.volumeAvailableCapacity else { return nil }
+            return max(Int64(now), facts?.volumeAvailableCapacityForImportantUsage ?? 0)
+        }
+
         init?() {
+            guard Self.hasRoom(Self.free) else { return nil }
             guard let package = TemplateImages.file("Cutout.mlpackage", in: "Models"), let compiled = try? MLModel.compileModel(at: package) else { return nil }
             defer { try? FileManager.default.removeItem(at: compiled) }
             let how = MLModelConfiguration()
