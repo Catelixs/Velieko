@@ -70,6 +70,7 @@ enum SearchIndex {
             // Settings
             hit(.settings, "language", L("Language"), "globe", ["English", "Nederlands", "Language", "Taal"]),
             hit(.settings, "launchAtLogin", L("Open when I log in"), "power", [L("Start up")]),
+            hit(.settings, "menuIcon", L("Icon in the menu bar"), "menubar.rectangle", ["menu bar", "menubar", "menubalk"]),
             hit(.settings, "updates", L("Tell me about new versions"), "bell"),
             hit(.settings, "mute", L("Mute all wallpapers"), "speaker.slash", [L("Sound")]),
             hit(.settings, "liveLockScreen", L("Moving lock screen (experimental)"), "lock"),
@@ -82,7 +83,8 @@ enum SearchIndex {
         } + [
             hit(.settings, "addApp", L("Rules for an app"), "app.badge", [L("Pause")]),
             hit(.settings, "shortcuts", L("Shortcuts"), "keyboard", [L("Pause or resume"), L("Next video")]),
-            hit(.settings, "update", L("Check for updates"), "arrow.down.circle", [L("Version"), L("About Velieko")])
+            hit(.settings, "update", L("Check for updates"), "arrow.down.circle", [L("Version"), L("About Velieko")]),
+            hit(.settings, "quit", L("Quit Velieko"), "xmark.circle", ["Exit", "Stoppen", "Afsluiten"])
         ]
     }
 

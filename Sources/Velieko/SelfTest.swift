@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("stress", testStress), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -2565,6 +2565,49 @@ final class SelfTest {
     }
 
     /// Pick a wallpaper in the menu bar.
+    /// "Icon in the menu bar" off: gone right away, never back by itself, and nothing you can then not reach any more.
+    private func testMenuIcon() {
+        tab(2)
+        guard let app = NSApp.delegate as? AppDelegate else { return check(false, "menu icon: no app") }
+        let before = saved
+        defer { VideoStore.shared.update { $0 = before }; host.scheduleRefresh(); wait(0.5) }
+        func written() -> Bool? {
+            (try? Data(contentsOf: VideoStore.fileURL)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }?.showsMenuIcon
+        }
+        check((try? JSONDecoder().decode(WallpaperSettings.self, from: Data("{}".utf8)))?.showsMenuIcon == true
+            && (try? JSONDecoder().decode(WallpaperSettings.self, from: Data(#"{"showsMenuIcon":"no"}"#.utf8)))?.showsMenuIcon == true, "menu icon: there for who already has Velieko")
+        check(saved.showsMenuIcon && app.menuIconForTest?.button != nil, "menu icon: there")
+        app.hideForTest()
+        flip("menuIcon")
+        wait(1) { app.menuIconForTest == nil }
+        check(!saved.showsMenuIcon && app.menuIconForTest == nil, "menu icon: gone right away")
+        check(app.isShownForTest, "menu icon: a hidden wallpaper comes back, no menu to do that")
+        wait(3) { written() == false }
+        check(written() == false, "menu icon: stays off after a restart")
+        app.languageChangedForTest()
+        host.scheduleRefresh()
+        wait(0.5)
+        check(app.menuIconForTest == nil, "menu icon: another language does not bring it back")
+        check(control("quit", NSButton.self)?.isEnabled == true, "menu icon: quit is in the window")
+        // The first time the window closes there is nothing to point at; opening Velieko again shows the window.
+        let told = UserDefaults.standard.object(forKey: "toldAboutMenuBar")
+        UserDefaults.standard.removeObject(forKey: "toldAboutMenuBar")
+        window.performClose(nil)
+        wait(1) { !self.window.isVisible }
+        check(!window.isVisible && !UserDefaults.standard.bool(forKey: "toldAboutMenuBar"), "menu icon: no tip that points at nothing")
+        UserDefaults.standard.set(told, forKey: "toldAboutMenuBar")
+        _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        wait(1) { self.window.isVisible }
+        check(window.isVisible, "menu icon: opening Velieko again shows the window")
+        for words in ["menubalk", "menu bar", "MENUBAR"] {
+            check(SearchIndex.hits(words, in: saved).contains { if case .option(_, id: "menuIcon", _) = $0.jump { return true }; return false }, "menu icon: found with \(words)")
+        }
+        tab(2)
+        for _ in 0..<21 { flip("menuIcon") }
+        wait(1) { app.menuIconForTest != nil }
+        check(saved.showsMenuIcon && app.menuIconForTest?.menu?.items.isEmpty == false && app.wallpaperMenuForTest != nil, "menu icon: back after 21 quick clicks, with its menu")
+    }
+
     private func testMenuBar() {
         tab(0)
         let before = saved

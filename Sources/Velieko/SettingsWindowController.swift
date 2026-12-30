@@ -456,7 +456,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         } else if !defaults.bool(forKey: Self.shortcutTipKey) {
             // Once: the quick keys, for who wants to switch without opening this window.
             defaults.set(true, forKey: Self.shortcutTipKey)
-            setStatus(L("Saved. Tip: %@ pauses, %@ shows the next video, also from the menu bar.", HotKeyCenter.pauseShortcut, HotKeyCenter.nextShortcut))
+            let keys = (HotKeyCenter.pauseShortcut, HotKeyCenter.nextShortcut)
+            setStatus(store.settings.showsMenuIcon ? L("Saved. Tip: %@ pauses, %@ shows the next video, also from the menu bar.", keys.0, keys.1)
+                      : L("Saved. Tip: %@ pauses, %@ shows the next video.", keys.0, keys.1))
         } else {
             setStatus(L("Saved"))
         }

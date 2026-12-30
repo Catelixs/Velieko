@@ -421,6 +421,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Made again when the language changes.
     private func setupMenus() {
         NSApp.mainMenu = mainMenu()
+        setupStatusItem()
+    }
+
+    /// The icon in the menu bar, or none when it is turned off under Settings.
+    private func setupStatusItem() {
+        guard VideoStore.shared.settings.showsMenuIcon else {
+            guard let item = statusItem else { return }
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+            // Hidden from that menu: nothing would be left to show it again.
+            if !windowController.isVisible { windowController.show() }
+            return
+        }
         let item = statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Self.waveTemplateIcon()
         item.button?.image?.isTemplate = true
@@ -435,7 +448,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The first time the window closes: where Velieko is now. Without a Dock icon
-    /// someone new could think it stopped.
+    /// someone new could think it stopped. Without the icon there is nothing to point at;
+    /// who turned it off has read how to come back.
     private func tellAboutMenuBar() {
         let key = "toldAboutMenuBar"
         guard !UserDefaults.standard.bool(forKey: key), let button = statusItem?.button, button.window != nil else { return }
@@ -708,6 +722,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         PauseController.shared.refresh()
         VideoOptimizer.shared.cleanUp(videos: s.playlist.filter { !$0.isPhoto } + WallpaperTemplates.all.compactMap(\.video), qualities: [s.quality, PauseController.shared.quality, Quality.Profile.battery.quality])
         settingsWindow.reloadFromStore()
+        if s.showsMenuIcon != (statusItem != nil) { setupStatusItem() }
         updateStatusMenuItem()
         MainActor.assumeIsolated { VeliekoLink.wallpaperChanged() }
     }
@@ -851,6 +866,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     #if DEBUG
+    var menuIconForTest: NSStatusItem? { statusItem }
+    func languageChangedForTest() { setupMenus() }
+    func hideForTest() { windowController.toggle() }
+    var isShownForTest: Bool { windowController.isVisible && windowController.areWindowsShownForTest }
     var wallpaperMenuForTest: WallpaperMenu? { statusItem?.menu?.items.lazy.compactMap { $0.submenu as? WallpaperMenu }.first }
     #endif
 

@@ -358,6 +358,8 @@ struct WallpaperSettings: Codable {
     var useAsScreenSaver: Bool = false
 
     var checkForUpdates: Bool = true
+    /// Without it, opening Velieko again shows the window.
+    var showsMenuIcon: Bool = true
 
     // Settings window: how much UI to show and which appearance/theme to use
     var language: AppLanguage = .english
@@ -536,7 +538,7 @@ struct WallpaperSettings: Codable {
         case reactions, quality
         // Until 0.7 there was only pause or no pause
         case pauseOnBattery, pauseOnFullscreen, pauseOnLock, pauseWhenIdle
-        case liveLockScreen, useAsScreenSaver, checkForUpdates
+        case liveLockScreen, useAsScreenSaver, checkForUpdates, showsMenuIcon
         case templateID, language, uiAppearance, uiTheme, uiLook, clock
         // Legacy single-video keys
         case videoPath, trimStart, trimEnd
@@ -569,6 +571,7 @@ struct WallpaperSettings: Codable {
         try c.encode(liveLockScreen, forKey: .liveLockScreen)
         try c.encode(useAsScreenSaver, forKey: .useAsScreenSaver)
         try c.encode(checkForUpdates, forKey: .checkForUpdates)
+        try c.encode(showsMenuIcon, forKey: .showsMenuIcon)
         try c.encode(templateID, forKey: .templateID)
         try c.encode(language, forKey: .language)
         try c.encode(uiAppearance, forKey: .uiAppearance)
@@ -636,6 +639,7 @@ struct WallpaperSettings: Codable {
         liveLockScreen = (try? c.decodeIfPresent(Bool.self, forKey: .liveLockScreen)) ?? true
         useAsScreenSaver = (try? c.decodeIfPresent(Bool.self, forKey: .useAsScreenSaver)) ?? false
         checkForUpdates = (try? c.decodeIfPresent(Bool.self, forKey: .checkForUpdates)) ?? true
+        showsMenuIcon = (try? c.decodeIfPresent(Bool.self, forKey: .showsMenuIcon)) ?? true
 
         let storedTemplate = (try? c.decodeIfPresent(String.self, forKey: .templateID)) ?? WallpaperTemplates.defaultID
         templateID = WallpaperTemplates.template(id: storedTemplate).id

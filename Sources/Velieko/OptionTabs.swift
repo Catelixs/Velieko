@@ -21,7 +21,7 @@ final class SettingsTab: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private func key(_ s: WallpaperSettings) -> String {
-        "\(s.muted)|\(s.checkForUpdates)|\(LaunchAtLogin.isEnabled)|\(Situation.allCases.map { s[$0].rawValue })|\(s.quality)|\(s.appRules)|\(s.liveLockScreen)|\(ScreenSaverSettings.idleSeconds)|\(showsMore)"
+        "\(s.muted)|\(s.checkForUpdates)|\(s.showsMenuIcon)|\(LaunchAtLogin.isEnabled)|\(Situation.allCases.map { s[$0].rawValue })|\(s.quality)|\(s.appRules)|\(s.liveLockScreen)|\(ScreenSaverSettings.idleSeconds)|\(showsMore)"
     }
 
     /// For a search result that is under "More options".
@@ -145,7 +145,9 @@ final class SettingsTab: NSView {
         coffee.identifier = NSUserInterfaceItemIdentifier("coffeeButton")
         coffee.setContentHuggingPriority(.required, for: .horizontal)
         updateRow.refresh()
-        return [Form.row(L("Version %@", AppInfo.version), coffee), updateRow, OfflineBar(.updates)]
+        return [Form.row(L("Version %@", AppInfo.version), coffee), updateRow, OfflineBar(.updates),
+                // Also here: without the icon in the menu bar there is no menu to quit from.
+                Form.row(L("Closing this window keeps your wallpaper playing"), Form.button("quit", L("Quit Velieko")) { _ in NSApp.terminate(nil) })]
     }
 
     private func generalRows(_ s: WallpaperSettings) -> [NSView] {
@@ -166,6 +168,10 @@ final class SettingsTab: NSView {
                 LaunchAtLogin.setEnabled(control.state == .on)
                 control.state = LaunchAtLogin.isEnabled ? .on : .off
             },
+            Form.toggle("menuIcon", L("Icon in the menu bar"), s.showsMenuIcon) { [weak self] control in
+                self?.apply { $0.showsMenuIcon = control.state == .on }
+            },
+            Form.note(L("Without it, open Velieko again to get to this window.")),
             Form.toggle("updates", L("Tell me about new versions"), s.checkForUpdates) { [weak self] control in
                 self?.apply { $0.checkForUpdates = control.state == .on }
             },

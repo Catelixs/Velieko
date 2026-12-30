@@ -14,7 +14,7 @@ final class DesktopWindowController {
     static var switchedForTest: (() -> Void)?
     #endif
     static let leavingID = NSUserInterfaceItemIdentifier("VeliekoLeaving")
-    private var isVisible = true
+    private(set) var isVisible = true
     private var lastSignature: String?
     private var onProblem: ((String?) -> Void)?
     /// The preview in the window is making sound: keep the desktop quiet meanwhile.
@@ -67,6 +67,10 @@ final class DesktopWindowController {
 
     /// Picking a wallpaper always makes it visible again after "verberg".
     func unhide() { isVisible = true }
+
+    #if DEBUG
+    var areWindowsShownForTest: Bool { !windows.isEmpty && windows.allSatisfy(\.isVisible) }
+    #endif
 
     func toggle() {
         if isVisible {
