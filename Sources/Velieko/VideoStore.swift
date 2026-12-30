@@ -479,14 +479,18 @@ struct WallpaperSettings: Codable {
     var lockContent: Content { fitted(content(of: lockWallpaper) ?? mainScreenContent, choice(at: .lock), at: .lock) }
     var saverContent: Content { fitted(content(of: saverWallpaper) ?? mainScreenContent, choice(at: .saver), at: .saver) }
 
+    /// To compare two long lists without searching the whole list for each video.
+    private var byID: [UUID: VideoItem] { Dictionary(playlist.map { ($0.id, $0) }) { first, _ in first } }
+
     // MARK: - Preview first, then save
 
     /// Copies everything that is chosen with a preview and the Save button.
     /// Videos added or removed in the meantime stay added or removed.
     mutating func takeWallpaper(from other: WallpaperSettings) {
         clock = other.clock
+        let others = other.byID
         for index in playlist.indices {
-            if let edited = other.playlist.first(where: { $0.id == playlist[index].id }) { playlist[index] = edited }
+            if let edited = others[playlist[index].id] { playlist[index] = edited }
         }
         let videoExists = other.mode == .animated || playlist.contains { $0.id == other.selectedVideo?.id }
         if videoExists {
@@ -519,9 +523,8 @@ struct WallpaperSettings: Codable {
             [s.mode == .video ? "\(s.rotationEnabled)|\(s.rotationIntervalMinutes)|\(s.rotationShuffle)|\(s.rotationEveryScreen)|\(s.rotationByDayPart)|\(s.rotationAtTimes)|\(s.skipped.map(\.uuidString).sorted())" : nil] + places.map(s.choice)
         }
         guard shown(self) == shown(other), fits == other.fits, clock == other.clock || (!clock.isOn && !other.clock.isOn) else { return false }
-        return playlist.allSatisfy { item in
-            other.playlist.first { $0.id == item.id }.map { $0 == item } ?? true
-        }
+        let others = other.byID
+        return playlist.allSatisfy { item in others[item.id].map { $0 == item } ?? true }
     }
 
     enum CodingKeys: String, CodingKey {

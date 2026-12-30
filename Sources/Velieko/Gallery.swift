@@ -66,6 +66,8 @@ final class WallpaperCardView: NSView {
     /// Whether it takes turns on the desktop; nil while nothing does.
     var takesTurns: Bool? {
         didSet {
+            // Set for every card at each refresh: finding the picture again costs much with many wallpapers.
+            guard takesTurns != oldValue else { return }
             tick.isHidden = takesTurns == nil
             tick.image = NSImage(systemSymbolName: takesTurns == true ? "checkmark.circle.fill" : "circle", accessibilityDescription: nil)
             picture.alphaValue = takesTurns == false ? 0.45 : 1

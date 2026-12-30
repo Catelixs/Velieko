@@ -81,11 +81,13 @@ final class VideoOptimizer {
     }
 
     /// The name changes with the video and the quality.
-    private func target(for source: URL, _ quality: Quality) -> URL? {
-        guard let info = try? FileManager.default.attributesOfItem(atPath: source.path), let bytes = info[.size] as? Int else { return nil }
+    private func target(for source: URL, _ quality: Quality) -> URL? { targets(for: source, [quality]).first }
+
+    private func targets(for source: URL, _ qualities: [Quality]) -> [URL] {
+        guard let info = try? FileManager.default.attributesOfItem(atPath: source.path), let bytes = info[.size] as? Int else { return [] }
         let changed = Int((info[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)
         let hash = StaticWallpaperRenderer.stableHash("\(source.lastPathComponent)|\(bytes)|\(changed)")
-        return directory.appendingPathComponent("\(hash)-\(quality.height)-\(quality.fps).mp4")
+        return qualities.map { directory.appendingPathComponent("\(hash)-\($0.height)-\($0.fps).mp4") }
     }
 
     /// `key`: the path exactly as the video has it, so it is asked only once, also when it is written another way.
@@ -153,11 +155,11 @@ final class VideoOptimizer {
 
     /// Removes copies that belong to no video or to a quality no longer used.
     func cleanUp(videos: [VideoItem], qualities: [Quality]) {
-        let keep = Set(videos.flatMap { video in
-            qualities.compactMap { target(for: URL(fileURLWithPath: video.path), $0)?.lastPathComponent }
-        })
-        for file in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        where !keep.contains(file.lastPathComponent) && !(busy.map { file.lastPathComponent.hasSuffix($0.lastPathComponent) } ?? false) {
+        // Asked at every switch of wallpaper: without copies there is nothing to look up.
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        guard !files.isEmpty else { return }
+        let keep = Set(videos.flatMap { targets(for: URL(fileURLWithPath: $0.path), qualities).map(\.lastPathComponent) })
+        for file in files where !keep.contains(file.lastPathComponent) && !(busy.map { file.lastPathComponent.hasSuffix($0.lastPathComponent) } ?? false) {
             try? FileManager.default.removeItem(at: file)
         }
     }
