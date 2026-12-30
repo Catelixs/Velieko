@@ -110,18 +110,20 @@ enum StaticWallpaperRenderer {
     static func render(settings: WallpaperSettings, completion: @escaping (URL?) -> Void) {
         let content = settings.lockContent
         let video = content.movie, drawn = content.drawn, part = DayPart.now
-        let key: String
+        let fit = content.canFit ? content.fit : WallpaperFit(), shape = WallpaperFit.systemShape
+        var key: String
         if let video {
             key = "video|\(video.path)|\(stamp(video.path))|\(video.trimStart)"
         } else {
             let light = drawn.livesThroughDay ? part.rawValue : "off"
             key = "animated|renderer=4|\(drawn.id)|\(drawn.animation.rawValue)|\(drawn.amount)|\(light)"
         }
+        if !fit.isStandard { key += fit.key + String(format: "|%.3f", shape) }
         let name = "lockscreen-\(stableHash(key)).png"
         let out = directory.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: out.path) { return completion(out) }
 
-        let size = NSSize(width: 2560, height: 1440)
+        let size = fit.systemSize(NSSize(width: 2560, height: 1440))
         let save: (CGImage?) -> Void = { image in
             DispatchQueue.global(qos: .userInitiated).async {
                 let png = image.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
@@ -136,7 +138,7 @@ enum StaticWallpaperRenderer {
             let time = CMTime(seconds: max(video.trimStart, 0), preferredTimescale: 600)
             generator.generateCGImagesAsynchronously(forTimes: [NSValue(time: time)]) { _, image, _, _, _ in
                 _ = generator // keep it alive until the frame is ready
-                save(image)
+                save(image.map { fit.cut($0, for: shape) })
             }
         } else {
             let view = WallpaperView(frame: NSRect(origin: .zero, size: size), template: drawn)

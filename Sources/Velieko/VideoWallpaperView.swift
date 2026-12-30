@@ -4,7 +4,7 @@ import QuartzCore
 
 /// Plays a video file as the wallpaper, with trim/mute/speed settings
 /// and pause support for the smart-pause rules.
-final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
+final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper, FittingWallpaper {
     let clock = ClockFace()
     private let player = AVQueuePlayer()
     private let playerLayer = AVPlayerLayer()
@@ -21,6 +21,10 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     var onFailed: (() -> Void)?
     private var hasFailed = false
     private var statusObservers: [NSKeyValueObservation] = []
+
+    /// Which part of the video is in view.
+    var fit: WallpaperFit { didSet { if fit != oldValue { needsLayout = true } } }
+    private(set) var pictureShape: CGFloat? { didSet { if !fit.isStandard { needsLayout = true } } }
 
     private let fileURL: URL
     /// The video as it was added: a lighter copy has the same sky.
@@ -39,8 +43,10 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         muted: Bool,
         volume: Double,
         speed: Double,
+        fit: WallpaperFit = WallpaperFit(),
         frame frameRect: NSRect
     ) {
+        self.fit = fit
         self.fileURL = fileURL
         self.original = original ?? fileURL
         self.trimStart = trimStart
@@ -85,9 +91,10 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         // Not `frame`: these can be a little larger and moved.
-        for layer in [playerLayer, stage, skyLayer, clockHolder, dateHolder] {
-            layer.bounds = bounds
-            layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        let picture = fit.isStandard ? bounds : pictureShape.map { fit.frame(of: $0, in: bounds) } ?? bounds
+        for (layer, frame) in [(playerLayer, picture), (stage, bounds), (skyLayer, picture), (clockHolder, bounds), (dateHolder, bounds)] {
+            layer.bounds = CGRect(origin: .zero, size: frame.size)
+            layer.position = CGPoint(x: frame.midX, y: frame.midY)
         }
         playerLayer.videoGravity = .resizeAspectFill
         CATransaction.commit()
@@ -272,8 +279,14 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         Task { [weak self] in
             let asset = item.asset
             let duration = (try? await asset.load(.duration)).map(CMTimeGetSeconds)
-            let picture = try? await asset.loadTracks(withMediaType: .video).first?.load(.timeRange)
-            DispatchQueue.main.async { self?.startLooper(with: item, durationSeconds: duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }, picture: picture) }
+            let track = try? await asset.loadTracks(withMediaType: .video).first
+            let picture = try? await track?.load(.timeRange)
+            // A video of a phone lies on its side, with a note to turn it.
+            let size = (try? await track?.load(.naturalSize, .preferredTransform)).map { CGRect(origin: .zero, size: $0.0).applying($0.1).size }
+            DispatchQueue.main.async {
+                if let size, size.width != 0, size.height != 0 { self?.pictureShape = abs(size.width / size.height) }
+                self?.startLooper(with: item, durationSeconds: duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }, picture: picture)
+            }
         }
     }
 

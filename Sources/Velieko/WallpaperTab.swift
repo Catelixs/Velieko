@@ -9,6 +9,7 @@ final class WallpaperTab: NSView {
     private let gallery = GalleryView()
     private let options = NSView()
     private let listenButton = NSButton()
+    private let fitBar = FitBar()
     private var shownLibrary: [String]?
     private var shownOptions: String?
     private var shownHeader: String?
@@ -73,7 +74,15 @@ final class WallpaperTab: NSView {
             self.host.change { edit(&$0.clock) }
         }
 
-        [preview, panel, gallery, listenButton].forEach(addSubview)
+        preview.onFit = { [weak self] in self?.setFit($0) }
+        fitBar.onZoom = { [weak self] zoom in
+            guard let self else { return }
+            let now = self.shownContent.fit
+            self.setFit(WallpaperFit(zoom: zoom, x: now.x, y: now.y))
+        }
+        fitBar.onReset = { [weak self] in self?.setFit(WallpaperFit()) }
+
+        [preview, panel, gallery, listenButton, fitBar].forEach(addSubview)
         NSLayoutConstraint.activate([
             preview.topAnchor.constraint(equalTo: topAnchor),
             preview.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
@@ -88,6 +97,8 @@ final class WallpaperTab: NSView {
             gallery.heightAnchor.constraint(greaterThanOrEqualToConstant: 190),
             listenButton.trailingAnchor.constraint(equalTo: preview.trailingAnchor, constant: -10),
             listenButton.bottomAnchor.constraint(equalTo: preview.bottomAnchor, constant: -10),
+            fitBar.leadingAnchor.constraint(equalTo: preview.leadingAnchor, constant: 10),
+            fitBar.bottomAnchor.constraint(equalTo: preview.bottomAnchor, constant: -10),
             listenButton.widthAnchor.constraint(equalToConstant: 30),
             listenButton.heightAnchor.constraint(equalToConstant: 30)
         ])
@@ -170,6 +181,8 @@ final class WallpaperTab: NSView {
         }
         preview.ownDesktop = ownWanted ? ownImage : nil
         preview.alphaValue = host.isPlaceOn || preview.showsOwnDesktop ? 1 : 0.3
+        fitBar.isHidden = !host.isPlaceOn || !shown.canFit
+        fitBar.show(shown.fit)
         listenButton.isHidden = !showsOptions || host.pickedVideo == nil || shown.movie == nil || shown.movie?.volume == 0
         listenButton.image = NSImage(systemSymbolName: host.isListening ? "speaker.wave.2.fill" : "speaker.slash.fill", accessibilityDescription: nil)
     }
@@ -529,7 +542,15 @@ final class WallpaperTab: NSView {
     private var ownImage: NSImage?
     private var ownAsked = Date.distantPast
 
-    var shownContent: WallpaperSettings.Content { host.draft.content(of: host.picked) ?? host.draft.mainContent }
+    var shownContent: WallpaperSettings.Content {
+        host.draft.fitted(host.draft.content(of: host.picked) ?? host.draft.mainContent, host.picked, at: host.place)
+    }
+
+    /// Zoomed or moved in the preview: for this wallpaper, in this place.
+    private func setFit(_ fit: WallpaperFit) {
+        guard host.isPlaceOn, host.draft.choice(at: host.place) == host.picked else { return }
+        host.change { [host] in $0.setFit(fit, host.picked, at: host.place) }
+    }
 
     /// Whether the wallpaper in the preview has something to stand behind.
     func checkFront(_ show: @escaping (Bool, String) -> Void) {

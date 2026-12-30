@@ -256,7 +256,7 @@ final class DesktopWindowController {
             var line = "screen=\(screen.key):\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))"
             let resolved = settings.content(for: screen)
             if let item = resolved.movie {
-                line += "|video=\(item.id.uuidString)|\(VideoOptimizer.shared.file(for: item, quality: PauseController.shared.quality).path)|\(item.trimStart)|\(item.trimEnd)"
+                line += "|video=\(item.id.uuidString)|\(VideoOptimizer.shared.file(for: item, quality: PauseController.shared.quality).path)|\(item.trimStart)|\(item.trimEnd)\(resolved.fit.key)"
             } else {
                 line += "|animated|\(Self.key(of: resolved.drawn))"
             }
@@ -265,7 +265,7 @@ final class DesktopWindowController {
         return parts.joined(separator: "\n")
     }
 
-    private static func key(of drawn: WallpaperTemplate) -> String { "\(drawn.id)|\(drawn.animation.rawValue)|\(drawn.amount)|\(drawn.zooms)|\(drawn.depth)" }
+    private static func key(of drawn: WallpaperTemplate) -> String { "\(drawn.id)|\(drawn.animation.rawValue)|\(drawn.amount)|\(drawn.zooms)|\(drawn.depth)\(drawn.hasPicture ? drawn.fit.key : "")" }
 
     private func createWindows() {
         let settings = VideoStore.shared.settings
@@ -305,6 +305,7 @@ final class DesktopWindowController {
                     muted: !heard.insert(item.id).inserted || isSilent,
                     volume: item.volume,
                     speed: item.speed,
+                    fit: resolved.fit,
                     frame: contentFrame
                 )
                 videoView.autoresizingMask = [.width, .height]

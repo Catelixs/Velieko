@@ -312,6 +312,9 @@ struct WallpaperSettings: Codable {
     var lockWallpaper: String?
     var saverWallpaper: String?
 
+    /// Zoomed or moved wallpapers, per place and wallpaper; see `Fit.swift`. The others fill the screen from the middle.
+    var fits: [String: WallpaperFit] = [:]
+
     // Playlist rotation
     var rotationEnabled: Bool = false
     var rotationIntervalMinutes: Double = 10
@@ -378,13 +381,19 @@ struct WallpaperSettings: Codable {
         /// One of your videos or photos, or the loop of a template.
         var video: VideoItem?
         var templateID: String
+        var fit = WallpaperFit()
+
+        /// Something with edges, so there is something to zoom and move. Drawn wallpapers fit every screen.
+        var canFit: Bool { video.map(\.fileExists) ?? drawn.hasPicture }
 
         /// The video to play, if there is one and it can be found.
         var movie: VideoItem? { video.flatMap { !$0.isPhoto && $0.fileExists ? $0 : nil } }
         /// What is drawn when there is no video to play.
         var drawn: WallpaperTemplate {
-            if let video, video.isPhoto, video.fileExists { return WallpaperTemplates.photo(video) }
-            return WallpaperTemplates.template(id: templateID)
+            var template = WallpaperTemplates.template(id: templateID)
+            if let video, video.isPhoto, video.fileExists { template = WallpaperTemplates.photo(video) }
+            template.fit = fit
+            return template
         }
     }
 
@@ -455,16 +464,20 @@ struct WallpaperSettings: Codable {
         perDisplay = !screenAssignments.isEmpty
         if lockWallpaper == id { lockWallpaper = nil }
         if saverWallpaper == id { saverWallpaper = nil }
+        forgetFits(of: id)
         skipped.remove(item.id)
     }
 
-    func content(for screen: WallpaperScreen) -> Content { content(of: choice(for: screen)) ?? mainContent }
+    func content(for screen: WallpaperScreen) -> Content {
+        let own = choice(for: screen), content = content(of: own)
+        return fitted(content ?? mainContent, content == nil ? mainChoice : own == "animated" ? Choice.template(templateID) : own, at: .screen(screen.key))
+    }
 
     /// Without its own choice, the lock screen and screen saver show the same
     /// as the main screen.
     private var mainScreenContent: Content { WallpaperScreen.all.first.map(content(for:)) ?? mainContent }
-    var lockContent: Content { content(of: lockWallpaper) ?? mainScreenContent }
-    var saverContent: Content { content(of: saverWallpaper) ?? mainScreenContent }
+    var lockContent: Content { fitted(content(of: lockWallpaper) ?? mainScreenContent, choice(at: .lock), at: .lock) }
+    var saverContent: Content { fitted(content(of: saverWallpaper) ?? mainScreenContent, choice(at: .saver), at: .saver) }
 
     // MARK: - Preview first, then save
 
@@ -493,6 +506,7 @@ struct WallpaperSettings: Codable {
         lockWallpaper = content(of: other.lockWallpaper) == nil ? nil : other.lockWallpaper
         saverWallpaper = content(of: other.saverWallpaper) == nil ? nil : other.saverWallpaper
         target = other.target
+        fits = other.fits.filter { fit in content(of: fit.key.split(separator: "|", maxSplits: 1).last.map(String.init)) != nil }
         useAsScreenSaver = other.useAsScreenSaver
         pinSystemPlaces()
     }
@@ -504,7 +518,7 @@ struct WallpaperSettings: Codable {
             // Switching by itself only does something with a video.
             [s.mode == .video ? "\(s.rotationEnabled)|\(s.rotationIntervalMinutes)|\(s.rotationShuffle)|\(s.rotationEveryScreen)|\(s.rotationByDayPart)|\(s.rotationAtTimes)|\(s.skipped.map(\.uuidString).sorted())" : nil] + places.map(s.choice)
         }
-        guard shown(self) == shown(other), clock == other.clock || (!clock.isOn && !other.clock.isOn) else { return false }
+        guard shown(self) == shown(other), fits == other.fits, clock == other.clock || (!clock.isOn && !other.clock.isOn) else { return false }
         return playlist.allSatisfy { item in
             other.playlist.first { $0.id == item.id }.map { $0 == item } ?? true
         }
@@ -512,7 +526,7 @@ struct WallpaperSettings: Codable {
 
     enum CodingKeys: String, CodingKey {
         case mode, target, playlist, selectedVideoID, perDisplay, screenAssignments
-        case lockWallpaper, saverWallpaper
+        case lockWallpaper, saverWallpaper, fits
         case appRules
         case rotationEnabled, rotationIntervalMinutes, rotationShuffle, rotationEveryScreen, rotationByDayPart, rotationAtTimes, skipped
         case muted
@@ -537,6 +551,7 @@ struct WallpaperSettings: Codable {
         try c.encode(screenAssignments, forKey: .screenAssignments)
         try c.encodeIfPresent(lockWallpaper, forKey: .lockWallpaper)
         try c.encodeIfPresent(saverWallpaper, forKey: .saverWallpaper)
+        if !fits.isEmpty { try c.encode(fits, forKey: .fits) }
         try c.encode(appRules, forKey: .appRules)
         try c.encode(rotationEnabled, forKey: .rotationEnabled)
         try c.encode(rotationIntervalMinutes, forKey: .rotationIntervalMinutes)
@@ -582,6 +597,8 @@ struct WallpaperSettings: Codable {
         screenAssignments = (try? c.decodeIfPresent([String: String].self, forKey: .screenAssignments)) ?? [:]
         lockWallpaper = try? c.decodeIfPresent(String.self, forKey: .lockWallpaper)
         saverWallpaper = try? c.decodeIfPresent(String.self, forKey: .saverWallpaper)
+
+        fits = ((try? c.decodeIfPresent([String: WallpaperFit].self, forKey: .fits)) ?? [:]).filter { !$0.value.isStandard }
 
         appRules = ((try? c.decode([Readable<AppRule>].self, forKey: .appRules)) ?? []).compactMap(\.value)
 

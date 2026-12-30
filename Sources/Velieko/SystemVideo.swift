@@ -50,14 +50,14 @@ final class WallpaperMovieExporter {
             }
         }
         switch source {
-        case let .video(item, speed, quality):
-            Task { finish(await self.exportVideo(item, speed: speed, quality: quality, quick: quick, to: url)) }
+        case let .video(item, speed, quality, fit):
+            Task { finish(await self.exportVideo(item, speed: speed, quality: quality, fit: fit, quick: quick, to: url)) }
         case let .drawn(template, part):
             exportDrawn(template, part, seconds: quick ? 4 : 20, to: url, completion: finish)
         }
     }
 
-    private func exportVideo(_ item: VideoItem, speed: Double, quality: Quality, quick: Bool, to url: URL) async -> Bool {
+    private func exportVideo(_ item: VideoItem, speed: Double, quality: Quality, fit: WallpaperFit, quick: Bool, to url: URL) async -> Bool {
         let asset = AVURLAsset(url: URL(fileURLWithPath: item.path))
         guard let track = try? await asset.loadTracks(withMediaType: .video).first,
               let duration = try? await asset.load(.duration),
@@ -101,7 +101,7 @@ final class WallpaperMovieExporter {
             composition.scaleTimeRange(all, toDuration: CMTimeMultiplyByFloat64(all.duration, multiplier: 1 / rate))
         }
         // Sound is left out on purpose: a lock screen must stay silent.
-        guard !cancelled, let copy = await LighterCopy(of: composition, quality: quality, withSound: false, forSystem: true, fade: fade) else { return false }
+        guard !cancelled, let copy = await LighterCopy(of: composition, quality: quality, withSound: false, forSystem: true, fade: fade, part: { fit.isStandard ? nil : fit.seen(of: $0, on: WallpaperFit.systemShape) }) else { return false }
         self.copy = copy
         if cancelled { return false }
         return await copy.write(to: url, type: .mov) == .done
@@ -114,14 +114,15 @@ final class WallpaperMovieExporter {
 
     /// Draws the Core Animation layers frame by frame on the GPU.
     private func exportDrawn(_ template: WallpaperTemplate, _ part: DayPart, seconds: Int, to url: URL, completion: @escaping (Bool) -> Void) {
-        let width = Int(Self.size.width), height = Int(Self.size.height)
+        let size = (template.hasPicture ? template.fit : WallpaperFit()).systemSize(Self.size)
+        let width = Int(size.width), height = Int(size.height)
         guard let device = MTLCreateSystemDefaultDevice(),
               let queue = device.makeCommandQueue(),
               let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return completion(false) }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: SystemMovieFormat.compression(size: Self.size, framesPerSecond: Double(Self.framesPerSecond))
+            AVVideoCompressionPropertiesKey: SystemMovieFormat.compression(size: size, framesPerSecond: Double(Self.framesPerSecond))
                 .merging([AVVideoAverageBitRateKey: 24_000_000]) { _, new in new }
         ])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
@@ -135,11 +136,11 @@ final class WallpaperMovieExporter {
         var textureCache: CVMetalTextureCache?
         CVMetalTextureCacheCreate(nil, nil, device, nil, &textureCache)
 
-        let view = WallpaperView(frame: CGRect(origin: .zero, size: Self.size), template: template, waitsForPicture: true)
+        let view = WallpaperView(frame: CGRect(origin: .zero, size: size), template: template, waitsForPicture: true)
         view.show(minute: part.typicalMinute)
         view.layout()
         guard let textureCache, let layer = view.layer else { return completion(false) }
-        layer.frame = CGRect(origin: .zero, size: Self.size)
+        layer.frame = CGRect(origin: .zero, size: size)
         // Metal textures start at the top, layers at the bottom: turn it over.
         let flipped = CALayer()
         flipped.frame = layer.frame
@@ -154,7 +155,7 @@ final class WallpaperMovieExporter {
             kCARendererMetalCommandQueue: queue
         ])
         renderer.layer = flipped
-        renderer.bounds = CGRect(origin: .zero, size: Self.size)
+        renderer.bounds = CGRect(origin: .zero, size: size)
         // Animations only start running once the renderer owns the layers.
         CATransaction.flush()
         let base = CACurrentMediaTime()
@@ -198,13 +199,13 @@ final class WallpaperMovieExporter {
 }
 
 enum SystemVideoSource {
-    case video(VideoItem, speed: Double, quality: Quality)
+    case video(VideoItem, speed: Double, quality: Quality, fit: WallpaperFit)
     /// The part of the day decides the light; it is made again for the next part.
     case drawn(WallpaperTemplate, DayPart)
 
     init(_ content: WallpaperSettings.Content, settings: WallpaperSettings) {
         if let item = content.movie {
-            self = .video(item, speed: item.speed, quality: settings.quality)
+            self = .video(item, speed: item.speed, quality: settings.quality, fit: content.fit)
         } else {
             self = .drawn(content.drawn, .now)
         }
@@ -213,20 +214,23 @@ enum SystemVideoSource {
     /// The video or photo it is made from; templates need none.
     var path: String? {
         switch self {
-        case let .video(item, _, _): return item.path
+        case let .video(item, _, _, _): return item.path
         case let .drawn(template, _): return template.photo?.path
         }
     }
 
+    /// A part of a wallpaper is cut out for the shape of the screen; the whole one fits every screen.
+    private static func key(_ fit: WallpaperFit) -> String { fit.isStandard ? "" : fit.key + String(format: "|%.3f", WallpaperFit.systemShape) }
+
     /// Changes whenever the movie has to be rendered again.
     var key: String {
         switch self {
-        case let .video(item, speed, quality):
-            return "video|4|\(item.path)|\(item.trimStart)|\(item.trimEnd)|\(String(format: "%.2f", speed))|\(quality.height)|\(quality.fps)"
+        case let .video(item, speed, quality, fit):
+            return "video|4|\(item.path)|\(item.trimStart)|\(item.trimEnd)|\(String(format: "%.2f", speed))|\(quality.height)|\(quality.fps)" + Self.key(fit)
         case let .drawn(template, part):
             let light = template.livesThroughDay ? part.rawValue : "off"
-            guard let photo = template.photo else { return "template|2|\(template.id)|\(light)" }
-            return "photo|2|\(photo.path)|\(template.animation.rawValue)|\(template.amount)|\(template.zooms)|\(light)"
+            guard let photo = template.photo else { return "template|2|\(template.id)|\(light)" + (template.hasPicture ? Self.key(template.fit) : "") }
+            return "photo|2|\(photo.path)|\(template.animation.rawValue)|\(template.amount)|\(template.zooms)|\(light)" + Self.key(template.fit)
         }
     }
 }

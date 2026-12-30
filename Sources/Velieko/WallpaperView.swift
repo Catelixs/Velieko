@@ -4,7 +4,7 @@ import QuartzCore
 /// Animated gradient "live wallpaper" rendered with Core Animation.
 /// Colours come from the selected built-in template. All geometry and motion scale with the view
 /// size, so the look is the same on any display resolution.
-final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
+final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper, FittingWallpaper {
     let clock = ClockFace()
     /// A photo and the figure in it, each in a holder that moves along with the mouse.
     private let backHolder = CALayer(), frontHolder = CALayer()
@@ -40,6 +40,9 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     /// Minutes after midnight; `nil` is now.
     private var minute: Double?
     private var isImageBackdrop = false
+    /// Which part of the photo is in view.
+    lazy var fit = template.fit { didSet { if fit != oldValue { needsLayout = true } } }
+    private(set) var pictureShape: CGFloat?
 
     override init(frame frameRect: NSRect) {
         template = WallpaperTemplates.template(id: nil)
@@ -196,7 +199,7 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         // motion and an animated overlay. If the artwork is missing we fall
         // back to the classic animated gradient blobs.
         let side = max(bounds.width, bounds.height)
-        let pixels = side > 0 ? Int(min(3840, max(1600, side * 2 * 1.1))) : 3840
+        let pixels = side > 0 ? Int(min(max(3840, 3840 * template.fit.zoom * 0.7), max(1600, side * 2 * 1.1 * template.fit.zoom))) : 3840
         if template.hasPicture, let image = template.picture(pixels: waitsForPicture ? pixels : 480) {
             setupImageBackdrop(image)
             if !waitsForPicture {
@@ -243,6 +246,7 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
     private func setupImageBackdrop(_ image: CGImage) {
         guard let root = layer else { return }
         isImageBackdrop = true
+        if image.width > 0, image.height > 0 { pictureShape = CGFloat(image.width) / CGFloat(image.height) }
 
         imageLayer.contents = image
         imageLayer.contentsGravity = .resizeAspectFill
@@ -369,9 +373,11 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper {
         let w = bounds.width
         let h = bounds.height
         guard w > 0, h > 0 else { return }
-        for part in [backHolder, frontHolder, imageLayer, frontLayer] {
-            part.bounds = CGRect(x: 0, y: 0, width: w, height: h)
-            part.position = CGPoint(x: w / 2, y: h / 2)
+        // Standard: a layer as large as the screen that cuts off what does not fit. Otherwise the whole photo, moved.
+        let photo = fit.isStandard ? bounds : pictureShape.map { fit.frame(of: $0, in: bounds) } ?? bounds
+        for (part, frame) in [(backHolder, bounds), (frontHolder, bounds), (imageLayer, photo), (frontLayer, photo)] {
+            part.bounds = CGRect(origin: .zero, size: frame.size)
+            part.position = CGPoint(x: frame.midX, y: frame.midY)
         }
         weather?.resize(to: bounds)
     }

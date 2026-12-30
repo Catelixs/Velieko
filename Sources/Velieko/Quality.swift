@@ -182,21 +182,29 @@ final class LighterCopy: @unchecked Sendable {
     /// `nil` when there is no video to copy, or its sound cannot be taken over.
     /// `forSystem`: made for macOS' own player, see `SystemMovieFormat`.
     /// `fade`: the last seconds turn into the second video track.
-    init?(of asset: AVAsset, quality: Quality, withSound: Bool, forSystem: Bool = false, fade: Double = 0) async {
+    /// `part`: what to keep of a picture with this shape (0...1, from the bottom left); nil is everything.
+    init?(of asset: AVAsset, quality: Quality, withSound: Bool, forSystem: Bool = false, fade: Double = 0, part: (CGFloat) -> CGRect? = { _ in nil }) async {
         guard let tracks = try? await asset.loadTracks(withMediaType: .video), let track = tracks.first,
               let (natural, nominal, dataRate, turn) = try? await track.load(.naturalSize, .nominalFrameRate, .estimatedDataRate, .preferredTransform),
               let composition = try? await AVMutableVideoComposition.videoComposition(withPropertiesOf: asset) else { return nil }
         let height = Double(min(natural.width, natural.height)), fps = Double(nominal)
         guard height > 0 else { return nil }
-        let shrink = quality.height > 0 ? min(1, Double(quality.height) / height) : 1
         // A phone video is stored on its side with a note to turn it. The size
         // suggested for a cut video ignores that note.
         let turned = CGRect(origin: .zero, size: natural).applying(turn).size
-        let full = CGSize(width: abs(turned.width), height: abs(turned.height))
+        let whole = CGSize(width: abs(turned.width), height: abs(turned.height))
+        guard whole.width > 0, whole.height > 0 else { return nil }
+        let kept = part(whole.width / whole.height)
+        let full = kept.map { CGSize(width: whole.width * $0.width, height: whole.height * $0.height) } ?? whole
+        // Of a part, the sharpness of that part counts.
+        let sharp = kept == nil ? height : Double(min(full.width, full.height))
+        let shrink = quality.height > 0 ? min(1, Double(quality.height) / sharp) : 1
         // Video needs even sizes.
         composition.renderSize = CGSize(width: (full.width * shrink / 2).rounded() * 2, height: (full.height * shrink / 2).rounded() * 2)
-        if shrink < 1 {
-            let scale = CGAffineTransform(scaleX: composition.renderSize.width / full.width, y: composition.renderSize.height / full.height)
+        if shrink < 1 || kept != nil {
+            // A video counts from the top left.
+            let move = kept.map { CGAffineTransform(translationX: -$0.minX * whole.width, y: -(1 - $0.maxY) * whole.height) } ?? .identity
+            let scale = move.concatenating(CGAffineTransform(scaleX: composition.renderSize.width / full.width, y: composition.renderSize.height / full.height))
             for case let instruction as AVMutableVideoCompositionInstruction in composition.instructions {
                 for case let layer as AVMutableVideoCompositionLayerInstruction in instruction.layerInstructions {
                     var start = CGAffineTransform.identity

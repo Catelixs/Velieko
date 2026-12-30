@@ -34,6 +34,19 @@ final class WallpaperPreviewView: NSView {
     /// The clock or the date was dragged to another place.
     var onMoveClock: ((_ edit: @escaping (inout ClockStyle) -> Void) -> Void)?
     private var clock = ClockStyle()
+    /// The wallpaper itself was dragged or pinched.
+    var onFit: ((WallpaperFit) -> Void)?
+    private var pull: CGPoint?
+    /// The wallpaper, when there is something to zoom and move.
+    private var fitting: (view: FittingWallpaper, picture: CGFloat)? {
+        guard onFit != nil, last?.shown.canFit == true, !showsOwnDesktop, let view = content as? FittingWallpaper, let picture = view.pictureShape else { return nil }
+        return (view, picture)
+    }
+
+    override func magnify(with event: NSEvent) {
+        guard let now = fitting?.view.fit else { return }
+        onFit?(WallpaperFit(zoom: now.zoom * (1 + event.magnification), x: now.x, y: now.y))
+    }
     private var grip: (offset: CGPoint, isDate: Bool)?
 
     func show(clock style: ClockStyle) {
@@ -61,12 +74,22 @@ final class WallpaperPreviewView: NSView {
             // With the date on top the middle of the whole is somewhere else.
             let whole = clock.datePlace == .own ? frame : face!.layer.frame
             grip = (CGPoint(x: point.x - whole.midX, y: point.y - whole.midY), false)
+        } else if let (view, picture) = fitting, view.fit.moved(by: CGSize(width: 1000, height: 1000), picture: picture, on: bounds.size) != view.fit
+                    || view.fit.moved(by: CGSize(width: -1000, height: -1000), picture: picture, on: bounds.size) != view.fit {
+            pull = point
+            NSCursor.closedHand.push()
         } else {
             window?.performDrag(with: event)
         }
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if let pull, let (view, picture) = fitting {
+            let point = convert(event.locationInWindow, from: nil)
+            self.pull = point
+            onFit?(view.fit.moved(by: CGSize(width: point.x - pull.x, height: point.y - pull.y), picture: picture, on: bounds.size))
+            return
+        }
         guard let grip, let face, bounds.width > 0, bounds.height > 0 else { return }
         let point = convert(event.locationInWindow, from: nil), aim = CGPoint(x: point.x - grip.offset.x, y: point.y - grip.offset.y)
         let near: CGFloat = 7, digits = face.digitsFrame
@@ -102,6 +125,8 @@ final class WallpaperPreviewView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         grip = nil
+        if pull != nil { NSCursor.pop() }
+        pull = nil
         showGuides(x: nil, y: nil)
     }
 
@@ -189,6 +214,7 @@ final class WallpaperPreviewView: NSView {
                 self.shownSource = source
                 self.rebuild(shown)
             }
+            (self.content as? FittingWallpaper)?.fit = shown.fit
             if let video {
                 (self.content as? VideoWallpaperView)?.update(muted: !audible, volume: video.volume, speed: video.speed)
             }
@@ -213,7 +239,7 @@ final class WallpaperPreviewView: NSView {
         if let video = shown.movie {
             view = VideoWallpaperView(
                 fileURL: URL(fileURLWithPath: video.path), trimStart: video.trimStart, trimEnd: video.trimEnd,
-                muted: true, volume: video.volume, speed: video.speed, frame: bounds
+                muted: true, volume: video.volume, speed: video.speed, fit: shown.fit, frame: bounds
             )
         } else if let item = shown.video, !item.fileExists {
             placeholder.stringValue = L("File not found")

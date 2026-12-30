@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("search", testSearch), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("stress", testStress), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -1907,7 +1907,8 @@ final class SelfTest {
         try? FileManager.default.copyItem(at: TemplateImages.url(forName: "photo-forest")!, to: plain)
         host.importVideos([plain])
         wait(5) { self.host.pickedVideo?.title == "Plain" }
-        wait(8) { !self.texts().contains(L("Looking what is in front…")) }
+        // The model works on the processor: on a busy Mac that saves energy a photo takes much longer.
+        wait(60) { !self.texts().contains(L("Looking what is in front…")) }
         check(texts().contains(L("Nothing clear to stand behind")) && control("clockBehind", NSSwitch.self)?.isEnabled == false, "forest: says there is nothing in front")
         check(control("clockMoves", NSSwitch.self) == nil, "a photo has its own 3D switch")
         press("depthHelp")
@@ -1922,12 +1923,12 @@ final class SelfTest {
         }
         host.importVideos([hills])
         wait(5) { self.host.pickedVideo?.title == "Hills" }
-        wait(8) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
-        wait(8) { (self.preview?.content as? WallpaperView)?.clockIsBehind == true }
+        wait(60) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
+        wait(60) { (self.preview?.content as? WallpaperView)?.clockIsBehind == true }
         check((preview?.content as? WallpaperView)?.clockIsBehind == true, "photo of a landscape: clock behind it")
         check((preview?.content as? WallpaperView)?.dateIsBehind == false, "photo: the date in front at first")
-        func datePage() { clockPage(.date); wait(8) { !self.texts().contains(L("Looking what is in front…")) } }
-        func morePage() { clockPage(.more); wait(8) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true } }
+        func datePage() { clockPage(.date); wait(60) { !self.texts().contains(L("Looking what is in front…")) } }
+        func morePage() { clockPage(.more); wait(60) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true } }
         datePage()
         flip("clockDateBehind")
         check((preview?.content as? WallpaperView)?.dateIsBehind == true, "photo: the date behind it too")
@@ -1944,18 +1945,18 @@ final class SelfTest {
         guard #available(macOS 14, *) else { return check(true, "figures need macOS 14") }
         host.importVideos([figure])
         wait(5) { self.host.pickedVideo?.title == "Figure" }
-        wait(8) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
+        wait(60) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
         check(control("clockBehind", NSSwitch.self)?.state == .on, "figure found")
         var view: WallpaperView? { desktop as? WallpaperView }
         press("save")
-        wait(8) { view?.clockIsBehind == true }
+        wait(60) { view?.clockIsBehind == true }
         check(view?.clockIsBehind == true && (preview?.content as? WallpaperView)?.clockIsBehind == true, "clock behind the figure")
         flip("clockBehind")
         check((preview?.content as? WallpaperView)?.clockIsBehind == false, "and in front again")
         press("clockBack")
         flip("depth")
         press("save")
-        wait(8) { view?.layers != nil }
+        wait(60) { view?.layers != nil }
         check(host.pickedVideo?.depth == true && view?.template.depth == true && view?.clockIsBehind == false, "3D saved")
         let screen = window.screen!.frame
         MouseFollower.shared.tell(NSPoint(x: screen.maxX - 5, y: screen.midY))
@@ -2219,6 +2220,158 @@ final class SelfTest {
         confirm?.performClick(nil)
         wait(2) { self.saved.playlist.count == before.playlist.count }
         check(saved.playlist.map(\.id) == before.playlist.map(\.id) && !FileManager.default.fileExists(atPath: added.path) && !host.hasChanges, "removed again")
+    }
+
+    /// A picture with a colour in each corner (red top left, green top right, blue bottom left, yellow bottom right).
+    private func corners(_ width: Int, _ height: Int) -> CGImage {
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let w = CGFloat(width) / 2, h = CGFloat(height) / 2
+        for (colour, x, y) in [(NSColor.red, 0, h), (.green, w, h), (.blue, 0, 0), (.yellow, w, 0)] as [(NSColor, CGFloat, CGFloat)] {
+            context.setFillColor(colour.usingColorSpace(.sRGB)!.cgColor)
+            context.fill(CGRect(x: x, y: y, width: w, height: h))
+        }
+        return context.makeImage()!
+    }
+
+    /// The colours at the four corners of a picture, a little inside: "RGBY" is the picture above as it is.
+    private func seen(_ image: CGImage?) -> String {
+        guard let image else { return "-" }
+        let map = NSBitmapImageRep(cgImage: image)
+        return [(0.08, 0.08), (0.92, 0.08), (0.08, 0.92), (0.92, 0.92)].map { x, y in
+            guard let c = map.colorAt(x: Int(Double(map.pixelsWide) * x), y: Int(Double(map.pixelsHigh) * y))?.usingColorSpace(.sRGB) else { return "-" }
+            return c.redComponent > 0.6 ? (c.greenComponent > 0.6 ? "Y" : "R") : c.greenComponent > 0.6 ? "G" : c.blueComponent > 0.6 ? "B" : "?"
+        }.joined()
+    }
+
+    private func frame(of movie: URL, at seconds: Double = 0.5) -> CGImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: movie))
+        generator.appliesPreferredTrackTransform = true
+        return try? generator.copyCGImage(at: CMTime(seconds: seconds, preferredTimescale: 600), actualTime: nil)
+    }
+
+    /// Zoomed in and moved: in the preview, on the desktop, and in what is made for the lock screen and screen saver.
+    private func testFit() {
+        tab(0)
+        let before = saved, files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("fit \(getpid())", isDirectory: true)
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { VideoStore.shared.update { $0 = before }; host.reloadFromStore(); host.scheduleRefresh(); wait(0.5); try? files.removeItem(at: folder) }
+
+        // The sums.
+        let wide = WallpaperFit(zoom: 1, x: 0, y: 0.5).seen(of: 2, on: 1), tall = WallpaperFit(zoom: 2, x: 1, y: 1).seen(of: 0.5, on: 1)
+        check(wide == CGRect(x: 0, y: 0, width: 0.5, height: 1) && tall == CGRect(x: 0.5, y: 0.75, width: 0.5, height: 0.25), "fit: the part in view")
+        let screen = CGRect(x: 0, y: 0, width: 160, height: 100)
+        var covers = true
+        for zoom in [1, 1.3, 3.0] { for x in [0, 0.4, 1.0] { for y in [0, 0.7, 1.0] { for shape in [0.4, 1.6, 1.78, 4.0] as [CGFloat] {
+            let frame = WallpaperFit(zoom: zoom, x: x, y: y).frame(of: shape, in: screen)
+            covers = covers && frame.insetBy(dx: -0.01, dy: -0.01).contains(screen) && abs(frame.width / frame.height - shape) < 0.001
+        } } } }
+        check(covers, "fit: always fills the screen, never stretched")
+        check(WallpaperFit(zoom: .nan, x: 9, y: -.infinity) == WallpaperFit(zoom: 1, x: 1, y: 0.5), "fit: strange numbers")
+        let odd = (try? JSONDecoder().decode([String: WallpaperFit].self, from: Data(#"{"a":{"zoom":99,"x":"left"},"b":{}}"#.utf8))) ?? [:]
+        check(odd["a"] == WallpaperFit(zoom: 3) && odd["b"]?.isStandard == true, "fit: strange settings")
+        check(WallpaperFit().moved(by: CGSize(width: 500, height: 0), picture: 1.6, on: screen.size).isStandard, "fit: nothing to move when it just fits")
+
+        // A photo, drawn: as before without a fit, and the right corner with one.
+        let photo = folder.appendingPathComponent("Corners.jpg")
+        try? NSBitmapImageRep(cgImage: corners(1600, 1000)).representation(using: .jpeg, properties: [.compressionFactor: 1])?.write(to: photo)
+        var item = VideoItem(path: photo.path, name: "Corners.jpg")
+        item.zooms = false
+        func drawn(_ fit: WallpaperFit, _ size: CGSize = CGSize(width: 480, height: 300)) -> String {
+            var template = WallpaperTemplates.photo(item)
+            template.fit = fit
+            return seen(WallpaperView(frame: CGRect(origin: .zero, size: size), template: template, waitsForPicture: true).snapshotImage(size: size)?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        }
+        let spots: [(WallpaperFit, String)] = [(.init(), "RGBY"), (.init(zoom: 2, x: 0, y: 1), "RRRR"), (.init(zoom: 2, x: 1, y: 1), "GGGG"), (.init(zoom: 2, x: 0, y: 0), "BBBB"), (.init(zoom: 2, x: 1, y: 0), "YYYY"), (.init(zoom: 2, x: 1, y: 0.5), "GGYY")]
+        let photos = spots.map { drawn($0.0) }
+        check(photos == spots.map(\.1), "fit: a photo shows the chosen part (\(photos))")
+        check(drawn(.init(zoom: 1, x: 0, y: 0.5), CGSize(width: 200, height: 300)) == "RRBB", "fit: a wide photo on an upright screen, moved to its left side")
+
+        // The movies and the still picture of the lock screen: the same part, in the shape of the screen.
+        func movie(_ source: SystemVideoSource, _ name: String) -> CGImage? {
+            let url = folder.appendingPathComponent(name + ".mov"), exporter = WallpaperMovieExporter()
+            var ok: Bool?
+            exporter.export(source, quick: true, to: url) { ok = $0 }
+            wait(40) { ok != nil }
+            return ok == true ? frame(of: url) : nil
+        }
+        func shape(_ image: CGImage?) -> CGFloat { image.map { CGFloat($0.width) / CGFloat($0.height) } ?? 0 }
+        var template = WallpaperTemplates.photo(item)
+        let plain = movie(.drawn(template, .now), "plain")
+        check(plain?.width == 2560 && plain?.height == 1440 && seen(plain) == "RGBY", "fit: without it the movie stays as it was (\(seen(plain)))")
+        template.fit = .init(zoom: 2, x: 1, y: 1)
+        let part = movie(.drawn(template, .now), "part")
+        check(seen(part) == "GGGG" && abs(shape(part) - WallpaperFit.systemShape) < 0.01, "fit: movie of a photo (\(seen(part)), \(shape(part)))")
+        var video = VideoItem(path: folder.appendingPathComponent("plain.mov").path, name: "plain.mov")
+        func source(_ video: VideoItem, _ fit: WallpaperFit) -> SystemVideoSource { .video(video, speed: 1, quality: Quality(height: 720, fps: 30), fit: fit) }
+        let whole = movie(source(video, .init()), "video whole")
+        check(seen(whole) == "RGBY" && whole?.width == 1280 && whole?.height == 720, "fit: a video without it stays as it was (\(seen(whole)))")
+        for (fit, colours) in spots.dropFirst() {
+            let image = movie(source(video, fit), "video part")
+            check(seen(image) == colours && abs(shape(image) - WallpaperFit.systemShape) < 0.02, "fit: movie of a video (\(seen(image)), \(shape(image)))")
+        }
+        // A video of a phone, stored on its side.
+        let turned = folder.appendingPathComponent("turned.mov")
+        var made = false
+        Task {
+            let composition = AVMutableComposition(), asset = AVURLAsset(url: URL(fileURLWithPath: video.path))
+            if let track = try? await asset.loadTracks(withMediaType: .video).first, let length = try? await asset.load(.duration),
+               let copy = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) {
+                try? copy.insertTimeRange(CMTimeRange(start: .zero, duration: length), of: track, at: .zero)
+                copy.preferredTransform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 1440, ty: 0)
+                if let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) {
+                    export.outputURL = turned
+                    export.outputFileType = .mov
+                    await export.export()
+                }
+            }
+            DispatchQueue.main.async { made = true }
+        }
+        wait(20) { made }
+        video.path = turned.path
+        let upright = seen(frame(of: turned)), corner = seen(movie(source(video, .init(zoom: 2, x: 0, y: 1)), "turned part")), first = String(upright.prefix(1))
+        check(upright == "BRYG" && corner == String(repeating: first, count: 4), "fit: a video on its side (\(upright) → \(corner))")
+        let still = WallpaperFit(zoom: 2, x: 0, y: 0).cut(corners(1600, 1000), for: 1.6)
+        check(seen(still) == "BBBB" && still.width == 800, "fit: still picture for the lock screen (\(seen(still)))")
+
+        // In the window: zoom with the slider, drag, for this place only.
+        guard let own = before.playlist.first, let preview, let desk = Place.all.first else { return check(false, "fit: a video") }
+        let choice = own.id.uuidString
+        host.edit(desk); wait(0.2)
+        host.choose(choice); wait(1) { (preview.content as? FittingWallpaper)?.pictureShape != nil }
+        press("save"); wait(1)
+        slide("fitZoom", 0.5)
+        let zoomed = host.draft.fit(choice, at: desk)
+        check(zoomed.zoom > 1.7 && zoomed.zoom < 2.3 && host.hasChanges && saved.fits.isEmpty, "fit: zoomed in the draft (\(zoomed.zoom))")
+        let window = window.frame.origin, middle = NSPoint(x: preview.bounds.midX, y: preview.bounds.height * 0.75)
+        drag(preview, from: middle, to: NSPoint(x: middle.x + 60, y: middle.y - 30))
+        let moved = host.draft.fit(choice, at: desk)
+        check(moved.x < 0.5 && moved.y > 0.5 && self.window.frame.origin == window, "fit: dragged to the right and down shows more of the left and top (\(moved.x), \(moved.y))")
+        drag(preview, from: middle, to: NSPoint(x: middle.x + 5000, y: middle.y))
+        check(host.draft.fit(choice, at: desk).x == 0 && (preview.content as? FittingWallpaper)?.fit.x == 0, "fit: never further than its edge")
+        press("save")
+        wait(3) { (self.desktop as? FittingWallpaper)?.fit.isStandard == false }
+        let fit = saved.fit(choice, at: desk)
+        check(fit.x == 0 && (desktop as? FittingWallpaper)?.fit == fit && !host.hasChanges, "fit: saved and on the desktop")
+        check(saved.lockContent.fit.isStandard && saved.fit(choice, at: .saver).isStandard, "fit: the other places keep their own")
+        let again = (try? JSONEncoder().encode(saved)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }
+        check(again?.fits == saved.fits && again?.fits.count == 1, "fit: kept in the settings")
+        press("fitReset")
+        check(host.draft.fits.isEmpty && host.hasChanges, "fit: back to the middle")
+        press("cancel")
+        check(host.draft.fit(choice, at: desk) == fit && !host.hasChanges, "fit: Cancel brings it back")
+        // Everywhere: the same part, also on the lock screen.
+        host.useEverywhere(); wait(0.3)
+        check(host.draft.lockContent.fit == fit && host.draft.saverContent.fit == fit, "fit: use everywhere takes it along")
+        let key = SystemVideoSource(host.draft.lockContent, settings: host.draft).key
+        check(key.contains("|fit=") && !SystemVideoSource(before.lockContent, settings: before).key.contains("|fit="), "fit: another movie for the lock screen")
+        press("cancel")
+        host.choose(WallpaperSettings.Choice.template("dunes")); wait(0.3)
+        check(control("fitZoom", NSSlider.self) == nil, "fit: not for a drawn wallpaper")
+        press("cancel")
+        var gone = saved
+        gone.forget(own)
+        check(gone.fits.isEmpty, "fit: forgotten with its video")
     }
 
     private func testSearch() {

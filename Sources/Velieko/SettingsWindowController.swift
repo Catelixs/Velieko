@@ -394,7 +394,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func useEverywhere() {
-        change(refresh: true) { [picked] draft in Place.all.forEach { draft.set(picked, at: $0) } }
+        change(refresh: true) { [picked, place] draft in
+            // The same part of it as here; every place can still get its own.
+            let fit = draft.fit(picked, at: place)
+            Place.all.forEach {
+                draft.set(picked, at: $0)
+                draft.setFit(fit, picked, at: $0)
+            }
+        }
     }
 
     func setTakesTurns(_ isOn: Bool) {

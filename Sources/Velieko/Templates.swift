@@ -115,6 +115,8 @@ struct WallpaperTemplate: Identifiable {
     var amount: Double = 1
     var zooms = true
     var depth = false
+    /// Which part of the picture is in view.
+    var fit = WallpaperFit()
 
     /// Bundled loop (`Resources/LiveVideos/<name>.mp4`). The drawn effect is
     /// only used when that file cannot be played.

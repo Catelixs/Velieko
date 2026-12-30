@@ -317,6 +317,9 @@ enum Translations {
         "You have the latest version": "Je hebt de nieuwste versie",
         "Could not check for updates": "Kon niet naar updates zoeken",
         "Check your internet connection and try again later.": "Controleer je internetverbinding en probeer het later opnieuw.",
+        "Zoom in. Drag the wallpaper to move it.": "Zoom in. Sleep de wallpaper om hem te verplaatsen.", "Back to the middle": "Terug naar het midden",
+        "Zoom and move the wallpaper": "Wallpaper zoomen en verplaatsen", "Fit": "Passend maken",
+        "This wallpaper is drawn to fit every screen; choose a photo or video.": "Deze wallpaper past vanzelf op elk scherm; kies een foto of video.",
         // Search; some are only words to find something by
         "Search…": "Zoek…",
         "Search": "Zoek",
