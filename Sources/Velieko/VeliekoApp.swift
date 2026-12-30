@@ -126,6 +126,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.windowController.setPaused(paused)
             self?.updateStatusMenuItem()
         }
+        // Snow and the like in the window stand still as soon as "Reduce motion" is turned on.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.settingsWindow.refreshActivity()
+        }
         PauseController.shared.onReturn = { [weak self] in self?.screenReturned() }
         PauseController.shared.start()
 

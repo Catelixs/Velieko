@@ -910,7 +910,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// The preview, snow, stars and so on only move while the window can be seen.
-    private func refreshActivity() {
+    func refreshActivity() {
         guard let window else { return }
         let visible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
         let needed = window.isVisible || window.isMiniaturized
@@ -919,8 +919,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         if cameBack { wallpaperTab.refreshPreview() } // the user's own desktop picture is shown again
         wallpaperTab.preview.isActive = visible && tab == .wallpaper
         if !visible || tab != .wallpaper { isListening = false }
-        effectView?.isAnimating = visible
+        effectView?.isAnimating = visible && !PauseController.isMotionReduced
     }
+
+    #if DEBUG
+    var isEffectMovingForTest: Bool? { effectView?.isAnimating }
+    #endif
 
     var diagnostics: [String: Any] {
         ["tab": "\(tab)", "hasChanges": hasChanges, "listening": isListening, "title": tabs.label(forSegment: 2) ?? "",

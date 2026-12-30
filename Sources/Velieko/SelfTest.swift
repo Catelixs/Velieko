@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("energy", testEnergy), ("lessMotion", testLessMotion), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("stress", testStress), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -651,6 +651,37 @@ final class SelfTest {
         expect([file, file], "both the same again")
         check(!saved.perDisplay && saved.screenAssignments.isEmpty, "no separate choices left")
         press("screen0")
+    }
+
+    /// "Reduce motion" of macOS. Run with `VELIEKO_LESS_MOTION=1` or `=0`.
+    private func testLessMotion() {
+        let pause = PauseController.shared, on = PauseController.isMotionReduced
+        let before = saved
+        defer { VideoStore.shared.update { $0 = before }; host.scheduleRefresh(); wait(0.5) }
+        check(WallpaperSettings()[.lessMotion] == .keep, "less motion: nothing changes by itself")
+        pause.refresh(force: true)
+        check(!pause.isPaused, "less motion: plays until you choose")
+        VideoStore.shared.update { $0.uiLook.effect = .snow }
+        host.reloadFromStore()
+        host.show(.look)
+        wait(2) { self.host.isEffectMovingForTest == !on }
+        check(host.isEffectMovingForTest == !on, "less motion: snow in the window \(on ? "stands still" : "falls")")
+        tab(2)
+        if control("more", NSButton.self)?.title == L("More options") { press("more") }
+        guard let menu = control("lessMotion", NSPopUpButton.self) else { return check(false, "less motion: no menu") }
+        check(menu.numberOfItems == 2, "less motion: play or pause")
+        pick("lessMotion", 1)
+        wait(1)
+        check(saved[.lessMotion] == .pause && pause.isPaused == on, "less motion: stands still when asked (\(on))")
+        if on {
+            check(pause.reason == Situation.lessMotion.reason, "less motion: says why")
+            pause.toggleUserPause()
+            check(!pause.isPaused, "less motion: the shortcut still makes it play")
+        }
+        pick("lessMotion", 0)
+        wait(1)
+        check(!pause.isPaused, "less motion: plays again")
+        press("more")
     }
 
     /// Low Power Mode has its own reaction (lighter at first); a hot Mac is

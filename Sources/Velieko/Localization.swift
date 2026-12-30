@@ -302,6 +302,8 @@ enum Translations {
         "Quit Velieko": "Stop Velieko",
         "Edit": "Wijzig", "Cut": "Knip", "Copy": "Kopieer", "Paste": "Plak", "Select All": "Selecteer alles",
         "Playing": "Actief",
+        "When Reduce motion is on in macOS": "Als 'Verminder beweging' aanstaat in macOS",
+        "Reduce motion is on": "'Verminder beweging' staat aan",
         "In Low Power Mode": "In energiebesparingsstand",
         "Low Power Mode": "energiebesparingsstand",
         "Playing lighter: saving energy": "Actief, lichter: energie besparen",

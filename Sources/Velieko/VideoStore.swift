@@ -102,7 +102,7 @@ enum UITheme: String, Codable, CaseIterable {
 
 /// Moments in which the wallpaper can step back, most common first.
 enum Situation: String, CaseIterable {
-    case otherApp, otherSound, fullScreen, battery, lowPower, locked, away
+    case otherApp, otherSound, fullScreen, battery, lowPower, locked, away, lessMotion
 
     var label: String {
         switch self {
@@ -113,6 +113,7 @@ enum Situation: String, CaseIterable {
         case .lowPower: return L("In Low Power Mode")
         case .locked: return L("When the screen is locked")
         case .away: return L("When I'm away for 10 minutes")
+        case .lessMotion: return L("When Reduce motion is on in macOS")
         }
     }
 
@@ -126,6 +127,7 @@ enum Situation: String, CaseIterable {
         case .lowPower: return L("Low Power Mode")
         case .locked: return L("screen locked")
         case .away: return L("away")
+        case .lessMotion: return L("Reduce motion is on")
         }
     }
 
@@ -134,12 +136,19 @@ enum Situation: String, CaseIterable {
         case .otherApp, .otherSound: return .mute
         case .battery, .lowPower: return .save
         case .fullScreen, .locked: return .pause
-        case .away: return .keep
+        // Whoever picks a moving wallpaper wants it to move; standing still is offered, not decided.
+        case .away, .lessMotion: return .keep
         }
     }
 
     /// The lighter profile only makes sense on battery.
-    var choices: [Reaction] { self == .battery || self == .lowPower ? Reaction.allCases : [.keep, .mute, .pause] }
+    var choices: [Reaction] {
+        switch self {
+        case .battery, .lowPower: return Reaction.allCases
+        case .lessMotion: return [.keep, .pause] // sound has nothing to do with it
+        default: return [.keep, .mute, .pause]
+        }
+    }
 }
 
 enum Reaction: String, Codable, CaseIterable {

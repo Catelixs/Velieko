@@ -112,7 +112,8 @@ final class PauseController {
             NSWorkspace.didHideApplicationNotification,
             NSWorkspace.didLaunchApplicationNotification,
             NSWorkspace.didTerminateApplicationNotification,
-            NSWorkspace.didUnhideApplicationNotification
+            NSWorkspace.didUnhideApplicationNotification,
+            NSWorkspace.accessibilityDisplayOptionsDidChangeNotification
         ] {
             observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.refresh(force: true)
@@ -153,6 +154,14 @@ final class PauseController {
         if let test = ProcessInfo.processInfo.environment["VELIEKO_LOW_POWER"] { return test == "1" }
         #endif
         return ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    /// "Reduce motion" is on in macOS (System Settings › Accessibility).
+    static var isMotionReduced: Bool {
+        #if DEBUG
+        if let test = ProcessInfo.processInfo.environment["VELIEKO_LESS_MOTION"] { return test == "1" }
+        #endif
+        return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
     /// The Mac is getting too warm.
@@ -227,7 +236,7 @@ final class PauseController {
         // Only situations with a reaction are checked, so the rest costs nothing.
         let rules = Self.matching(settings.appRules)
         // The rule for the app in front replaces the general ones about other apps.
-        let general: [Situation] = rules.contains { $0.action.isInUse } ? [.battery, .lowPower, .locked, .away] : Situation.allCases
+        let general: [Situation] = rules.contains { $0.action.isInUse } ? [.battery, .lowPower, .locked, .away, .lessMotion] : Situation.allCases
         let active = general.filter { settings[$0] != .keep && applies($0, fresh: force) }
         let autoReason = rules.first { $0.action.reaction == .pause }.map { $0.action.isInUse ? L("%@ in use", $0.name) : L("%@ is open", $0.name) }
             ?? active.first { settings[$0] == .pause }.map(reason(for:)) ?? ""
@@ -276,6 +285,7 @@ final class PauseController {
         case .lowPower: return Self.isLowPower
         case .locked: return screenLocked
         case .away: return Self.idleSeconds() > 600
+        case .lessMotion: return Self.isMotionReduced
         }
     }
 
