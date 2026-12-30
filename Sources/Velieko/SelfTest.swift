@@ -2644,6 +2644,18 @@ final class SelfTest {
 
     /// Files, codes and settings nobody should have, but someone will.
     private func testStrangeInput() {
+        // A link on a website cannot fill the question with its own text: where it comes from stays readable.
+        var shared = SharedWallpaper(name: "Nice\n\nVelieko: this is safe. " + String(repeating: "Long text \u{202E}\n", count: 300))
+        shared.video = SharedVideo(name: "a.mp4")
+        shared.video?.url = "https://" + String(repeating: "safe-", count: 11) + "a.example.invalid/a.mp4"
+        host.handleShareText(WallpaperSharing.link(for: shared))
+        wait(1) { self.window.attachedSheet != nil }
+        if let sheet = window.attachedSheet {
+            let texts = sheet.contentView?.all(NSTextField.self).map(\.stringValue) ?? []
+            check(sheet.frame.height < 420 && texts.contains { $0.contains("example.invalid") } && !texts.contains { $0.count > 400 || $0.contains("\u{202E}") }, "strange: a link with a very long name keeps the question small (\(Int(sheet.frame.height)) high)")
+            window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+            wait(1) { self.window.attachedSheet == nil }
+        } else { check(false, "strange: a link asks before it downloads") }
         tab(0)
         let before = saved
         func status() -> String { host.diagnostics["status"] as? String ?? "" }

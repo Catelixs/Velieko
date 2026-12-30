@@ -149,7 +149,8 @@ extension SettingsWindowController {
         show(.wallpaper)
         guard let window else { return }
         let alert = NSAlert()
-        alert.messageText = name.map { L("Add “%@”?", $0) } ?? L("Add this wallpaper?")
+        // The name comes from outside: on one line and short, so where it comes from stays in view.
+        alert.messageText = name.flatMap(VideoItem.cleanName).map { L("Add “%@”?", $0) } ?? L("Add this wallpaper?")
         alert.informativeText = L("The video is downloaded from %@ (1 GB at most).", url.host ?? "?") + "\n"
             + L("You see it in the preview first; nothing changes until you save.")
         alert.addButton(withTitle: L("Download"))
@@ -186,7 +187,7 @@ extension SettingsWindowController {
         if let chosen {
             present(chosen.id.uuidString, edited: chosen)
         } else if let name = payload.video?.name {
-            setStatus(L("You don't have the video “%@”.", name))
+            setStatus(L("You don't have the video “%@”.", VideoItem.cleanName(name) ?? "?"))
         } else if let template = payload.templateID, WallpaperTemplates.exists(template) {
             present(WallpaperSettings.Choice.template(WallpaperTemplates.template(id: template).id))
         } else {
