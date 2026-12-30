@@ -218,10 +218,13 @@ extension WallpaperTab {
     /// Looks at the whole wallpaper: moments of a video, times of the day, and what is in front.
     /// Answers on the main thread; `nil` without a picture.
     static func study(_ content: WallpaperSettings.Content, _ settings: WallpaperSettings, _ aspect: CGFloat, _ answer: @escaping (ClockMatch.Study?) -> Void) {
+        let fit = content.canFit ? content.fit : WallpaperFit()
         func finish(_ make: @escaping () -> (pictures: [CGImage], free: CGImage?)) {
             DispatchQueue.global(qos: .userInitiated).async {
                 let found = autoreleasepool { () -> ClockMatch.Study? in
-                    let (pictures, free) = make()
+                    let (whole, open) = make()
+                    // Only the part that is on the screen counts.
+                    let pictures = whole.map { fit.cut($0, for: aspect) }, free = open.map { fit.cut($0, for: aspect) }
                     return pictures.isEmpty ? nil : ClockMatch.Study(pictures, free: free, aspect: aspect)
                 }
                 DispatchQueue.main.async { answer(found) }
@@ -255,7 +258,7 @@ extension WallpaperTab {
     /// Another wallpaper, or a longer line: then other ideas suit.
     private var matchKey: String {
         let clock = host.draft.clock
-        return "\(host.picked)|\(screenShape)|\(shownContent.video.map { "\($0.trimStart)|\($0.trimEnd)" } ?? "")|\(clock.showsDate)|\(clock.dateForm)|\(clock.showsWeather)|\(clock.showsBattery)|\(clock.hours)|\(clock.showsSeconds)|\(Widiko.areas)|\(FrontEdits.version)"
+        return "\(host.picked)|\(screenShape)|\(shownContent.video.map { "\($0.trimStart)|\($0.trimEnd)" } ?? "")|\(clock.showsDate)|\(clock.dateForm)|\(clock.showsWeather)|\(clock.showsBattery)|\(clock.hours)|\(clock.showsSeconds)|\(Widiko.areas)|\(FrontEdits.version)\(shownContent.fit.key)"
     }
 
     private func showIdea(_ index: Int) {

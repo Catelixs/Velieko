@@ -159,9 +159,9 @@ final class FrontEditor: NSObject, NSWindowDelegate {
     private let status = Form.note("")
 
     /// Opens on top of `window`. `done` runs after the change is saved.
-    static func open(_ url: URL, video: VideoItem?, clock: ClockStyle, screen: CGSize, on window: NSWindow, done: @escaping () -> Void) {
+    static func open(_ url: URL, video: VideoItem?, clock: ClockStyle, screen: CGSize, fit: WallpaperFit = WallpaperFit(), on window: NSWindow, done: @escaping () -> Void) {
         guard open == nil else { return }
-        let editor = FrontEditor(url, isVideo: video != nil, clock: clock, screen: screen, parent: window, done: done)
+        let editor = FrontEditor(url, isVideo: video != nil, clock: clock, screen: screen, fit: fit, parent: window, done: done)
         open = editor
         window.beginSheet(editor.sheet) { _ in
             open = nil
@@ -169,7 +169,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         editor.load(video)
     }
 
-    private init(_ url: URL, isVideo: Bool, clock: ClockStyle, screen: CGSize, parent: NSWindow, done: @escaping () -> Void) {
+    private init(_ url: URL, isVideo: Bool, clock: ClockStyle, screen: CGSize, fit: WallpaperFit, parent: NSWindow, done: @escaping () -> Void) {
         self.url = url
         self.isVideo = isVideo
         var style = clock
@@ -178,7 +178,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         self.screen = screen.width > 0 && screen.height > 0 ? screen : CGSize(width: 16, height: 10)
         self.done = done
         self.parent = parent
-        canvas = FrontCanvas(clock: style, screen: self.screen)
+        canvas = FrontCanvas(clock: style, screen: self.screen, fit: fit)
         sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 600), styleMask: [.titled], backing: .buffered, defer: true)
         super.init()
         sheet.appearance = parent.appearance
@@ -446,6 +446,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         canvas.clickForTest(at: point, erasing: erasing)
     }
     func sweepForTest(_ points: [CGPoint]) { canvas.sweepForTest(points) }
+    var shownForTest: CGRect { canvas.shownForTest }
     var sweepsForTest: Int { canvas.sweeps }
     var canSaveForTest: Bool { save.isEnabled }
     func resultForTest() -> CGImage? { canvas.result() }
@@ -513,6 +514,8 @@ final class FrontCanvas: NSView {
 
     private let clock = ClockFace()
     private let screen: CGSize
+    /// Zoomed or moved in the window: then another part of the picture is on the screen.
+    private let fit: WallpaperFit
     private let pictureLayer = CALayer(), clockHolder = CALayer(), frontLayer = CALayer(), tint = CALayer(), dateHolder = CALayer()
     private let frontMask = CALayer(), tintMask = CALayer(), outside = CAShapeLayer(), cursor = CAShapeLayer()
     private var picture: CGImage?
@@ -542,8 +545,9 @@ final class FrontCanvas: NSView {
     private var round = 0
     private static let mostSweeps = 6
 
-    init(clock style: ClockStyle, screen: CGSize) {
+    init(clock style: ClockStyle, screen: CGSize, fit: WallpaperFit) {
         self.screen = screen
+        self.fit = fit
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
@@ -930,13 +934,9 @@ final class FrontCanvas: NSView {
     /// The part of the picture that fills the screen.
     private var screenFrame: CGRect {
         let whole = pictureFrame, aspect = screen.width / screen.height
-        guard whole.width > 0 else { return .zero }
-        if whole.width / whole.height > aspect {
-            let width = whole.height * aspect
-            return CGRect(x: whole.midX - width / 2, y: whole.minY, width: width, height: whole.height)
-        }
-        let height = whole.width / aspect
-        return CGRect(x: whole.minX, y: whole.midY - height / 2, width: whole.width, height: height)
+        guard whole.width > 0, whole.height > 0 else { return .zero }
+        let part = fit.seen(of: whole.width / whole.height, on: aspect)
+        return CGRect(x: whole.minX + part.minX * whole.width, y: whole.minY + part.minY * whole.height, width: part.width * whole.width, height: part.height * whole.height)
     }
 
     override func layout() {
@@ -1102,6 +1102,11 @@ final class FrontCanvas: NSView {
         choose(at: CGPoint(x: whole.minX + point.x * whole.width, y: whole.minY + point.y * whole.height), erasing: erasing)
     }
 
+    /// The part of the picture that is on the screen, 0...1.
+    var shownForTest: CGRect {
+        let whole = pictureFrame, shown = screenFrame
+        return CGRect(x: (shown.minX - whole.minX) / whole.width, y: (shown.minY - whole.minY) / whole.height, width: shown.width / whole.width, height: shown.height / whole.height)
+    }
     var toolsReadyForTest: Bool { pixels != nil && objectsLooked }
     var busyForTest: Int { busy }
 

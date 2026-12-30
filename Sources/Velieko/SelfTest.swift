@@ -2347,6 +2347,25 @@ final class SelfTest {
         check(photos == spots.map(\.1), "fit: a photo shows the chosen part (\(photos))")
         check(drawn(.init(zoom: 1, x: 0, y: 0.5), CGSize(width: 200, height: 300)) == "RRBB", "fit: a wide photo on an upright screen, moved to its left side")
 
+        // The clock help and the painting window look at the part in view, not at the middle of the whole.
+        for (fit, side) in [(WallpaperFit(zoom: 2, x: 0, y: 1), "R"), (WallpaperFit(zoom: 2, x: 1, y: 0), "Y")] {
+            var content = saved.mainContent
+            content.video = item
+            content.fit = fit
+            var study: ClockMatch.Study?, isReady = false
+            WallpaperTab.study(content, saved, 1.6) { study = $0; isReady = true }
+            wait(40) { isReady }
+            let colour = study?.scene.colours.first ?? .zero, last = study?.scene.colours.last ?? .zero
+            let seen = colour.x > 0.7 && colour.y < 0.4 ? "R" : colour.x > 0.7 && colour.y > 0.7 ? "Y" : "-"
+            check(seen == side && abs(colour.x - last.x) + abs(colour.y - last.y) < 0.2, "fit: find match looks at the part in view (\(seen), \(colour))")
+            FrontEditor.open(photo, video: nil, clock: ClockStyle(), screen: CGSize(width: 1600, height: 1000), fit: fit, on: window) {}
+            wait(60) { FrontEditor.shown?.isReady == true }
+            let part = FrontEditor.shown?.shownForTest ?? .zero, want = fit.seen(of: 1.6, on: 1.6)
+            check(abs(part.minX - want.minX) + abs(part.minY - want.minY) + abs(part.width - want.width) < 0.02, "fit: the painting window shows the clock in that part (\(part))")
+            FrontEditor.shown?.finishForTest(saving: false)
+            wait(0.3)
+        }
+
         // The movies and the still picture of the lock screen: the same part, in the shape of the screen.
         func movie(_ source: SystemVideoSource, _ name: String) -> CGImage? {
             let url = folder.appendingPathComponent(name + ".mov"), exporter = WallpaperMovieExporter()
