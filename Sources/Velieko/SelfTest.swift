@@ -2298,6 +2298,7 @@ final class SelfTest {
             pick("language", index)
             wait(1) { self.control("tabs", NSSegmentedControl.self)?.label(forSegment: 2) == title }
             check(control("tabs", NSSegmentedControl.self)?.label(forSegment: 2) == title, "language \(index): \(title)")
+            check(WallpaperTab.times(0.75) == (title == "Settings" ? "0.75×" : "0,75×"), "language \(index): numbers as in that language")
         }
         check(host.draft.templateID == other && host.hasChanges, "unsaved choice survives a language change")
         host.cancel()

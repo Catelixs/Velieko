@@ -636,11 +636,16 @@ final class WallpaperTab: NSView {
         return [effect, amount.row, zoom, depth]
     }
 
+    /// "0.75×", in Dutch "0,75×".
+    static func times(_ value: Double) -> String {
+        String(format: "%g×", locale: Locale(identifier: VideoStore.shared.settings.language.code), (value * 100).rounded() / 100)
+    }
+
     private func videoOptions(_ item: VideoItem, _ subtitle: NSTextField) -> [NSView] {
         // Weak, or the sliders would keep this tab and its video alive.
         let edit = { [weak self] (change: @escaping (inout VideoItem) -> Void) in _ = self?.edit(item, change) }
         let percent = percent
-        func times(_ value: Double) -> String { String(format: "%g×", (value * 100).rounded() / 100) }
+        let times = Self.times
 
         let volume = Form.slider("volume", L("Volume"), 0...1, item.volume, shown: percent(item.volume)) { [weak self] raw in
             let value = raw < 0.01 ? 0 : raw
