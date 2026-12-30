@@ -109,7 +109,7 @@ Velieko is een van een paar kleine, gratis apps die je Mac een eigen gezicht gev
 | <img src="docs/images/apps/Curviko.png" width="40"> | **[Curviko](https://github.com/Catelixs/Curviko)** | Je eigen cursors, sporen, klikeffecten en een vriendje dat je muis volgt. |
 | <img src="docs/images/apps/Widiko.png" width="40"> | **[Widiko](https://github.com/Catelixs/Widiko)** | Widgets die je zelf ontwerpt: klokken, weer, agenda, foto's en meer. |
 | <img src="docs/images/apps/Ikooniko.png" width="40"> | **[Ikooniko](https://github.com/Catelixs/Ikooniko)** | Andere iconen voor je apps en mappen, en pakketten voor je hele Mac. |
-| <img src="docs/images/apps/Dockiko.png" width="40"> | **Dockiko** | Binnenkort: geef je Dock een eigen gezicht. |
+| <img src="docs/images/apps/Dockiko.png" width="40"> | **[Dockiko](https://github.com/Catelixs/Dockiko)** | Een Dock van jezelf, met looks, animaties en nette groepjes. |
 
 <details>
 <summary><b>Voor ontwikkelaars</b></summary>
