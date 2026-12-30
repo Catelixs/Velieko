@@ -125,6 +125,7 @@ final class SearchSheet: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         self.done = done
         super.init()
         window.isReleasedWhenClosed = false
+        window.preventsApplicationTerminationWhenModal = false // never holds up shutting down
         field.placeholderString = L("Search wallpapers and settings")
         field.setAccessibilityLabel(L("Search wallpapers and settings"))
         field.identifier = NSUserInterfaceItemIdentifier("search")

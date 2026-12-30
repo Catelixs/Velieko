@@ -652,6 +652,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         alert.addButton(withTitle: L("Rename"))
         alert.addButton(withTitle: L("Cancel"))
         alert.window.initialFirstResponder = field
+        alert.window.preventsApplicationTerminationWhenModal = false // never holds up shutting down
         alert.beginSheetModal(for: window) { [weak self] in if $0 == .alertFirstButtonReturn { self?.rename(id, to: field.stringValue) } }
     }
 
@@ -678,6 +679,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         alert.informativeText = L("The copy in Velieko is deleted. Your original file stays where it is.")
         alert.addButton(withTitle: L("Remove")).hasDestructiveAction = true
         alert.addButton(withTitle: L("Cancel"))
+        alert.window.preventsApplicationTerminationWhenModal = false
         alert.beginSheetModal(for: window) { [weak self] in if $0 == .alertFirstButtonReturn { self?.remove(item) } }
     }
 
