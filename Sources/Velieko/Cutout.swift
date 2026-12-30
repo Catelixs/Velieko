@@ -28,23 +28,87 @@ enum Cutout {
     }
 
     /// The answer of the model. It is loaded for one photo and goes again: the answers are kept, so it is seldom needed.
-    private static func look(at photo: CGImage) -> [UInt8]? {
-        guard let package = TemplateImages.file("Cutout.mlpackage", in: "Models"), let compiled = try? MLModel.compileModel(at: package) else { return nil }
-        defer { try? FileManager.default.removeItem(at: compiled) }
-        let how = MLModelConfiguration()
-        // Preparing this model for the Neural Engine takes minutes, and the graphics chip draws the wallpaper meanwhile.
-        how.computeUnits = .cpuOnly
-        guard let model = try? MLModel(contentsOf: compiled, configuration: how),
-              let square = square(photo), let image = try? MLFeatureValue(cgImage: square, pixelsWide: side, pixelsHigh: side, pixelFormatType: kCVPixelFormatType_32BGRA, options: nil),
-              let input = try? MLDictionaryFeatureProvider(dictionary: ["image": image]),
-              let answer = try? model.prediction(from: input).featureValue(for: "alpha")?.multiArrayValue, answer.count == count else { return nil }
-        // Whatever kind of number this Mac answers with.
-        guard let floats = try? MLMultiArray(shape: [1, 1, NSNumber(value: side), NSNumber(value: side)], dataType: .float32) else { return nil }
-        copy(answer, to: floats)
-        return floats.withUnsafeBufferPointer(ofType: Float.self) { values in
-            // The faintest haze goes, and nearly whole becomes whole.
-            values.map { $0.isFinite ? UInt8(min(max(($0 - 0.04) / 0.92, 0), 1) * 255 + 0.5) : 0 }
+    private static func look(at photo: CGImage) -> [UInt8]? { Finder()?.look(at: photo) }
+
+    /// The model, loaded. It takes much memory, so only keep one while it is being used. Not on the main thread.
+    final class Finder {
+        private let model: MLModel
+
+        init?() {
+            guard let package = TemplateImages.file("Cutout.mlpackage", in: "Models"), let compiled = try? MLModel.compileModel(at: package) else { return nil }
+            defer { try? FileManager.default.removeItem(at: compiled) }
+            let how = MLModelConfiguration()
+            // Preparing this model for the Neural Engine takes minutes, and the graphics chip draws the wallpaper meanwhile.
+            how.computeUnits = .cpuOnly
+            guard let model = try? MLModel(contentsOf: compiled, configuration: how) else { return nil }
+            self.model = model
         }
+
+        /// How much of each place is in front, rows from the top.
+        func look(at photo: CGImage) -> [UInt8]? {
+            guard let square = square(photo), let image = try? MLFeatureValue(cgImage: square, pixelsWide: side, pixelsHigh: side, pixelFormatType: kCVPixelFormatType_32BGRA, options: nil),
+                  let input = try? MLDictionaryFeatureProvider(dictionary: ["image": image]),
+                  let answer = try? model.prediction(from: input).featureValue(for: "alpha")?.multiArrayValue, answer.count == count else { return nil }
+            // Whatever kind of number this Mac answers with.
+            guard let floats = try? MLMultiArray(shape: [1, 1, NSNumber(value: side), NSNumber(value: side)], dataType: .float32) else { return nil }
+            copy(answer, to: floats)
+            return floats.withUnsafeBufferPointer(ofType: Float.self) { values in
+                // The faintest haze goes, and nearly whole becomes whole.
+                values.map { $0.isFinite ? UInt8(min(max(($0 - 0.04) / 0.92, 0), 1) * 255 + 0.5) : 0 }
+            }
+        }
+    }
+
+    // MARK: - The hair brush of `FrontEditor`
+
+    /// Looks again, from close by, where someone swept over the edge of hair or fur. Not on the main thread.
+    final class HairBrush {
+        private let picture: CGImage
+        private lazy var finder = Finder()
+        private lazy var whole = finder?.look(at: picture)
+
+        init(_ picture: CGImage) { self.picture = picture }
+
+        /// What to do with the painting in `crop`: first take `cut` away, then add `add`. Both rows from the top.
+        struct Change { let cut: [UInt8], add: [UInt8] }
+
+        /// The part of the picture to look at for a sweep; both in pixels, (0, 0) at the lower left. Too close by, the
+        /// model no longer sees what the hair belongs to.
+        static func crop(for sweep: CGRect, in size: CGSize) -> CGRect {
+            let length = max(max(sweep.width, sweep.height) * 2, max(size.width, size.height) * 0.3)
+            let width = min(length, size.width).rounded(), height = min(length, size.height).rounded()
+            return CGRect(x: min(max(sweep.midX - width / 2, 0), size.width - width).rounded(), y: min(max(sweep.midY - height / 2, 0), size.height - height).rounded(),
+                          width: width, height: height)
+        }
+
+        /// `painted` and `sweep`: images of the size of the whole painting. `brush`: how wide the sweep was, in its pixels.
+        /// Nil when the model sees something else than what was painted, or does not work here.
+        func change(_ crop: CGRect, painted: CGImage, sweep: CGImage, brush: CGFloat) -> Change? {
+            let size = CGSize(width: painted.width, height: painted.height)
+            let wide = CGFloat(picture.width) / size.width, high = CGFloat(picture.height) / size.height
+            let near = CGRect(x: crop.minX * wide, y: (size.height - crop.maxY) * high, width: crop.width * wide, height: crop.height * high).integral
+            guard let part = picture.cropping(to: near), let old = Cutout.gray(painted, part: crop), let swept = Cutout.gray(sweep, part: crop) else { return nil }
+            let deep = Int(brush * 0.35 * CGFloat(side) / max(crop.width, crop.height))
+            if let answer = finder?.look(at: part), let change = Cutout.brushed(answer, old: old, swept: swept, deep: deep) { return change }
+            guard let whole, let image = FrontTools.image(whole, width: side, height: side),
+                  let answer = Cutout.gray(image, part: CGRect(x: crop.minX / size.width * CGFloat(side), y: crop.minY / size.height * CGFloat(side),
+                                                               width: crop.width / size.width * CGFloat(side), height: crop.height / size.height * CGFloat(side))) else { return nil }
+            return Cutout.brushed(answer, old: old, swept: swept, deep: deep)
+        }
+    }
+
+    /// The answer of the model only where someone swept. What lies `deep` inside the painting always stays; when the model
+    /// does not see most of that, it is looking at something else.
+    static func brushed(_ answer: [UInt8], old: [UInt8], swept: [UInt8], deep: Int) -> HairBrush.Change? {
+        let inside = shrunk(old.map { $0 > 200 ? 255 : 0 }, min(max(deep, 2), 80)), kept = blurred(inside, 5)
+        // A little wider than the sweep, so no line stays where its soft edge is.
+        let cut = blurred(grown(swept, 8), 9)
+        var sure = 0, seen = 0
+        for i in 0..<count where inside[i] > 0 && swept[i] > 127 { sure += 1; if answer[i] > 127 { seen += 1 } }
+        guard sure < 200 || seen * 2 > sure else { return nil }
+        var add = [UInt8](repeating: 0, count: count)
+        for i in 0..<count { add[i] = UInt8(Int(max(answer[i], min(kept[i], inside[i]))) * Int(cut[i]) / 255) }
+        return .init(cut: cut, add: add)
     }
 
     /// Made small with care: Core ML's own way skips pixels, and then the model sees less.
@@ -123,14 +187,15 @@ enum Cutout {
     /// The part of the picture that is in front, 0...1.
     static func share(_ mask: [UInt8]) -> Double { Double(mask.reduce(0) { $0 + Int($1) }) / Double(mask.count * 255) }
 
-    /// How transparent a picture is at each place, at the size of the masks.
-    private static func gray(_ image: CGImage) -> [UInt8]? {
+    /// How transparent a picture is at each place, at the size of the masks. `part`: only this part of it, (0, 0) at the lower left.
+    private static func gray(_ image: CGImage, part: CGRect? = nil) -> [UInt8]? {
         var values = [UInt8](repeating: 0, count: count)
         let drawn = values.withUnsafeMutableBytes { buffer -> Bool in
             guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
                                           space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return false }
             context.interpolationQuality = .high
-            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            let part = part ?? CGRect(x: 0, y: 0, width: image.width, height: image.height), wide = CGFloat(side) / part.width, high = CGFloat(side) / part.height
+            context.draw(image, in: CGRect(x: -part.minX * wide, y: -part.minY * high, width: CGFloat(image.width) * wide, height: CGFloat(image.height) * high))
             return true
         }
         return drawn ? values : nil
@@ -141,6 +206,11 @@ enum Cutout {
     /// The photo with only what the mask keeps. The colour of the old background goes out of the soft edge, so hair has no light rim.
     static func apply(_ mask: [UInt8], to photo: CGImage) -> CGImage? {
         guard mask.count == count, let alpha = FrontTools.image(mask, width: side, height: side) else { return nil }
+        return apply(alpha, to: photo)
+    }
+
+    /// `alpha`: see-through where nothing is in front, of any size.
+    static func apply(_ alpha: CGImage, to photo: CGImage) -> CGImage? {
         let width = photo.width, height = photo.height, area = CGRect(x: 0, y: 0, width: width, height: height)
         let space = photo.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
         let info = CGImageAlphaInfo.premultipliedLast.rawValue

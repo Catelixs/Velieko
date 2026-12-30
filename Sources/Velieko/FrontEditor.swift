@@ -73,6 +73,8 @@ enum FrontEdits {
     /// Only the part of the photo that stands in front.
     static func front(of photo: CGImage, for url: URL) -> CGImage? {
         guard let mask = mask(for: url) else { return nil }
+        // Without the colour of the old background in soft hair, as with what Velieko finds itself.
+        if let clean = Cutout.apply(mask, to: photo) { return clean }
         let area = CGRect(x: 0, y: 0, width: photo.width, height: photo.height)
         return ClockDrawing.picture(area.size, 1) { context in
             context.draw(photo, in: area)
@@ -148,7 +150,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
     private let canvas: FrontCanvas
     private let paint = NSSegmentedControl()
     private let tool = NSSegmentedControl()
-    private var sizeRow = NSStackView(), wandRow = NSStackView(), objectRow = NSStackView()
+    private var sizeRow = NSStackView(), wandRow = NSStackView(), objectRow = NSStackView(), hairRow = NSStackView()
     private let showColour = AccentSwitch()
     private let undo = NSButton()
     private let automatic = NSButton()
@@ -202,7 +204,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
             tool.setWidth(0, forSegment: index)
             tool.setToolTip(kind.tip, forSegment: index)
         }
-        if !FrontCanvas.canFindObjects { tool.setEnabled(false, forSegment: tools.firstIndex(of: .object)!) }
+        if !FrontCanvas.canFindObjects { for kind in [FrontCanvas.Tool.object, .hair] { tool.setEnabled(false, forSegment: tools.firstIndex(of: kind)!) } }
         tool.selectedSegment = 0
         tool.setAccessibilityLabel(L("Tool"))
         tool.onUse("frontTool") { [weak self] control in
@@ -248,6 +250,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         touching.onUse("frontTouching") { [weak self] control in self?.canvas.touching = (control as! NSSwitch).state == .on }
         wandRow = Form.row([Form.text(L("Tolerance")), tolerance, Form.text(L("Only what touches")), touching])
         wandRow.spacing = 6
+        hairRow = Form.row([Form.text(L("Sweep over the edge of hair or fur."), size: 11, secondary: true)])
         objectRow = Form.row([Form.text(L("Click on a person, animal or thing."), size: 11, secondary: true)])
 
         showColour.controlSize = .small
@@ -294,7 +297,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
 
         let choice = Form.row([tool, paint, Form.spacer(), zoomRow])
         choice.spacing = 14
-        let options = Form.row([sizeRow, wandRow, objectRow, Form.spacer(), colourRow])
+        let options = Form.row([sizeRow, hairRow, wandRow, objectRow, Form.spacer(), colourRow])
         options.spacing = 14
         options.heightAnchor.constraint(greaterThanOrEqualToConstant: 22).isActive = true
 
@@ -326,10 +329,13 @@ final class FrontEditor: NSObject, NSWindowDelegate {
     private func update() {
         undo.isEnabled = canvas.canUndo
         automatic.isEnabled = canvas.isReady
-        save.isEnabled = canvas.isReady
-        paint.isEnabled = canvas.isReady
+        // A sweep that is still being worked out has to come along.
+        save.isEnabled = canvas.isReady && canvas.sweeps == 0
+        // The hair brush adds and takes away by itself.
+        paint.isEnabled = canvas.isReady && canvas.tool != .hair
         tool.isEnabled = canvas.isReady
-        sizeRow.isHidden = canvas.tool != .brush
+        sizeRow.isHidden = canvas.tool != .brush && canvas.tool != .hair
+        hairRow.isHidden = canvas.tool != .hair
         wandRow.isHidden = canvas.tool != .wand
         objectRow.isHidden = canvas.tool != .object
         zoomOut.isEnabled = canvas.isReady && canvas.zoom > FrontCanvas.zooms.lowerBound
@@ -439,6 +445,10 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         canvas.touching = touching
         canvas.clickForTest(at: point, erasing: erasing)
     }
+    func sweepForTest(_ points: [CGPoint]) { canvas.sweepForTest(points) }
+    var sweepsForTest: Int { canvas.sweeps }
+    var canSaveForTest: Bool { save.isEnabled }
+    func resultForTest() -> CGImage? { canvas.result() }
     var toolsReadyForTest: Bool { canvas.toolsReadyForTest }
     var busyForTest: Int { canvas.busyForTest }
     var canUndoForTest: Bool { canvas.canUndo }
@@ -452,10 +462,11 @@ final class FrontEditor: NSObject, NSWindowDelegate {
 /// The picture with the clock behind what is painted, and the brush.
 final class FrontCanvas: NSView {
     enum Tool: CaseIterable {
-        case brush, object, wand
+        case brush, hair, object, wand
         var label: String {
             switch self {
             case .brush: return L("Brush")
+            case .hair: return L("Hair")
             case .object: return L("Object")
             case .wand: return L("Magic wand")
             }
@@ -463,6 +474,7 @@ final class FrontCanvas: NSView {
         var symbol: String {
             switch self {
             case .brush: return "paintbrush.pointed"
+            case .hair: return "comb"
             case .object: return "person.crop.rectangle"
             case .wand: return "wand.and.rays"
             }
@@ -470,13 +482,14 @@ final class FrontCanvas: NSView {
         var tip: String {
             switch self {
             case .brush: return L("Paint with the mouse.")
+            case .hair: return L("Sweep over the edge of hair or fur: Velieko looks closely there and finds the loose hairs.")
             case .object: return L("Click on a person, animal or thing: Velieko chooses all of it.")
             case .wand: return L("Click on a colour: Velieko chooses everything that looks like it.")
             }
         }
     }
 
-    /// Finding objects needs macOS 14.
+    /// Finding objects and hair needs macOS 14.
     static var canFindObjects: Bool { if #available(macOS 14, *) { return true } else { return false } }
     var tool = Tool.brush { didSet { note = nil; moveCursor(to: lastMouse) } }
     /// Magic wand: how different a colour may be, 0...1, and only the part that touches the click.
@@ -519,6 +532,15 @@ final class FrontCanvas: NSView {
     private let work = DispatchQueue(label: "Velieko.front-tools", qos: .userInitiated)
     /// Clicks with the wand or the object that are still being worked out.
     private var busy = 0
+    /// The hair brush: where was swept, until the hairs there are found.
+    private let sweepLayer = CALayer(), sweepMask = CALayer()
+    private var swept: CGContext?, sweep: [CGPoint] = []
+    private var hair: Cutout.HairBrush?
+    private let hairWork = DispatchQueue(label: "Velieko.hair-brush", qos: .userInitiated)
+    /// Sweeps still being worked out; `round` goes up when they are no longer wanted.
+    private(set) var sweeps = 0
+    private var round = 0
+    private static let mostSweeps = 6
 
     init(clock style: ClockStyle, screen: CGSize) {
         self.screen = screen
@@ -536,6 +558,9 @@ final class FrontCanvas: NSView {
         frontLayer.mask = frontMask
         tint.mask = tintMask
         tint.backgroundColor = Look.accent.withAlphaComponent(0.5).cgColor
+        sweepMask.contentsGravity = .resize
+        sweepLayer.mask = sweepMask
+        sweepLayer.backgroundColor = NSColor.systemYellow.withAlphaComponent(0.55).cgColor
         outside.fillRule = .evenOdd
         outside.fillColor = NSColor.black.withAlphaComponent(0.45).cgColor
         cursor.fillColor = nil
@@ -550,7 +575,7 @@ final class FrontCanvas: NSView {
         clockHolder.addSublayer(clock.layer)
         // Behind like on the desktop: the date only when it goes behind too.
         if style.dateBehind { clockHolder.addSublayer(clock.front) } else { dateHolder.addSublayer(clock.front) }
-        for part in [pictureLayer, clockHolder, frontLayer, tint, dateHolder, outside, cursor] { layer?.addSublayer(part) }
+        for part in [pictureLayer, clockHolder, frontLayer, tint, sweepLayer, dateHolder, outside, cursor] { layer?.addSublayer(part) }
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel(L("What stands in front?"))
@@ -583,6 +608,8 @@ final class FrontCanvas: NSView {
         isReady = mask != nil
         history = []
         prepareTools(picture)
+        hair = Self.canFindObjects ? Cutout.HairBrush(picture) : nil
+        forgetSweeps()
         zoom = 1
         centre = CGPoint(x: 0.5, y: 0.5)
         needsLayout = true
@@ -629,9 +656,11 @@ final class FrontCanvas: NSView {
         }
     }
 
-    var canUndo: Bool { !history.isEmpty }
+    var canUndo: Bool { !history.isEmpty || sweeps > 0 }
 
     func undo() {
+        // The newest thing done is a sweep that is not there yet: then that one goes.
+        if sweeps > 0 { forgetSweeps(); note = nil; changed?(); return }
         guard let previous = history.popLast() else { return }
         fill(with: previous.image)
         isAutomatic = previous.isAutomatic
@@ -640,6 +669,8 @@ final class FrontCanvas: NSView {
 
     func startOver() {
         guard isReady else { return }
+        forgetSweeps()
+        note = nil
         if !isAutomatic { remember() }
         fill(with: automatic)
         isAutomatic = true
@@ -685,7 +716,7 @@ final class FrontCanvas: NSView {
         let mine = session, width = mask.width, height = mask.height
         let part = CGPoint(x: spot.x / CGFloat(width), y: spot.y / CGFloat(height))
         switch tool {
-        case .brush:
+        case .brush, .hair:
             return
         case .wand:
             guard let pixels else { return say(L("One moment…")) }
@@ -713,6 +744,91 @@ final class FrontCanvas: NSView {
                 }
             }
         }
+    }
+
+    // MARK: - Hair
+
+    private func sweep(to point: CGPoint) {
+        guard let mask, let next = pixel(point) else { return }
+        if swept == nil {
+            swept = CGContext(data: nil, width: mask.width, height: mask.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)
+            swept?.setLineCap(.round)
+        }
+        swept?.setLineWidth(sweepWidth)
+        swept?.move(to: sweep.last ?? next)
+        swept?.addLine(to: next)
+        swept?.strokePath()
+        sweep.append(next)
+        showSweeps()
+    }
+
+    /// In pixels of the painting. As with the brush: zoomed in, it is finer.
+    private var sweepWidth: CGFloat { brush * CGFloat(mask?.width ?? 0) / zoom }
+
+    private func showSweeps() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        sweepMask.contents = swept?.makeImage()
+        sweepLayer.isHidden = swept == nil
+        CATransaction.commit()
+    }
+
+    private func forgetSweeps() {
+        round += 1
+        sweeps = 0
+        swept = nil
+        sweep = []
+        showSweeps()
+    }
+
+    /// The mouse was let go: look for the hairs there.
+    private func endSweep() {
+        guard !sweep.isEmpty, let mask, let hair, let painted = mask.makeImage() else { return }
+        let points = sweep, width = sweepWidth, mine = round
+        sweep = []
+        guard let line = CGContext(data: nil, width: mask.width, height: mask.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return }
+        line.setLineCap(.round)
+        line.setLineJoin(.round)
+        line.setLineWidth(width)
+        line.move(to: points[0])
+        (points.count == 1 ? points : Array(points.dropFirst())).forEach { line.addLine(to: $0) }
+        let all = CGRect(x: 0, y: 0, width: mask.width, height: mask.height)
+        let area = line.boundingBoxOfPath.insetBy(dx: -width / 2, dy: -width / 2).intersection(all)
+        line.strokePath()
+        guard !area.isEmpty, let shape = line.makeImage() else { return forgetSweeps() }
+        let crop = Cutout.HairBrush.crop(for: area, in: all.size)
+        sweeps += 1
+        say(L("Looking for hairs…"))
+        hairWork.async { [weak self] in
+            // Taken back meanwhile, or the window is closed: no need to look.
+            guard DispatchQueue.main.sync(execute: { self?.round == mine }) else { return }
+            let change = autoreleasepool { hair.change(crop, painted: painted, sweep: shape, brush: width) }
+            DispatchQueue.main.async {
+                guard let self, self.round == mine else { return }
+                self.sweeps -= 1
+                self.comb(change, crop)
+                if self.sweeps == 0, self.sweep.isEmpty { self.swept = nil; self.showSweeps() }
+                self.changed?()
+            }
+        }
+    }
+
+    private func comb(_ change: Cutout.HairBrush.Change?, _ crop: CGRect) {
+        let side = Cutout.side
+        guard let mask, let change, let cut = FrontTools.image(change.cut, width: side, height: side), let add = FrontTools.image(change.add, width: side, height: side) else {
+            note = L("No hair found there. Try a wider sweep, or use the brush.")
+            return
+        }
+        remember()
+        isAutomatic = false
+        note = sweeps > 0 ? note : nil
+        mask.interpolationQuality = .high
+        mask.setBlendMode(.destinationOut)
+        mask.draw(cut, in: crop)
+        mask.setBlendMode(.plusLighter)
+        mask.draw(add, in: crop)
+        mask.setBlendMode(.normal)
+        show()
     }
 
     /// A tool is ready: "wait" goes away, so the window does not keep saying it.
@@ -828,9 +944,10 @@ final class FrontCanvas: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let whole = pictureFrame, shown = screenFrame
-        for part in [pictureLayer, frontLayer, tint] { part.frame = whole }
+        for part in [pictureLayer, frontLayer, tint, sweepLayer] { part.frame = whole }
         frontMask.frame = CGRect(origin: .zero, size: whole.size)
         tintMask.frame = frontMask.frame
+        sweepMask.frame = frontMask.frame
         for part in [clockHolder, dateHolder] { part.frame = shown }
         let path = CGMutablePath()
         path.addRect(whole)
@@ -873,6 +990,7 @@ final class FrontCanvas: NSView {
     override func mouseDown(with event: NSEvent) {
         guard isReady else { return }
         let point = convert(event.locationInWindow, from: nil)
+        guard tool != .hair else { return startSweep(at: point) }
         guard tool == .brush else { return choose(at: point, erasing: erases != event.modifierFlags.contains(.option)) }
         note = nil
         remember()
@@ -884,6 +1002,7 @@ final class FrontCanvas: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if goOnSweeping(event) { return }
         guard isReady, tool == .brush, let from = last else { return }
         let point = convert(event.locationInWindow, from: nil)
         stroke(from: from, to: point, erasing: erases != event.modifierFlags.contains(.option))
@@ -891,11 +1010,12 @@ final class FrontCanvas: NSView {
         moveCursor(to: point)
     }
 
-    override func mouseUp(with event: NSEvent) { last = nil }
+    override func mouseUp(with event: NSEvent) { last = nil; endSweep() }
 
     override func rightMouseDown(with event: NSEvent) {
         guard isReady else { return }
         let point = convert(event.locationInWindow, from: nil)
+        guard tool != .hair else { return startSweep(at: point) }
         guard tool == .brush else { return choose(at: point, erasing: !erases) }
         note = nil
         remember()
@@ -906,6 +1026,7 @@ final class FrontCanvas: NSView {
     }
 
     override func rightMouseDragged(with event: NSEvent) {
+        if goOnSweeping(event) { return }
         guard isReady, tool == .brush, let from = last else { return }
         let point = convert(event.locationInWindow, from: nil)
         stroke(from: from, to: point, erasing: !erases)
@@ -913,7 +1034,23 @@ final class FrontCanvas: NSView {
         moveCursor(to: point)
     }
 
-    override func rightMouseUp(with event: NSEvent) { last = nil }
+    override func rightMouseUp(with event: NSEvent) { last = nil; endSweep() }
+
+    private func startSweep(at point: CGPoint) {
+        guard sweeps < Self.mostSweeps else { return }
+        note = nil
+        sweep(to: point)
+        changed?()
+    }
+
+    /// The mouse moves with the button down, while sweeping for hair.
+    private func goOnSweeping(_ event: NSEvent) -> Bool {
+        guard isReady, tool == .hair, !sweep.isEmpty else { return false }
+        let point = convert(event.locationInWindow, from: nil)
+        sweep(to: point)
+        moveCursor(to: point)
+        return true
+    }
 
     override func mouseMoved(with event: NSEvent) { moveCursor(to: convert(event.locationInWindow, from: nil)) }
     override func mouseEntered(with event: NSEvent) { NSCursor.crosshair.set() }
@@ -928,7 +1065,7 @@ final class FrontCanvas: NSView {
 
     private func moveCursor(to point: CGPoint?) {
         lastMouse = point
-        guard let point, isReady, tool == .brush else { cursor.isHidden = true; return }
+        guard let point, isReady, tool == .brush || tool == .hair else { cursor.isHidden = true; return }
         let size = brush * fitFrame.width
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -947,6 +1084,17 @@ final class FrontCanvas: NSView {
         isAutomatic = false
         stroke(from: place(from), to: place(to), erasing: erasing)
         changed?()
+    }
+
+    /// A sweep with the hair brush along these places.
+    func sweepForTest(_ points: [CGPoint]) {
+        let whole = pictureFrame
+        tool = .hair
+        for (index, p) in points.enumerated() {
+            let place = CGPoint(x: whole.minX + p.x * whole.width, y: whole.minY + p.y * whole.height)
+            if index == 0 { startSweep(at: place) } else if !sweep.isEmpty { sweep(to: place) }
+        }
+        endSweep()
     }
 
     func clickForTest(at point: CGPoint, erasing: Bool) {

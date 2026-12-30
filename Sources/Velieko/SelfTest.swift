@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("stress", testStress), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -1548,6 +1548,39 @@ final class SelfTest {
     }
 
     /// Painting what stands in front, for a photo and for a video.
+    /// The hair brush: the rules with made-up answers, and the window with a real one.
+    private func testHair(_ editor: FrontEditor, _ sky: CGPoint) {
+        let side = Cutout.side
+        func field(_ value: (Int, Int) -> Int) -> [UInt8] { (0..<Cutout.count).map { UInt8(value($0 % side, $0 / side)) } }
+        // Painted on the left half; swept over the edge; the model sees thin hairs to the right of it.
+        let old = field { x, _ in x < 512 ? 255 : 0 }, swept = field { x, y in abs(x - 512) < 100 && abs(y - 512) < 200 ? 255 : 0 }
+        let hairs = field { x, y in x < 480 ? 255 : x < 580 && y % 20 < 6 ? 180 : 0 }
+        func after(_ change: Cutout.HairBrush.Change, _ x: Int, _ y: Int) -> Int { let i = y * side + x; return Int(old[i]) * (255 - Int(change.cut[i])) / 255 + Int(change.add[i]) }
+        if let change = Cutout.brushed(hairs, old: old, swept: swept, deep: 60) {
+            check(after(change, 540, 502) > 150 && after(change, 540, 512) < 10 && after(change, 500, 512) < 10, "hair: loose hairs come, what is between them goes")
+            check(after(change, 430, 512) >= 250 && after(change, 540, 900) == 0 && after(change, 500, 900) == 255, "hair: inside and where nobody swept stay")
+        } else { check(false, "hair: an answer") }
+        check(Cutout.brushed([UInt8](repeating: 0, count: Cutout.count), old: old, swept: swept, deep: 20) == nil, "hair: the model sees something else, so nothing breaks")
+        let screen = CGSize(width: 1600, height: 1000), crops = [CGRect(x: 0, y: 0, width: 10, height: 10), CGRect(x: 1500, y: 900, width: 100, height: 100), CGRect(x: 0, y: 0, width: 1600, height: 1000)].map { Cutout.HairBrush.crop(for: $0, in: screen) }
+        check(crops.allSatisfy { CGRect(origin: .zero, size: screen).contains($0) && $0.width >= 480 } && crops[2].size == screen, "hair: looks inside the picture (\(crops))")
+
+        editor.startOverForTest()
+        let edge = (0...12).map { CGPoint(x: 0.1 + Double($0) * 0.02, y: 0.6) }
+        editor.sweepForTest(edge)
+        check(editor.sweepsForTest == 1 && !editor.canSaveForTest && editor.canUndoForTest && editor.noteForTest == L("Looking for hairs…"), "hair: looking, not to be saved yet")
+        editor.undoForTest()
+        check(editor.sweepsForTest == 0 && editor.canSaveForTest && editor.isAutomaticForTest, "hair: undo stops the looking")
+        let far = CGPoint(x: 0.9, y: 0.1), before = editor.coverageForTest(at: far)
+        for _ in 0..<12 { editor.sweepForTest(edge) }
+        check(editor.sweepsForTest == 6, "hair: impatient sweeps do not pile up (\(editor.sweepsForTest))")
+        wait(90) { editor.sweepsForTest == 0 }
+        check(editor.sweepsForTest == 0 && editor.canSaveForTest && editor.coverageForTest(at: far) == before && editor.coverageForTest(at: sky) < 0.1, "hair: all looked at, the rest stays (\(editor.noteForTest ?? "-"))")
+        editor.sweepForTest(edge)
+        editor.startOverForTest()
+        wait(3)
+        check(editor.isAutomaticForTest && editor.sweepsForTest == 0, "hair: analyse stops the looking too")
+    }
+
     private func testFront() {
         tab(0)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("front\(getpid())")
@@ -1654,6 +1687,7 @@ final class SelfTest {
             let part = object.flatMap(DayFit.lightness) ?? 0
             check(object != nil && object!.width == photo.width && part > 0.03 && part < 0.9, "object in \(URL(fileURLWithPath: path).lastPathComponent)")
         }
+        if #available(macOS 14, *) { testHair(editor, sky) }
         editor.clickForTest(.brush, at: sky)
         editor.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
         editor.finishForTest(saving: false)
@@ -1975,6 +2009,32 @@ final class SelfTest {
     }
 
     private func texts() -> [String] { window.contentView?.all(NSTextField.self).filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.stringValue) ?? [] }
+
+    /// `HAIRPHOTO=<photo> HAIROUT=<folder> HAIRAT=x,y,x,y…`: a sweep on a real photo with a hard, too tight painting, before and after as pictures.
+    private func hairPhoto() {
+        let given = ProcessInfo.processInfo.environment
+        guard let path = given["HAIRPHOTO"], let out = given["HAIROUT"], let spots = given["HAIRAT"]?.split(separator: ",").compactMap({ Double($0) }), let screen = window.screen else { return }
+        let url = URL(fileURLWithPath: path)
+        FrontEditor.open(url, video: nil, clock: ClockStyle(), screen: screen.frame.size, on: window) {}
+        wait(60) { FrontEditor.shown?.isReady == true && FrontEditor.shown?.toolsReadyForTest == true }
+        guard let editor = FrontEditor.shown, let photo = TemplateImages.picture(url, pixels: 1600) else { return check(false, "hair photo opens") }
+        let points = stride(from: 0, to: spots.count - 1, by: 2).map { CGPoint(x: spots[$0], y: spots[$0 + 1]) }
+        func keep(_ name: String) {
+            guard let mask = editor.resultForTest(), let front = Cutout.apply(mask, to: photo) else { return }
+            let area = CGRect(x: 0, y: 0, width: front.width, height: front.height)
+            let image = ClockDrawing.picture(area.size, 1) { $0.setFillColor(CGColor(red: 0.1, green: 0.2, blue: 0.9, alpha: 1)); $0.fill(area); $0.draw(front, in: area) }
+            try? image.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }?.write(to: URL(fileURLWithPath: "\(out)/\(name).png"))
+        }
+        for (a, b) in zip(points, points.dropFirst()) { editor.paintForTest(from: a, to: b, erasing: true) }
+        keep("before")
+        let started = Date()
+        editor.sweepForTest(points)
+        if let seconds = given["HAIRLOOK"].flatMap(Double.init) { wait(seconds) }
+        wait(60) { editor.sweepsForTest == 0 }
+        lines.append(String(format: "hair: %.1f s, %@", Date().timeIntervalSince(started), editor.noteForTest ?? "found"))
+        keep("after")
+        editor.finishForTest(saving: false)
+    }
 
     private func testAppRules() {
         tab(2)
