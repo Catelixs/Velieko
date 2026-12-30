@@ -2038,7 +2038,7 @@ final class SelfTest {
 
     private func testAppRules() {
         tab(2)
-        press("more")
+        if control("more", NSButton.self)?.title == L("More options") { press("more") } // the search can leave it open
         window.contentView?.all(AppRulesView.self).first?.add("com.apple.finder", "Finder")
         wait()
         check(saved.appRules == [AppRule(app: "com.apple.finder", name: "Finder")], "rule added")
@@ -2099,7 +2099,7 @@ final class SelfTest {
         tab(2)
         check(control("coffeeButton", NSView.self) != nil, "coffee button under About")
         testUpdateButton()
-        press("more")
+        if control("more", NSButton.self)?.title == L("More options") { press("more") }
         for situation in Situation.allCases {
             let before = saved[situation]
             for (index, reaction) in situation.choices.enumerated() {
