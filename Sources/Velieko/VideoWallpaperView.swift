@@ -142,10 +142,11 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper, Fitti
     private func lean(to mouse: CGPoint, animated: Bool) {
         CATransaction.begin()
         CATransaction.setDisableActions(!animated)
-        CATransaction.setAnimationDuration(0.45)
+        let strength = MouseFollower.strength
+        CATransaction.setAnimationDuration(strength.seconds)
         CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
         func shift(_ part: CGFloat, _ scale: CGFloat) -> CATransform3D {
-            CATransform3DScale(CATransform3DMakeTranslation(mouse.x * part * bounds.width, mouse.y * part * bounds.height, 0), scale, scale, 1)
+            CATransform3DScale(CATransform3DMakeTranslation(mouse.x * part * strength.reach * bounds.width, mouse.y * part * strength.reach * bounds.height, 0), scale, scale, 1)
         }
         // A little larger, so no edge comes into view. The sky stays on the video.
         let video = leans ? shift(-0.013, 1.035) : CATransform3DIdentity

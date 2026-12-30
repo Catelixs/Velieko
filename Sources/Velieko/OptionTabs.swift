@@ -21,7 +21,7 @@ final class SettingsTab: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private func key(_ s: WallpaperSettings) -> String {
-        "\(s.muted)|\(s.checkForUpdates)|\(s.showsMenuIcon)|\(LaunchAtLogin.isEnabled)|\(Situation.allCases.map { s[$0].rawValue })|\(s.quality)|\(s.appRules)|\(s.liveLockScreen)|\(ScreenSaverSettings.idleSeconds)|\(showsMore)"
+        "\(s.muted)|\(s.checkForUpdates)|\(s.showsMenuIcon)|\(s.calm3D)|\(LaunchAtLogin.isEnabled)|\(Situation.allCases.map { s[$0].rawValue })|\(s.quality)|\(s.appRules)|\(s.liveLockScreen)|\(ScreenSaverSettings.idleSeconds)|\(showsMore)"
     }
 
     /// For a search result that is under "More options".
@@ -45,6 +45,7 @@ final class SettingsTab: NSView {
         if showsMore {
             sections += [
                 Form.section(L("Sound and pausing"), reactionRows(s)),
+                Form.section(L("Motion"), motionRows(s)),
                 Form.section(L("Rules for an app"), [AppRulesView(host: host)]),
                 Form.section(L("Shortcuts"), named("shortcuts", [
                     (L("Pause or resume"), HotKeyCenter.pauseShortcut), (L("Next video"), HotKeyCenter.nextShortcut),
@@ -121,12 +122,24 @@ final class SettingsTab: NSView {
     }
 
     private func reactionRows(_ s: WallpaperSettings) -> [NSView] {
-        Situation.allCases.filter { $0 != .otherSound || OtherSound.isSupported }.map { situation in
-            let choices = situation.choices
-            return Form.menu(situation.rawValue, situation.label, choices.map(\.label), selected: choices.firstIndex(of: s[situation]) ?? 0) { [weak self] index in
-                self?.apply { $0[situation] = choices[index] }
-            }
+        Situation.allCases.filter { $0 != .lessMotion && ($0 != .otherSound || OtherSound.isSupported) }.map { reactionRow($0, s) }
+    }
+
+    private func reactionRow(_ situation: Situation, _ s: WallpaperSettings) -> NSView {
+        let choices = situation.choices
+        return Form.menu(situation.rawValue, situation.label, choices.map(\.label), selected: choices.firstIndex(of: s[situation]) ?? 0) { [weak self] index in
+            self?.apply { $0[situation] = choices[index] }
         }
+    }
+
+    private func motionRows(_ s: WallpaperSettings) -> [NSView] {
+        [
+            Form.toggle("calm3D", L("Calmer 3D effect"), s.calm3D) { [weak self] control in
+                self?.apply { $0.calm3D = control.state == .on }
+            },
+            Form.note(L("For photos and videos that move with the mouse: less far and slower. With Reduce motion on in macOS this happens by itself.")),
+            reactionRow(.lessMotion, s)
+        ]
     }
 
     /// The control already shows its new value, so the page stays as it is

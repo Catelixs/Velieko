@@ -1853,6 +1853,7 @@ final class SelfTest {
         MouseFollower.shared.tell(NSPoint(x: screen.minX + 5, y: screen.midY))
         let left = view?.depthForTest ?? 0
         check(saved.clock.moves && right > 5 && left < -5 && view?.skyFollowsVideo == true && desktop === playing, "video moves with the mouse: \(right), \(left)")
+        checkCalm3D(right) { view?.depthForTest ?? 0 }
         flip("clockMoves")
         press("save")
         wait(0.3)
@@ -1958,6 +1959,20 @@ final class SelfTest {
         check(Cutout.kept(for: file) == nil, "cutout: another photo in the same place is looked at again")
     }
 
+    /// The same place of the mouse, with "Calmer 3D effect" and back: right away, without making the wallpaper again.
+    private func checkCalm3D(_ normal: CGFloat, _ shift: () -> CGFloat) {
+        let screen = window.screen!.frame, shown = desktop
+        func lean(calm: Bool) -> CGFloat {
+            VideoStore.shared.update { $0.calm3D = calm }
+            MouseFollower.shared.tell(NSPoint(x: screen.maxX - 5, y: screen.midY))
+            return shift()
+        }
+        guard !PauseController.isMotionReduced else { return check(lean(calm: false) == normal && lean(calm: true) == normal, "calm 3D: always with Reduce motion") }
+        let calm = lean(calm: true)
+        check(abs(normal) > 5 && abs(calm - normal * 0.4) < 0.5, "calm 3D: less far (\(calm) instead of \(normal))")
+        check(abs(lean(calm: false) - normal) < 0.5 && desktop === shown, "calm 3D: and normal again, same wallpaper")
+    }
+
     private func testDepth() {
         check(Cutout.Finder.hasRoom(nil) && Cutout.Finder.hasRoom(5_000_000_000) && !Cutout.Finder.hasRoom(0) && !Cutout.Finder.hasRoom(300_000_000), "depth: no hair model on a full disk, it would take 5 GB of memory")
         tab(0)
@@ -2051,6 +2066,7 @@ final class SelfTest {
             }
         }
         check(right < -5 && left > 5, "moves with the mouse: \(right), \(left)")
+        checkCalm3D(right) { view?.depthForTest ?? 0 }
         for name in ["Plain", "Hills", "Figure"] { if let item = saved.playlist.first(where: { $0.title == name }) { host.remove(item) } }
         wait()
     }
@@ -2162,7 +2178,7 @@ final class SelfTest {
         pick("qualityHeight", 2)
         check(saved.quality == Quality(height: 1080, fps: 0) && control("profile", NSSegmentedControl.self)?.selectedSegment == -1, "own combination")
         click(control("profile", NSSegmentedControl.self), x: 0.5, "profile")
-        for (id, path) in [("mute", \WallpaperSettings.muted), ("updates", \.checkForUpdates)] {
+        for (id, path) in [("mute", \WallpaperSettings.muted), ("updates", \.checkForUpdates), ("calm3D", \.calm3D)] {
             let before = saved[keyPath: path]
             flip(id)
             check(saved[keyPath: path] != before, "\(id) applies right away")

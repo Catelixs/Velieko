@@ -369,6 +369,8 @@ struct WallpaperSettings: Codable {
     var checkForUpdates: Bool = true
     /// Without it, opening Velieko again shows the window.
     var showsMenuIcon: Bool = true
+    /// 3D moves less far and slower, for photos and videos.
+    var calm3D: Bool = false
 
     // Settings window: how much UI to show and which appearance/theme to use
     var language: AppLanguage = .english
@@ -547,7 +549,7 @@ struct WallpaperSettings: Codable {
         case reactions, quality
         // Until 0.7 there was only pause or no pause
         case pauseOnBattery, pauseOnFullscreen, pauseOnLock, pauseWhenIdle
-        case liveLockScreen, useAsScreenSaver, checkForUpdates, showsMenuIcon
+        case liveLockScreen, useAsScreenSaver, checkForUpdates, showsMenuIcon, calm3D
         case templateID, language, uiAppearance, uiTheme, uiLook, clock
         // Legacy single-video keys
         case videoPath, trimStart, trimEnd
@@ -581,6 +583,7 @@ struct WallpaperSettings: Codable {
         try c.encode(useAsScreenSaver, forKey: .useAsScreenSaver)
         try c.encode(checkForUpdates, forKey: .checkForUpdates)
         try c.encode(showsMenuIcon, forKey: .showsMenuIcon)
+        try c.encode(calm3D, forKey: .calm3D)
         try c.encode(templateID, forKey: .templateID)
         try c.encode(language, forKey: .language)
         try c.encode(uiAppearance, forKey: .uiAppearance)
@@ -649,6 +652,7 @@ struct WallpaperSettings: Codable {
         useAsScreenSaver = (try? c.decodeIfPresent(Bool.self, forKey: .useAsScreenSaver)) ?? false
         checkForUpdates = (try? c.decodeIfPresent(Bool.self, forKey: .checkForUpdates)) ?? true
         showsMenuIcon = (try? c.decodeIfPresent(Bool.self, forKey: .showsMenuIcon)) ?? true
+        calm3D = (try? c.decodeIfPresent(Bool.self, forKey: .calm3D)) ?? false
 
         let storedTemplate = (try? c.decodeIfPresent(String.self, forKey: .templateID)) ?? WallpaperTemplates.defaultID
         templateID = WallpaperTemplates.template(id: storedTemplate).id

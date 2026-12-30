@@ -130,6 +130,11 @@ final class MouseFollower {
     private var monitors: [Any] = []
     private var last: TimeInterval = 0
 
+    /// How far 3D goes and how long it takes. Calmer when chosen, and always with "Reduce motion" of macOS.
+    static var strength: (reach: CGFloat, seconds: Double) {
+        VideoStore.shared.settings.calm3D || PauseController.isMotionReduced ? (0.4, 0.9) : (1, 0.45)
+    }
+
     /// `move` gets -1...1 in both directions, seen from the middle of the view's screen.
     func add(_ view: NSView, _ move: @escaping (CGPoint) -> Void) {
         listeners.append(Listener(view: view, move: move))

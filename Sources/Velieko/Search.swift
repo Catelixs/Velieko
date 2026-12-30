@@ -81,6 +81,7 @@ enum SearchIndex {
         ] + Situation.allCases.filter { $0 != .otherSound || OtherSound.isSupported }.map {
             hit(.settings, $0.rawValue, $0.label, "pause.circle", [L("Sound and pausing"), L("Pause")])
         } + [
+            hit(.settings, "calm3D", L("Calmer 3D effect"), "cube", [L("Motion"), L("3D: moves with the mouse"), L("Depth")]),
             hit(.settings, "addApp", L("Rules for an app"), "app.badge", [L("Pause")]),
             hit(.settings, "shortcuts", L("Shortcuts"), "keyboard", [L("Pause or resume"), L("Next video")]),
             hit(.settings, "update", L("Check for updates"), "arrow.down.circle", [L("Version"), L("About Velieko")]),

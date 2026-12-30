@@ -360,11 +360,12 @@ final class WallpaperView: NSView, PausableWallpaper, ClockWallpaper, FittingWal
         guard layer?.speed != 0 || !animated else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(!animated)
-        CATransaction.setAnimationDuration(0.45)
+        let strength = MouseFollower.strength
+        CATransaction.setAnimationDuration(strength.seconds)
         CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
         for (holder, part) in [(backHolder, 0.007), (frontHolder, -0.013)] as [(CALayer, CGFloat)] {
             // A little larger, so no edge comes into view.
-            holder.transform = CATransform3DScale(CATransform3DMakeTranslation(mouse.x * part * bounds.width, mouse.y * part * bounds.height, 0), 1.035, 1.035, 1)
+            holder.transform = CATransform3DScale(CATransform3DMakeTranslation(mouse.x * part * strength.reach * bounds.width, mouse.y * part * strength.reach * bounds.height, 0), 1.035, 1.035, 1)
         }
         CATransaction.commit()
     }
