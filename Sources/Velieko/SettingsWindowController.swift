@@ -82,6 +82,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var onColour: ((NSColor) -> Void)?
     private var mood: WallpaperMood?
     private var moodWanted: String?
+    #if DEBUG
+    var waitsForMoodForTest: Bool { moodWanted != nil }
+    var moodForTest: String? { mood?.choice }
+    #endif
     private(set) var problems: [String: String] = [:]
 
     init(onRefresh: @escaping () -> Void) {
@@ -463,7 +467,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             var known = await MainActor.run { Dictionary(VideoStore.shared.settings.playlist.map { ($0.path, $0.id) }, uniquingKeysWith: { first, _ in first }) }
             var added: [Added] = []
             for url in files {
-                let one = await Self.makeReady(url, known, shape)
+                // Made from this same file before, but the copy is gone: a new copy in its place belongs to the wallpaper that is there.
+                let before = VideoStore.shared.libraryPath(madeFrom: url, evenGone: true)
+                var one = await Self.makeReady(url, known, shape)
+                if case let .new(item) = one, item.path == before, let id = known[item.path] { one = .known(id) }
                 // The same file twice in one go: the second time it is already there.
                 if case let .new(item) = one {
                     known[item.path] = item.id
@@ -689,8 +696,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let look = store.settings.uiLook, choice = picked
         guard look.background == .wallpaper || look.accent == UILook.wallpaper, mood?.choice != choice, moodWanted != choice else { return }
         moodWanted = choice
-        WallpaperTab.loadPicture(of: choice, draft) { [weak self] image in
-            guard let image else { return }
+        // No picture (a broken or missing file): not the colours of another wallpaper, and later another try.
+        let failed = { [weak self] in
+            guard let self, self.moodWanted == choice else { return }
+            self.moodWanted = nil
+            guard self.mood != nil else { return }
+            self.mood = nil
+            self.applyTheme()
+        }
+        WallpaperTab.loadPicture(of: choice, draft, failed: failed) { [weak self] image in
+            guard let image else { return failed() }
             DispatchQueue.global(qos: .userInitiated).async {
                 let mood = WallpaperMood(choice: choice, image: image)
                 DispatchQueue.main.async {

@@ -765,7 +765,7 @@ final class VideoStore: NSObject {
     }
 
     /// The library file that was made from `url` before, if it is still there.
-    func libraryPath(madeFrom url: URL) -> String? {
+    func libraryPath(madeFrom url: URL, evenGone: Bool = false) -> String? {
         guard let key = Self.originKey(url) else { return nil }
         return origins.withLock { map in
             // Only a list Velieko wrote itself: small, and broken is the same as empty (it is only a help).
@@ -775,7 +775,7 @@ final class VideoStore: NSObject {
                 let plain = info?[.type] as? FileAttributeType == .typeRegular && ((info?[.size] as? NSNumber)?.intValue ?? 0) <= 2_000_000
                 map = plain ? (try? Data(contentsOf: originsFile)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] : [:]
             }
-            return map?[key]
+            return map?[key].flatMap { evenGone || FileManager.default.fileExists(atPath: $0) ? $0 : nil }
         }
     }
 

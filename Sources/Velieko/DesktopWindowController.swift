@@ -7,6 +7,12 @@ final class DesktopWindowController {
     private var windows: [NSWindow] = []
     /// The wallpaper before, kept until the new one has its first picture.
     private var leaving: [NSWindow] = []
+    /// Goes up with every switch, so only the newest one decides when the old wallpaper goes.
+    private var switches = 0
+    #if DEBUG
+    /// Called right after a switch, while both wallpapers are there. For the self-test.
+    static var switchedForTest: (() -> Void)?
+    #endif
     static let leavingID = NSUserInterfaceItemIdentifier("VeliekoLeaving")
     private var isVisible = true
     private var lastSignature: String?
@@ -33,7 +39,8 @@ final class DesktopWindowController {
         }
         guard VideoStore.shared.settings.onDesktop else { return }
         for window in windows {
-            window.orderFrontRegardless()
+            // Behind the wallpaper before while that one waits: a new video is black until its first picture.
+            if let before = leaving.first(where: { $0.isVisible }) { window.order(.below, relativeTo: before.windowNumber) } else { window.orderFrontRegardless() }
         }
         setPaused(PauseController.shared.isPaused)
     }
@@ -42,9 +49,20 @@ final class DesktopWindowController {
         for window in windows {
             window.orderOut(nil)
         }
+        // The wallpaper before may still be waiting for the new one.
+        closeLeaving()
         isVisible = false
         // Out of sight is also out of earshot, and costs nothing.
         setPaused(true)
+    }
+
+    private static func haveFirstPicture(_ windows: [NSWindow]) -> Bool {
+        windows.allSatisfy { ($0.contentView as? VideoWallpaperView)?.hasFirstPicture ?? true }
+    }
+
+    private func closeLeaving() {
+        leaving.forEach { $0.close() }
+        leaving = []
     }
 
     /// Picking a wallpaper always makes it visible again after "verberg".
@@ -175,8 +193,16 @@ final class DesktopWindowController {
         let settings = VideoStore.shared.settings
         let wasVisible = isVisible
         // Switching fast: what was still waiting to leave goes now, so old players never pile up.
-        leaving.forEach { $0.close() }
-        leaving = []
+        // Except when the one in between has no picture yet: then that one goes, and what can still be seen stays.
+        switches += 1
+        if wasVisible, settings.onDesktop, !leaving.isEmpty, !Self.haveFirstPicture(windows) {
+            windows.forEach { ($0.contentView as? PausableWallpaper)?.setPaused(true) }
+            windows.forEach { $0.close() }
+            windows = leaving
+            leaving = []
+        } else {
+            closeLeaving()
+        }
         let old = windows
         windows.removeAll()
         guard wasVisible else {
@@ -191,22 +217,22 @@ final class DesktopWindowController {
         createWindows()
         // Lock-screen-only mode: no desktop overlay; the static picture is set separately.
         if wasVisible && settings.onDesktop {
-            show()
-            // Let the new wallpaper draw its first frame before the old one
-            // disappears, so switching does not flash.
-            old.forEach { ($0.contentView as? PausableWallpaper)?.setPaused(true) }
-            // A video can need longer than that: then the old one stays until its first picture is there (at most 2 seconds).
-            let new = windows
+            // The old wallpaper stays in front until the new one has drawn its first frame, so switching
+            // does not flash. A video can need longer: then until its first picture is there (at most 2 seconds).
+            let new = windows, mine = switches
             leaving = old
             old.forEach { $0.identifier = Self.leavingID }
+            show()
+            #if DEBUG
+            Self.switchedForTest?()
+            #endif
+            old.forEach { ($0.contentView as? PausableWallpaper)?.setPaused(true) }
             func closeOld(after tries: Int) {
-                guard old.contains(where: { self.leaving.contains($0) }) else { return } // closed by a newer switch
-                let ready = new.allSatisfy { ($0.contentView as? VideoWallpaperView)?.hasFirstPicture ?? true }
-                guard (ready && tries >= 4) || tries >= 20 else {
+                guard mine == self.switches, !self.leaving.isEmpty else { return } // a newer switch decides, or it is hidden
+                guard (Self.haveFirstPicture(new) && tries >= 2) || tries >= 20 else {
                     return DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { closeOld(after: tries + 1) }
                 }
-                old.forEach { $0.close() }
-                self.leaving.removeAll { old.contains($0) }
+                self.closeLeaving()
             }
             closeOld(after: 0)
         } else {

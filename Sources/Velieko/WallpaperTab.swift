@@ -220,10 +220,10 @@ final class WallpaperTab: NSView {
     }
 
     /// The small picture of a wallpaper, as on its card.
-    static func loadPicture(of choice: String, _ settings: WallpaperSettings, _ show: @escaping (CGImage?) -> Void) {
-        if let item = settings.playlist.first(where: { $0.id.uuidString == choice }) { return VideoThumbnails.load(item, show) }
+    static func loadPicture(of choice: String, _ settings: WallpaperSettings, failed: (() -> Void)? = nil, _ show: @escaping (CGImage?) -> Void) {
+        if let item = settings.playlist.first(where: { $0.id.uuidString == choice }) { return VideoThumbnails.load(item, failed: failed, show) }
         let template = WallpaperTemplates.template(id: String(choice.dropFirst(9)))
-        if let video = template.video { return VideoThumbnails.load(video, show) }
+        if let video = template.video { return VideoThumbnails.load(video, failed: failed, show) }
         guard template.hasPicture else { return show(drawnPicture(template)) }
         if let known = template.knownSmallPicture { return show(known) }
         DispatchQueue.global(qos: .userInitiated).async {

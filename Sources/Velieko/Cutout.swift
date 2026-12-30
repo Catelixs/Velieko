@@ -1,4 +1,5 @@
 import Accelerate
+import Compression
 import CoreImage
 import CoreML
 import CryptoKit
@@ -207,10 +208,15 @@ enum Cutout {
 
     /// An empty answer: nothing is in front of this photo.
     static func kept(for url: URL) -> [UInt8]? {
-        guard let file = file(for: url), let packed = try? Data(contentsOf: file), packed.count < count * 2,
-              let data = try? (packed as NSData).decompressed(using: .lzfse), data.length == count || data.length == 1 else { return nil }
+        // A plain, small file only: a link or a pipe put there by someone else could make reading it wait forever.
+        guard let file = file(for: url), let facts = try? FileManager.default.attributesOfItem(atPath: file.path), facts[.type] as? FileAttributeType == .typeRegular,
+              let size = facts[.size] as? Int, (1..<count * 2).contains(size), let packed = try? Data(contentsOf: file), !packed.isEmpty else { return nil }
+        // Never more than there should be, whatever the file says.
+        var bytes = [UInt8](repeating: 0, count: count + 1)
+        let length = packed.withUnsafeBytes { compression_decode_buffer(&bytes, count + 1, $0.bindMemory(to: UInt8.self).baseAddress!, packed.count, nil, COMPRESSION_LZFSE) }
+        guard length == count || length == 1 else { return nil }
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
-        return data.length == 1 ? [] : [UInt8](data as Data)
+        return length == 1 ? [] : Array(bytes.prefix(count))
     }
 
     static func keep(_ mask: [UInt8], for url: URL) {

@@ -744,6 +744,33 @@ final class SelfTest {
                 wait(round == 0 ? 0 : 0.05 * Double(round * number))
             }
             let last = videos[round % videos.count]
+            // The wallpaper before stays in front of the new one until that has a picture; hiding takes both away.
+            func shown(_ leaving: Bool) -> [Int] {
+                let windows = NSApp.windows.filter { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && ($0.identifier == DesktopWindowController.leavingID) == leaving }
+                let order = NSWindow.windowNumbers(options: [.allSpaces]) ?? []
+                return windows.compactMap { window in order.firstIndex { $0.intValue == window.windowNumber } }
+            }
+            let toggle = Selector(("toggleWallpaper"))
+            var front: [Int] = [], behind: [Int] = [], hidden: Bool?
+            wait(4) { shown(true).isEmpty }
+            DesktopWindowController.switchedForTest = {
+                (front, behind) = (shown(true), shown(false))
+                guard round == 2 else { return }
+                DispatchQueue.main.async {
+                    _ = (NSApp.delegate as? AppDelegate)?.perform(toggle)
+                    hidden = shown(true).isEmpty && shown(false).isEmpty
+                    _ = (NSApp.delegate as? AppDelegate)?.perform(toggle)
+                }
+            }
+            let other = card(.template("dunes"))
+            other?.onClick?(other!)
+            host.save()
+            wait(2) { !behind.isEmpty && (round != 2 || hidden != nil) }
+            DesktopWindowController.switchedForTest = nil
+            check(!front.isEmpty && front.count == behind.count && (front.max() ?? 9) < (behind.min() ?? 0), "the wallpaper before stays in front until the new one has a picture (\(front), \(behind))")
+            if round == 2 { check(hidden == true, "hiding during a switch hides both") }
+            wait(4) { shown(true).isEmpty }
+            check(shown(true).isEmpty && !shown(false).isEmpty, "then only the new one is left")
             let view = card(.video(last.id))
             view?.onClick?(view!)
             host.save()
@@ -1040,6 +1067,30 @@ final class SelfTest {
         VideoStore.shared.remember(shared.path, madeFrom: second)
         check(before == shared.path && VideoStore.shared.libraryPath(madeFrom: first) == nil && VideoStore.shared.libraryPath(madeFrom: second) == shared.path,
               "a re-used library name forgets its old original")
+        // The copy is gone: then it is not "already there", so adding it again makes a new copy.
+        try? files.removeItem(at: shared)
+        check(VideoStore.shared.libraryPath(madeFrom: second) == nil && VideoStore.shared.libraryPath(madeFrom: second, evenGone: true) == shared.path, "a library file that is gone is not chosen")
+        files.createFile(atPath: shared.path, contents: Data("back".utf8))
+        // The same with a real photo: the wallpaper that is there gets its file back, without a second one.
+        let real = temp.appendingPathComponent("Velieko again \(getpid()).jpg")
+        if let picture = ClockDrawing.picture(CGSize(width: 64, height: 40), 1, { $0.setFillColor(NSColor.systemTeal.cgColor); $0.fill(CGRect(x: 0, y: 0, width: 64, height: 40)) }),
+           let target = CGImageDestinationCreateWithURL(real as CFURL, "public.jpeg" as CFString, 1, nil) {
+            CGImageDestinationAddImage(target, picture, nil)
+            CGImageDestinationFinalize(target)
+            let many = VideoStore.shared.settings.playlist.count
+            host.importVideos([real])
+            wait(8) { VideoStore.shared.settings.playlist.count == many + 1 }
+            if let copy = VideoStore.shared.settings.playlist.last, copy.path.contains("Velieko again") {
+                try? files.removeItem(atPath: copy.path)
+                host.importVideos([real])
+                wait(8) { files.fileExists(atPath: copy.path) }
+                wait(0.5)
+                check(files.fileExists(atPath: copy.path) && VideoStore.shared.settings.playlist.count == many + 1 && host.picked == copy.id.uuidString, "added again after its copy was gone: the file is back, once")
+                host.remove(copy)
+                wait()
+            } else { check(false, "photo to add again") }
+            try? files.removeItem(at: real)
+        }
         // The list made unreadable by someone else: broken, far too large, a link to a pipe. Adding still works, and never waits.
         let list = VideoStore.shared.originsFile, pipe = temp.appendingPathComponent("Velieko pipe \(getpid())")
         mkfifo(pipe.path, 0o600)
@@ -1653,17 +1704,30 @@ final class SelfTest {
         }
         wait(8) { videoView?.clockIsBehind == false }
         check(!FrontEdits.has(video) && videoView?.clockIsBehind == false, "video: back to nothing in front")
-        // Saving fails (as on a full disk): the old one must not come back after a restart.
+        // Saving fails (as on a full disk): the editor says so and stays open, with the painting.
+        wait(8) { self.control("frontEdit", NSButton.self) != nil && !self.texts().contains(L("Looking what is in front…")) }
+        wait(1) // the page is still being laid out after the editor before
+        guard let full = open() else { return check(false, "editor opens on a full disk") }
+        full.paintForTest(from: CGPoint(x: 0, y: 0.1), to: CGPoint(x: 1, y: 0.1))
+        FrontEdits.failNextSaveForTest = true
+        full.finishForTest(saving: true)
+        check(FrontEditor.shown === full && full.statusForTest == L("Your foreground could not be saved. Is the disk full? Make room and try again.") && !full.isAutomaticForTest && !FrontEdits.has(video),
+              "full disk: the editor stays open and says so")
+        full.finishForTest(saving: true)
+        check(FrontEditor.shown == nil && FrontEdits.has(video), "and saves once there is room")
+        FrontEdits.save(nil, for: video)
+        // Saving fails (as on a full disk): the painting from before stays, now and after a restart.
         let lost = URL(fileURLWithPath: "/nowhere/Front test \(getpid()).mov")
         let white = ClockDrawing.picture(CGSize(width: 8, height: 8), 1) { $0.setFillColor(.white); $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) }
         FrontEdits.save(white, for: lost)
         FrontEdits.forgetRemembered()
         let wasKept = FrontEdits.has(lost)
+        let wider = ClockDrawing.picture(CGSize(width: 16, height: 8), 1) { $0.setFillColor(.white); $0.fill(CGRect(x: 0, y: 0, width: 16, height: 8)) }
         FrontEdits.failNextSaveForTest = true
-        FrontEdits.save(white, for: lost)
-        let now = FrontEdits.has(lost)
+        let refused = !FrontEdits.save(wider, for: lost), now = FrontEdits.mask(for: lost)?.width
         FrontEdits.forgetRemembered()
-        check(wasKept && !now && !FrontEdits.has(lost), "a foreground that could not be saved does not come back after a restart")
+        check(wasKept && refused && now == 8 && FrontEdits.mask(for: lost)?.width == 8, "a foreground that could not be saved leaves the one before")
+        check(FrontEdits.save(wider, for: lost) && FrontEdits.mask(for: lost)?.width == 16, "and the next try works")
         FrontEdits.save(nil, for: lost)
     }
 
@@ -1792,6 +1856,24 @@ final class SelfTest {
         check(Cutout.kept(for: file) == both, "cutout: kept")
         Cutout.keep([], for: file)
         check(Cutout.kept(for: file) == [], "cutout: kept that there is nothing")
+        // The kept answer replaced by someone else: far too much in a small file, or a link to a pipe. Never waits, never fills the memory.
+        let files = FileManager.default, answers = (try? files.contentsOfDirectory(at: Cutout.folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        let date = { (file: URL) in (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
+        if let answer = answers.max(by: { date($0) < date($1) }), let bomb = try? (Data(count: 300_000_000) as NSData).compressed(using: .lzfse) {
+            try? (bomb as Data).write(to: answer)
+            check(bomb.length < side * side * 2 && Cutout.kept(for: file) == nil, "cutout: an answer that unpacks far too large is ignored (\(bomb.length))")
+            let pipe = files.temporaryDirectory.appendingPathComponent("Velieko cutout pipe \(getpid())")
+            mkfifo(pipe.path, 0o600)
+            try? files.removeItem(at: answer)
+            try? files.createSymbolicLink(at: answer, withDestinationURL: pipe)
+            var done = false, found: [UInt8]?
+            DispatchQueue.global().async { found = Cutout.kept(for: file); done = true }
+            wait(3) { done }
+            check(done && found == nil, "cutout: a link to a pipe is not read")
+            Cutout.keep([], for: file)
+            check(Cutout.kept(for: file) == [], "cutout: and is replaced by a new answer")
+            try? files.removeItem(at: pipe)
+        } else { check(false, "cutout: an answer to replace") }
         try? Data([1, 2, 3, 4]).write(to: file)
         check(Cutout.kept(for: file) == nil, "cutout: another photo in the same place is looked at again")
     }
@@ -1969,6 +2051,23 @@ final class SelfTest {
         let before = Look.accent
         wait(3) { Look.accent != before }
         check(look.accent == UILook.wallpaper && Look.accent.hex != "#FF5CA8", "button colour of the wallpaper: \(Look.accent.hex)")
+        // A wallpaper without a picture (its file is broken): asked again later, and never the colours of another one.
+        let broken = VideoItem(path: "/nowhere/broken \(getpid()).mp4", name: "broken")
+        var failures = 0
+        for _ in 0..<2 { VideoThumbnails.load(broken, failed: { failures += 1 }) { _ in failures = -9 } }
+        wait(5) { failures == 2 }
+        check(failures == 2, "no picture: everyone who asked hears it (\(failures))")
+        VideoStore.shared.update { $0.playlist.append(broken) }
+        host.reloadFromStore()
+        let chosen = host.picked
+        host.choose(broken.id.uuidString)
+        wait(5) { !host.waitsForMoodForTest && host.moodForTest == nil }
+        check(!host.waitsForMoodForTest && host.moodForTest == nil, "broken wallpaper: the window does not keep the colours of the one before")
+        host.choose(chosen)
+        wait(5) { host.moodForTest == chosen }
+        check(host.moodForTest == chosen, "and the next wallpaper gives its colours again")
+        VideoStore.shared.update { $0.playlist.removeAll { $0.id == broken.id } }
+        host.reloadFromStore()
         for (x, kind) in [(0.5, UILook.Background.colour), (0.84, .wallpaper), (0.16, .theme), (0.5, .colour)] {
             click(control("background", NSSegmentedControl.self), x: x, "background")
             check(look.background == kind, "background \(kind.rawValue)")

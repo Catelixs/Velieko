@@ -81,34 +81,31 @@ enum FrontEdits {
         }
     }
 
-    /// `nil` goes back to what Velieko finds itself. Main thread.
-    static func save(_ mask: CGImage?, for url: URL) {
+    /// `nil` goes back to what Velieko finds itself. False when it could not be kept (a full disk):
+    /// then the painting from before stays as it was. Main thread.
+    @discardableResult static func save(_ mask: CGImage?, for url: URL) -> Bool {
         let path = key(url), file = folder.appendingPathComponent(fileName(path)), files = FileManager.default
         try? files.createDirectory(at: folder, withIntermediateDirectories: true)
-        var stored = mask
         if let mask {
-            let data = NSMutableData()
-            if let target = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) {
-                CGImageDestinationAddImage(target, mask, nil)
-                if failNextSaveForTest || !CGImageDestinationFinalize(target) || (try? data.write(to: file, options: .atomic)) == nil { stored = nil }
-                #if DEBUG
-                failNextSaveForTest = false
-                #endif
-            } else {
-                stored = nil
-            }
-            // Could not be kept: the old one must not come back after a restart either.
-            if stored == nil { try? files.removeItem(at: file) }
+            let data = NSMutableData(), fails = failNextSaveForTest
+            #if DEBUG
+            failNextSaveForTest = false
+            #endif
+            guard !fails, let target = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return false }
+            CGImageDestinationAddImage(target, mask, nil)
+            // Written next to the old one first, so that one is still whole when this fails.
+            guard CGImageDestinationFinalize(target), (try? data.write(to: file, options: .atomic)) != nil else { return false }
         } else {
             try? files.removeItem(at: file)
         }
         lock.lock()
-        masks[path] = .some(stored)
+        masks[path] = .some(mask)
         skies[path] = nil
         version += 1
         lock.unlock()
         writeIndex()
         NotificationCenter.default.post(name: changed, object: path)
+        return true
     }
 
     /// When the wallpaper itself is removed.
@@ -342,6 +339,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         let state = !canvas.isReady ? L("Looking what is in front…")
             : canvas.isAutomatic ? (canvas.foundNothing ? L("Velieko found nothing in front: paint it yourself.") : L("This is what Velieko found."))
             : L("Your own foreground.")
+        status.textColor = .secondaryLabelColor
         status.stringValue = canvas.note ?? (canvas.isReady && canvas.hasEdges ? state + " " + L("The darker edges do not fit on your screen.") : state)
     }
 
@@ -410,7 +408,14 @@ final class FrontEditor: NSObject, NSWindowDelegate {
     private func close(saving: Bool) {
         if saving, canvas.isReady {
             // Unchanged from what was found: keep following Velieko, also when it gets better.
-            FrontEdits.save(canvas.isAutomatic ? nil : canvas.result(), for: url)
+            let painted = canvas.isAutomatic ? nil : canvas.result()
+            guard canvas.isAutomatic || painted != nil, FrontEdits.save(painted, for: url) else {
+                // Stay open, so the painting is not lost and can be saved once there is room.
+                status.stringValue = L("Your foreground could not be saved. Is the disk full? Make room and try again.")
+                status.textColor = .systemRed
+                NSAccessibility.post(element: status, notification: .announcementRequested, userInfo: [.announcement: status.stringValue, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+                return
+            }
             done()
         }
         parent?.endSheet(sheet)
@@ -421,6 +426,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
     // MARK: - Tests
 
     var isReady: Bool { canvas.isReady }
+    var statusForTest: String { status.stringValue }
     func paintForTest(from: CGPoint, to: CGPoint, erasing: Bool = false) { canvas.strokeForTest(from: from, to: to, erasing: erasing) }
     func coverageForTest(at point: CGPoint) -> CGFloat { canvas.coverage(at: point) }
     func undoForTest() { canvas.undo() }
