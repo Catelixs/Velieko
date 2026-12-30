@@ -307,6 +307,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        // For pictures: ⌘F with these words, and with --pick the first result.
+        if let i = CommandLine.arguments.firstIndex(of: "--search"), i + 1 < CommandLine.arguments.count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                guard let host = self?.settingsWindow else { return }
+                host.search()
+                guard let sheet = host.searchSheet else { return }
+                sheet.field.stringValue = CommandLine.arguments[i + 1]
+                sheet.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+                if CommandLine.arguments.contains("--pick") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { _ = sheet.control(sheet.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))) }
+                }
+            }
+        }
         // For a picture of the wallpapers in the menu bar.
         if CommandLine.arguments.contains("--wallpaper-menu") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.wallpaperMenuForTest?.popUp(positioning: nil, at: NSPoint(x: 200, y: 900), in: nil) }
@@ -511,7 +524,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSMenuItem(title: L("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"),
             NSMenuItem(title: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
             NSMenuItem(title: L("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"),
-            NSMenuItem(title: L("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+            NSMenuItem(title: L("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"),
+            .separator(), item(L("Search…"), #selector(search), "f")
         ]
         let window = NSMenu(title: L("Window"))
         window.items = [
@@ -987,6 +1001,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleMute() {
         VideoStore.shared.update { $0.muted.toggle() }
         applySettings()
+    }
+
+    @objc private func search() {
+        if settingsWindow.window?.isVisible != true { settingsWindow.show() }
+        settingsWindow.search()
     }
 
     @objc private func toggleWallpaper() {

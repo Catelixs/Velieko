@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("energy", testEnergy), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("search", testSearch), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("stress", testStress), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -2221,6 +2221,78 @@ final class SelfTest {
         check(saved.playlist.map(\.id) == before.playlist.map(\.id) && !FileManager.default.fileExists(atPath: added.path) && !host.hasChanges, "removed again")
     }
 
+    private func testSearch() {
+        tab(0)
+        let before = saved
+        defer { VideoStore.shared.update { $0 = before }; host.reloadFromStore(); host.scheduleRefresh(); wait(0.5) }
+        func titles(_ query: String) -> [String] { SearchIndex.hits(query, in: host.draft).map(\.title) }
+        check(titles("").isEmpty && titles("   ").isEmpty && titles("-").isEmpty && titles("qqqzz").isEmpty, "search: nothing for nothing")
+        check(titles("LANGU").first == L("Language") && titles("taal").first == L("Language") && titles("mute wallpapers all").first == L("Mute all wallpapers"), "search: start of words, any order, also Dutch")
+        check(!titles("anguage").contains(L("Language")), "search: not in the middle of a word")
+        let start = Date()
+        _ = titles(String(repeating: "clock ", count: 100_000))
+        check(Date().timeIntervalSince(start) < 0.2, "search: a pasted book is no problem")
+
+        // ⌘F, type, arrow, Return: as a person does.
+        func open() { (NSApp.delegate as? AppDelegate).map { NSApp.sendAction(Selector(("search")), to: $0, from: nil) }; wait(2) { self.window.attachedSheet != nil }; wait(0.3) }
+        func type(_ text: String) {
+            guard let sheet = host.searchSheet else { return check(false, "search: no sheet") }
+            (sheet.field.currentEditor() as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            wait(0.1)
+        }
+        func key(_ command: Selector) { (host.searchSheet?.field.currentEditor() as? NSTextView)?.doCommand(by: command); wait(0.4) }
+        let choice = WallpaperSettings.Choice.template("calm-sea"), title = WallpaperTemplates.template(id: "calm-sea").title
+        open()
+        check(host.searchSheet?.field.currentEditor() != nil, "search: type right away")
+        open()
+        type(title)
+        check(host.searchSheet?.hits.first?.title == title, "search: finds a wallpaper (\(host.searchSheet?.hits.first?.title ?? "-"))")
+        key(#selector(NSResponder.moveDown(_:))); key(#selector(NSResponder.moveUp(_:))); key(#selector(NSResponder.moveUp(_:)))
+        key(#selector(NSResponder.insertNewline(_:)))
+        check(window.attachedSheet == nil && host.picked == choice && saved.mainChoice == before.mainChoice, "search: Return shows it in the preview, the desktop waits for Save")
+        check(card(.template("calm-sea")).map { !$0.visibleRect.isEmpty } == true && window.contentView?.all(SpotView.self).isEmpty == false, "search: scrolled there and lit up")
+        press("cancel")
+        open()
+        type("zzzz")
+        key(#selector(NSResponder.insertNewline(_:)))
+        check(window.attachedSheet != nil, "search: Return with nothing found stays open")
+        key(#selector(NSResponder.cancelOperation(_:)))
+        check(window.attachedSheet == nil && host.searchSheet == nil, "search: Escape closes it")
+
+        // Every line in the list leads somewhere, with a video and the clock on.
+        func spots() -> [SpotView] { window.contentView?.all(SpotView.self).filter { $0.alphaValue == 1 && !$0.visibleRect.isEmpty } ?? [] }
+        func visit(_ hit: SearchHit) -> Bool {
+            window.contentView?.all(SpotView.self).forEach { $0.removeFromSuperview() }
+            host.setStatus("")
+            host.open(hit)
+            wait(1) { !spots().isEmpty || (hit.hint != nil && self.host.diagnostics["status"] as? String == hit.hint) }
+            return spots().count == 1
+        }
+        guard let video = before.playlist.first else { return check(false, "search: a video") }
+        host.edit(Place.all[0]); wait(0.2)
+        host.choose(video.id.uuidString)
+        host.change(refresh: true) { $0.clock.isOn = true }
+        wait(0.3)
+        let photo = ["effect", "zooms", "depth"]
+        for hit in SearchIndex.options {
+            guard case let .option(_, id, _) = hit.jump else { continue }
+            // Starting from the lock screen, where these options are not.
+            if id == "speed" { host.edit(.lock); wait(0.2) }
+            let found = visit(hit)
+            check(photo.contains(id) ? !found && host.diagnostics["status"] as? String == hit.hint : found, "search: \(hit.place) › \(hit.title) (\(id))")
+        }
+        // Without the clock, or with nothing on the desktop, it shows the switch that brings the option back.
+        let weather = SearchIndex.options.first { $0.jump == .option(.wallpaper, id: "clockHours", clock: .more) }!
+        host.change(refresh: true) { $0.clock.isOn = false }
+        wait(0.3)
+        check(visit(weather), "search: clock off, shows its switch")
+        host.setPlaceOn(false)
+        wait(0.3)
+        check(visit(weather), "search: desktop off, shows its switch")
+        press("cancel")
+        tab(0)
+    }
+
     /// Pick a wallpaper in the menu bar.
     private func testMenuBar() {
         tab(0)
@@ -2239,6 +2311,8 @@ final class SelfTest {
         let own = before.playlist.filter(\.fileExists)
         check(menu.items.filter { !$0.isSeparatorItem }.count == own.count + WallpaperTemplates.all.count, "menu bar: all wallpapers (\(menu.items.count))")
         check(menu.items.allSatisfy { $0.isSeparatorItem || $0.image?.size == NSSize(width: 44, height: 25) }, "menu bar: each with a picture")
+        wait(5) { menu.items.first.map { Self.isDrawn($0.image) } == true }
+        check(menu.items.allSatisfy { $0.isSeparatorItem || Self.isDrawn($0.image) }, "menu bar: the pictures are drawn")
         let sea = WallpaperSettings.Choice.template("calm-sea"), dunes = WallpaperSettings.Choice.template("dunes")
         use(sea)
         check(saved.choice(at: main) == sea && ticked() == [sea] && !host.hasChanges && host.picked == sea, "menu bar: a built-in one is on the desktop, the window follows")
@@ -2266,6 +2340,12 @@ final class SelfTest {
         for i in 0..<20 { (NSApp.delegate as? AppDelegate)?.showOnDesktop(i % 2 == 0 ? dunes : video.id.uuidString) }
         wait(3)
         check(saved.choice(at: main) == video.id.uuidString, "menu bar: twenty quick picks, the last one stays")
+    }
+
+    /// The middle of the picture is not see-through.
+    private static func isDrawn(_ image: NSImage?) -> Bool {
+        guard let image, let data = image.tiffRepresentation, let map = NSBitmapImageRep(data: data) else { return false }
+        return (map.colorAt(x: map.pixelsWide / 2, y: map.pixelsHigh / 2)?.alphaComponent ?? 0) > 0.9
     }
 
     private func testRename(_ item: VideoItem) {

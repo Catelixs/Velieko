@@ -24,6 +24,12 @@ final class SettingsTab: NSView {
         "\(s.muted)|\(s.checkForUpdates)|\(LaunchAtLogin.isEnabled)|\(Situation.allCases.map { s[$0].rawValue })|\(s.quality)|\(s.appRules)|\(s.liveLockScreen)|\(ScreenSaverSettings.idleSeconds)|\(showsMore)"
     }
 
+    /// For a search result that is under "More options".
+    func showMore() {
+        showsMore = true
+        refresh()
+    }
+
     func refresh() {
         let s = store.settings
         let key = key(s)
@@ -40,10 +46,10 @@ final class SettingsTab: NSView {
             sections += [
                 Form.section(L("Sound and pausing"), reactionRows(s)),
                 Form.section(L("Rules for an app"), [AppRulesView(host: host)]),
-                Form.section(L("Shortcuts"), [
+                Form.section(L("Shortcuts"), named("shortcuts", [
                     (L("Pause or resume"), HotKeyCenter.pauseShortcut), (L("Next video"), HotKeyCenter.nextShortcut),
                     (L("Previous video"), HotKeyCenter.previousShortcut)
-                ].map { Form.row($0.0, Form.text($0.1, secondary: true)) })
+                ].map { Form.row($0.0, Form.text($0.1, secondary: true)) }))
             ]
         }
         let more = Form.button("more", showsMore ? L("Fewer options") : L("More options")) { [weak self] _ in
@@ -67,6 +73,12 @@ final class SettingsTab: NSView {
         addSubview(page)
         page.pin(to: self)
         host.applySectionStyle(in: self)
+    }
+
+    /// So a search can find rows without a control.
+    private func named(_ id: String, _ rows: [NSView]) -> [NSView] {
+        rows.first?.identifier = NSUserInterfaceItemIdentifier(id)
+        return rows
     }
 
     /// macOS shows these two itself, so they have a few options of their own.

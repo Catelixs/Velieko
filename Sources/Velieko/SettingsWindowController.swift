@@ -194,6 +194,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         betaBox.cornerRadius = 5
         betaBox.contentViewMargins = .zero
         betaBox.contentView?.addSubview(beta)
+        let magnifier = Form.button("searchButton", "") { [weak self] _ in self?.search() }
+        magnifier.isBordered = false
+        magnifier.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
+        magnifier.toolTip = L("Search (⌘F)")
+        magnifier.setAccessibilityLabel(L("Search"))
+        magnifier.translatesAutoresizingMaskIntoConstraints = false
         let name = Form.row([Form.text(AppInfo.name, size: 13, weight: .semibold), betaBox])
         name.spacing = 7
         name.translatesAutoresizingMaskIntoConstraints = false
@@ -208,10 +214,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         footer.translatesAutoresizingMaskIntoConstraints = false
         page.addSubview(tabs)
         page.addSubview(name)
+        page.addSubview(magnifier)
         page.addSubview(footer)
         NSLayoutConstraint.activate([
             tabs.centerYAnchor.constraint(equalTo: page.topAnchor, constant: 26),
             name.centerYAnchor.constraint(equalTo: tabs.centerYAnchor),
+            magnifier.centerYAnchor.constraint(equalTo: tabs.centerYAnchor),
+            magnifier.trailingAnchor.constraint(equalTo: page.trailingAnchor, constant: -20),
+            magnifier.widthAnchor.constraint(equalToConstant: 28),
+            magnifier.heightAnchor.constraint(equalToConstant: 28),
             name.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 86),
             beta.leadingAnchor.constraint(equalTo: betaBox.leadingAnchor, constant: 3),
             beta.trailingAnchor.constraint(equalTo: betaBox.trailingAnchor, constant: -3),
@@ -271,6 +282,68 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         Translations.use(store.settings.language)
         buildPage()
         onLanguageChanged?()
+    }
+
+    // MARK: - Search
+
+    private(set) var searchSheet: SearchSheet?
+
+    /// ⌘F: find a wallpaper or an option.
+    func search() {
+        guard let window, window.attachedSheet == nil else { return }
+        let sheet = SearchSheet(draft) { [weak self] hit in
+            guard let self, let sheet = self.searchSheet else { return }
+            self.searchSheet = nil
+            window.endSheet(sheet.window)
+            if let hit { self.open(hit) }
+        }
+        searchSheet = sheet
+        window.beginSheet(sheet.window)
+    }
+
+    /// Goes to a search result and lights it up. A wallpaper is only picked in the preview; an option is not changed.
+    func open(_ hit: SearchHit) {
+        switch hit.jump {
+        case .wallpaper(let choice):
+            wallpaperTab.open(nil)
+            select(.wallpaper)
+            choose(choice)
+            // After the sheet is gone and the page is laid out.
+            DispatchQueue.main.async { [weak self] in self?.wallpaperTab.card(of: choice).map { self?.light($0) } }
+        case .option(let tab, let id, let clock):
+            if tab == .wallpaper {
+                // Only the desktop has options; the lock screen and screen saver just show a wallpaper.
+                if !canTakeTurns, let main = Place.all.first {
+                    isListening = false
+                    place = main
+                    picked = draft.choice(at: main) ?? picked
+                }
+                wallpaperTab.open(clock)
+            }
+            select(tab)
+            if tab == .settings, option(id) == nil { settingsTab.showMore() }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if let found = self.option(id) { return self.light(found) }
+                // Not there now: show the switch that brings it back, or say what it belongs to.
+                if tab == .wallpaper, !self.isPlaceOn { return self.option("placeOn").map(self.light) ?? () }
+                if clock != nil { return self.option("clock").map(self.light) ?? () }
+                if let hint = hit.hint { self.setStatus(hint) }
+            }
+        }
+    }
+
+    private func option(_ id: String) -> NSView? {
+        window?.contentView?.all(NSView.self).first { $0.identifier?.rawValue == id && !$0.isHiddenOrHasHiddenAncestor }
+    }
+
+    /// The whole line of an option, with its name; a button by itself.
+    private func light(_ view: NSView) {
+        let isButton = view is NSButton && !(view is NSPopUpButton) && !(view is SwatchButton) || view.identifier?.rawValue == "placeOn"
+        let line = !isButton && view is NSControl ? (view.superview as? NSStackView) ?? view : view
+        window?.layoutIfNeeded()
+        line.scrollToVisible(line.bounds.insetBy(dx: 0, dy: -50))
+        SpotView.show(on: line)
     }
 
     // MARK: - Draft, Save and Cancel

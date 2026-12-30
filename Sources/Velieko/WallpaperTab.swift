@@ -458,6 +458,15 @@ final class WallpaperTab: NSView {
         return row
     }
 
+    /// For a search result: the clock on this page, or the wallpaper itself.
+    func open(_ page: ClockPage?) {
+        showsClock = page != nil
+        if let page { clockPage = page }
+        FontSearchField.text = ""
+    }
+
+    func card(of choice: String) -> NSView? { gallery.cards.first { $0.choice == choice } }
+
     func turnPage(_ clock: Bool) {
         showsClock = clock
         if !clock { FontSearchField.text = "" }
