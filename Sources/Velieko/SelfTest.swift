@@ -2210,7 +2210,8 @@ final class SelfTest {
         check(FileManager.default.fileExists(atPath: added.path), "copied to the library")
         press("save")
         check(saved.selectedVideo?.id == added.id && saved.mode == .video, "added video saved")
-        check(card(.template("space"))?.menu(for: NSEvent()) == nil, "templates cannot be removed")
+        check(card(.template("space"))?.menu(for: NSEvent())?.items.contains { $0.title == L("Remove…") } != true, "templates cannot be removed")
+        testRename(added)
         click(card(.video(added.id)), x: 0.88, y: 0.82, "bin on the picture")
         wait(1.5) { self.window.attachedSheet != nil }
         let confirm = window.attachedSheet?.contentView?.all(NSButton.self).first { $0.title == L("Remove") }
@@ -2218,6 +2219,45 @@ final class SelfTest {
         confirm?.performClick(nil)
         wait(2) { self.saved.playlist.count == before.playlist.count }
         check(saved.playlist.map(\.id) == before.playlist.map(\.id) && !FileManager.default.fileExists(atPath: added.path) && !host.hasChanges, "removed again")
+    }
+
+    private func testRename(_ item: VideoItem) {
+        func name(_ s: WallpaperSettings) -> String? { s.playlist.first { $0.id == item.id }?.title }
+        let titles = card(.video(item.id))?.menu(for: NSEvent())?.items.map(\.title) ?? []
+        check([L("Rename…"), L("Show in Finder"), L("Remove…")].allSatisfy(titles.contains), "right click: \(titles)")
+        /// With the pencil or the menu, then typed and confirmed (or not) as a person would.
+        func rename(_ text: String, _ button: String, menu: Bool) {
+            if menu, let item = card(.video(item.id))?.menu(for: NSEvent())?.items.first(where: { $0.title == L("Rename…") }) {
+                NSApp.sendAction(item.action!, to: item.target, from: item)
+            } else { press("rename") }
+            wait(2) { self.window.attachedSheet != nil }
+            let field = window.attachedSheet?.contentView?.all(NSTextField.self).first { $0.identifier?.rawValue == "newName" }
+            check(field?.currentEditor() != nil, "rename: the field can be typed in right away")
+            field?.stringValue = text
+            window.attachedSheet?.contentView?.all(NSButton.self).first { $0.title == button }?.performClick(nil)
+            wait(2) { self.window.attachedSheet == nil }
+            wait(0.3)
+        }
+        func onDesktop() -> [ObjectIdentifier] {
+            NSApp.windows.filter { $0.level.rawValue < 0 && $0.isVisible }.compactMap(\.contentView).filter { $0 is VideoWallpaperView }.map(ObjectIdentifier.init)
+        }
+        // First let the wallpaper before leave and the lighter copy of this one take over.
+        wait(20) { VideoOptimizer.shared.file(for: item, quality: PauseController.shared.quality).path != item.path }
+        wait(2.5)
+        let desktop = onDesktop()
+        host.change { if let i = $0.playlist.firstIndex(where: { $0.id == item.id }) { $0.playlist[i].speed = 1.5 } }
+        rename("  Rozen/2.0\n", L("Rename"), menu: true)
+        check(name(saved) == "Rozen-2.0" && name(host.draft) == "Rozen-2.0" && card(.video(item.id))?.toolTip == "Rozen-2.0", "rename: everywhere at once (\(name(saved) ?? "-"))")
+        check(host.hasChanges && host.pickedVideo?.speed == 1.5 && saved.playlist.first { $0.id == item.id }?.speed == 1, "rename: what was being changed still waits for Save")
+        press("cancel")
+        check(!host.hasChanges && name(host.draft) == "Rozen-2.0", "rename: Cancel does not bring the old name back")
+        rename("Other", L("Cancel"), menu: false)
+        rename("   ", L("Rename"), menu: false)
+        check(name(saved) == "Rozen-2.0", "rename: cancelled or empty changes nothing")
+        check(saved.playlist.first { $0.id == item.id }?.path == item.path && FileManager.default.fileExists(atPath: item.path), "rename: the file stays")
+        check(!desktop.isEmpty && onDesktop() == desktop, "rename: the desktop does not start again (\(desktop.count))")
+        check(VideoItem.cleanName(String(repeating: "x", count: 500))?.count == 80 && VideoItem.cleanName("👩‍🚀 a\u{7}b") == "👩‍🚀 a b", "rename: cleaned")
+        rename("Self test again", L("Rename"), menu: false)
     }
 
     /// Files, codes and settings nobody should have, but someone will.

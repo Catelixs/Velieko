@@ -186,7 +186,18 @@ struct VideoItem: Codable, Identifiable, Equatable {
 }
 
 extension VideoItem {
-    var title: String { (name as NSString).deletingPathExtension }
+    /// The name without the kind of file. Kept as a file name, because sharing makes a file of it.
+    var title: String {
+        get { (name as NSString).deletingPathExtension }
+        set { name = newValue + "." + (path as NSString).pathExtension }
+    }
+
+    /// A name someone typed, on one line and not endless; nil when nothing is left of it.
+    static func cleanName(_ typed: String) -> String? {
+        let line = typed.replacingOccurrences(of: "/", with: "-").components(separatedBy: CharacterSet.controlCharacters.subtracting(CharacterSet(charactersIn: "\u{200D}")).union(.newlines)).joined(separator: " ")
+        let name = String(line.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)).trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : name
+    }
 
     /// A point in a video, in seconds. Shared codes come from outside: an absurd
     /// number would stop the app.

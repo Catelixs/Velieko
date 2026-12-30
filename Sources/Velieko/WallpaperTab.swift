@@ -123,7 +123,7 @@ final class WallpaperTab: NSView {
     func refresh() {
         fitPreview()
         let draft = host.draft
-        let library = draft.playlist.map { "\($0.id)\($0.path)" }
+        let library = draft.playlist.map { "\($0.id)\($0.path)|\($0.name)" }
         if library != shownLibrary {
             shownLibrary = library
             buildGallery()
@@ -204,6 +204,7 @@ final class WallpaperTab: NSView {
             Self.loadPicture(of: item.id.uuidString, draft) { [weak card] in card?.setPicture($0) }
             card.onClick = { [weak self] _ in self?.host.choose(item.id.uuidString) }
             card.onRemove = { [weak self] in self?.host.askToRemove(item) }
+            card.makeMenu = { [weak self] in self?.menu(for: item) ?? NSMenu() }
             card.onTurns = { [weak self] in self?.host.setTakesTurns(item, $0) }
             return card
         }
@@ -214,9 +215,36 @@ final class WallpaperTab: NSView {
             let card = WallpaperCardView(.template(template.id), title: template.title)
             Self.loadPicture(of: WallpaperSettings.Choice.template(template.id), draft) { [weak card] in card?.setPicture($0) }
             card.onClick = { [weak self] _ in self?.host.choose(WallpaperSettings.Choice.template(template.id)) }
+            card.makeMenu = { [weak self] in
+                let menu = NSMenu()
+                if let self { menu.items = self.everywhereItem(WallpaperSettings.Choice.template(template.id)) }
+                return menu
+            }
             return card
         }
         gallery.show([(header, videos), (Form.row([Form.text(L("Built-in wallpapers"), weight: .semibold), Form.spacer()]), templates)])
+    }
+
+    /// What a right click on one of your own videos or photos offers.
+    private func menu(for item: VideoItem) -> NSMenu {
+        let menu = NSMenu()
+        let exists = item.fileExists
+        menu.items = exists ? everywhereItem(item.id.uuidString) : []
+        menu.addItem(ActionItem(L("Rename…")) { [weak self] in self?.host.askToRename(item.id) })
+        if exists {
+            menu.addItem(ActionItem(L("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) })
+        }
+        menu.addItem(.separator())
+        menu.addItem(ActionItem(L("Remove…")) { [weak self] in self?.host.askToRemove(item) })
+        return menu
+    }
+
+    private func everywhereItem(_ choice: String) -> [NSMenuItem] {
+        guard !host.draft.isEverywhere(choice) else { return [] }
+        return [ActionItem(L("Use everywhere")) { [weak self] in
+            self?.host.choose(choice)
+            self?.host.useEverywhere()
+        }]
     }
 
     /// The small picture of a wallpaper, as on its card.
@@ -344,6 +372,9 @@ final class WallpaperTab: NSView {
         let heading = Form.row([title(isOn ? video?.title ?? template.title : L("Off")), Form.spacer()])
         heading.spacing = 14
         if isOn {
+            if let video {
+                heading.addArrangedSubview(icon("rename", "pencil", L("Rename…")) { [weak self] _ in self?.host.askToRename(video.id) })
+            }
             heading.addArrangedSubview(icon("share", "square.and.arrow.up", L("Share")) { [weak self] in self?.host.showShareMenu(from: $0) })
         }
         let power = powerSwitch

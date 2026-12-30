@@ -565,6 +565,39 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         panel.beginSheetModal(for: window) { [weak self] in if $0 == .OK { self?.importVideos(panel.urls) } }
     }
 
+    func askToRename(_ id: UUID) {
+        guard let window, window.attachedSheet == nil, let item = store.settings.playlist.first(where: { $0.id == id }) else { return }
+        let alert = NSAlert()
+        alert.messageText = L("Rename “%@”", item.title)
+        alert.informativeText = L("Only the name in Velieko changes, not your own file.")
+        let field = NSTextField(string: item.title)
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        field.identifier = NSUserInterfaceItemIdentifier("newName")
+        field.setAccessibilityLabel(L("Name"))
+        field.cell?.isScrollable = true
+        alert.accessoryView = field
+        alert.addButton(withTitle: L("Rename"))
+        alert.addButton(withTitle: L("Cancel"))
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] in if $0 == .alertFirstButtonReturn { self?.rename(id, to: field.stringValue) } }
+    }
+
+    /// Right away, like removing: a name is not part of the wallpaper, so it does not wait for Save
+    /// and what you were changing stays as it is.
+    func rename(_ id: UUID, to wanted: String) {
+        guard let name = VideoItem.cleanName(wanted) else { return }
+        func edit(_ settings: inout WallpaperSettings) {
+            guard let index = settings.playlist.firstIndex(where: { $0.id == id }) else { return }
+            settings.playlist[index].title = name
+        }
+        guard store.settings.playlist.first(where: { $0.id == id }).map({ $0.title != name }) == true else { return }
+        edit(&draft)
+        edit(&base)
+        store.update(edit)
+        refresh()
+        scheduleRefresh()
+    }
+
     func askToRemove(_ item: VideoItem) {
         guard let window else { return }
         let alert = NSAlert()

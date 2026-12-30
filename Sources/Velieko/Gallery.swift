@@ -60,6 +60,8 @@ final class WallpaperCardView: NSView {
     /// Only your own videos and photos can be removed: with the bin on the
     /// picture or with a right click.
     var onRemove: (() -> Void)?
+    /// What a right click offers, asked at that moment.
+    var makeMenu: (() -> NSMenu)?
     private let bin = NSImageView(image: NSImage(systemSymbolName: "trash.fill", accessibilityDescription: nil) ?? NSImage())
     /// Whether it takes turns on the desktop; nil while nothing does.
     var takesTurns: Bool? {
@@ -150,15 +152,16 @@ final class WallpaperCardView: NSView {
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false }
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard onRemove != nil else { return nil }
-        let menu = NSMenu()
-        menu.addItem(withTitle: L("Remove…"), action: #selector(removeFromMenu), keyEquivalent: "").target = self
-        return menu
+        guard let menu = makeMenu?() else { return nil }
+        return menu.items.isEmpty ? nil : menu
     }
-    @objc private func removeFromMenu() { onRemove?() }
     private func refreshBin() { bin.isHidden = onRemove == nil || !(isHovered || isSelected) }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func accessibilityPerformPress() -> Bool { onClick?(self); return true }
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard let menu = makeMenu?(), !menu.items.isEmpty else { return false }
+        return menu.popUp(positioning: nil, at: NSPoint(x: bounds.midX, y: bounds.midY), in: self)
+    }
     override func viewDidChangeEffectiveAppearance() { refreshAppearance() }
 
     func refreshAppearance() {
@@ -226,4 +229,20 @@ final class GalleryView: NSScrollView {
         let size = NSSize(width: width, height: y)
         if document.frame.size != size { document.setFrameSize(size) }
     }
+}
+
+/// A menu item that does something right away, without a selector of its own.
+final class ActionItem: NSMenuItem {
+    private let run: () -> Void
+
+    init(_ title: String, _ run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(act), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// After the menu has closed: a sheet or a new gallery during it would get in its way.
+    @objc private func act() { DispatchQueue.main.async(execute: run) }
 }
