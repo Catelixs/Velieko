@@ -29,7 +29,7 @@ enum NuvikoFamily {
             colours: (0xFF9F2E, 0xFF5CA8), en: "Cursors, trails, click effects and a little buddy.", nl: "Cursors, sporen, klikeffecten en een vriendje dat je muis volgt."),
         App(name: "Widiko", bundleID: "io.github.catelixs.widiko", repository: "catelixs/Widiko", symbol: "square.grid.2x2",
             colours: (0x34C76A, 0x0A84FF), en: "Widgets you design yourself: clocks, weather, photos.", nl: "Widgets die je zelf ontwerpt: klokken, weer, foto's."),
-        App(name: "Ikooniko", bundleID: "io.github.catelixs.ikooniko", repository: "catelixs/Ikooniko", symbol: "app.gift.fill",
+        App(name: "Ikooniko", bundleID: "io.github.catelixs.ikooniko", repository: "catelixs/Ikooniko", symbol: "folder.fill",
             colours: (0x6FD3FF, 0xB04CF0), en: "Other icons for your apps and folders, and folder colours.", nl: "Andere iconen voor je apps en mappen, en gekleurde mappen."),
         App(name: "Dockiko", bundleID: "io.github.catelixs.dockiko", repository: "catelixs/Dockiko", symbol: "dock.rectangle",
             colours: (0xFFC83D, 0xFF6A3D), en: "Make your Dock your own.", nl: "Maak je Dock van jezelf."),
