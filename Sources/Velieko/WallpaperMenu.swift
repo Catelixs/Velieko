@@ -32,7 +32,7 @@ final class WallpaperMenu: NSMenu, NSMenuDelegate {
     private static let pictureSize = NSSize(width: 44, height: 25)
 
     /// A very long name would make the menu as wide as the screen.
-    private static func short(_ title: String) -> String { title.count > 40 ? title.prefix(39) + "…" : title }
+    private static func short(_ title: String) -> String { { $0.count > 40 ? $0.prefix(39) + "…" : $0 }(title.shortened(to: 41)) }
 
     /// Filled, with round corners.
     private static func small(_ picture: CGImage) -> NSImage {

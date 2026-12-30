@@ -17,8 +17,9 @@ struct WallpaperFit: Codable, Equatable {
     }
 
     init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        func value(_ key: CodingKeys, _ standard: Double) -> Double { (try? c.decode(Double.self, forKey: key)) ?? standard }
+        // Never fails, so one broken entry does not take the others with it.
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        func value(_ key: CodingKeys, _ standard: Double) -> Double { (try? c?.decode(Double.self, forKey: key)) ?? standard }
         self.init(zoom: value(.zoom, 1), x: value(.x, 0.5), y: value(.y, 0.5))
     }
 

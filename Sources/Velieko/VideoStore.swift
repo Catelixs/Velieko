@@ -194,8 +194,8 @@ extension VideoItem {
 
     /// A name someone typed, on one line and not endless; nil when nothing is left of it.
     static func cleanName(_ typed: String) -> String? {
-        let line = typed.replacingOccurrences(of: "/", with: "-").components(separatedBy: CharacterSet.controlCharacters.subtracting(CharacterSet(charactersIn: "\u{200D}")).union(.newlines)).joined(separator: " ")
-        let name = String(line.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)).trimmingCharacters(in: .whitespaces)
+        let line = typed.shortened(to: 1000).replacingOccurrences(of: "/", with: "-").components(separatedBy: CharacterSet.controlCharacters.subtracting(CharacterSet(charactersIn: "\u{200D}")).union(.newlines)).joined(separator: " ")
+        let name = line.trimmingCharacters(in: .whitespacesAndNewlines).shortened(to: 80).trimmingCharacters(in: .whitespaces)
         return name.isEmpty ? nil : name
     }
 

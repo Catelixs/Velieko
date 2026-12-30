@@ -2470,6 +2470,23 @@ final class SelfTest {
         let start = Date()
         _ = titles(String(repeating: "clock ", count: 100_000))
         check(Date().timeIntervalSince(start) < 0.2, "search: a pasted book is no problem")
+        // One letter with very many accents counts as one character.
+        let heavy = "a" + String(repeating: "\u{301}", count: 200_000), family = "👨‍👩‍👧‍👦"
+        func time(_ work: () -> Void) -> Double { let start = Date(); work(); return Date().timeIntervalSince(start) }
+        let slow = time { _ = titles(heavy) }
+        check(slow < 0.05, "search: a letter with 200.000 accents is no problem (\(Int(slow * 1000)) ms)")
+        let renamed = VideoItem.cleanName(heavy + "b")
+        check((renamed?.utf8.count ?? 0) <= 400 && renamed?.isEmpty == false && VideoItem.cleanName(String(repeating: "é", count: 90))?.count == 80
+              && VideoItem.cleanName(String(repeating: "a", count: 79) + family)?.hasSuffix(family) == true, "rename: short for the Mac as well (\(renamed?.utf8.count ?? 0) bytes)")
+        for name in [heavy + ".mp4", String(repeating: family, count: 60) + ".mp4", String(repeating: "漢", count: 119) + ".mov", "a." + heavy, String(repeating: "e" + String(repeating: "\u{301}", count: 60), count: 3) + ".mp4"] {
+            let safe = WallpaperSharing.sanitizeFileName(name), file = FileManager.default.temporaryDirectory.appendingPathComponent("Velieko-" + safe)
+            let wrote = (try? Data().write(to: file)) != nil
+            try? FileManager.default.removeItem(at: file)
+            check(wrote && (!name.hasSuffix(".mp4") || safe.hasSuffix(".mp4")) && !safe.contains("\u{FFFD}"), "shared name: the disk takes it (\(safe.utf8.count) bytes)")
+        }
+        let dots = String(repeating: ".", count: 1_000_000), long = time { _ = WallpaperSharing.sanitizeFileName(dots + "a" + dots) }
+        check(long < 0.5 && WallpaperSharing.sanitizeFileName("..a b. .") == "a b", "shared name: a million dots is no problem (\(Int(long * 1000)) ms)")
+        check((try? JSONDecoder().decode([String: WallpaperFit].self, from: Data("{\"a\":{\"zoom\":2},\"b\":7,\"c\":{\"zoom\":\"x\"},\"d\":null}".utf8)))?["a"]?.zoom == 2, "fit: one broken entry does not lose the others")
 
         // ⌘F, type, arrow, Return: as a person does.
         func open() { (NSApp.delegate as? AppDelegate).map { NSApp.sendAction(Selector(("search")), to: $0, from: nil) }; wait(2) { self.window.attachedSheet != nil }; wait(0.3) }
@@ -2940,6 +2957,11 @@ final class SelfTest {
             ("pause", { menu("togglePause"); paused.toggle() }),
             ("hide", { menu("toggleWallpaper"); hidden.toggle() }),
             ("mute", { menu("toggleMute") }),
+            ("zoom", { if let slider = self.control("fitZoom", NSSlider.self) { slider.doubleValue = 1 + Double(random(201)) / 100; use(slider) } }),
+            ("zoom reset", { use(self.control("fitReset", NSButton.self)) }),
+            ("search", { self.host.search(); if random(2) == 0, let hit = SearchIndex.options.dropFirst(random(20)).first { self.host.searchSheet.map { self.window.endSheet($0.window) }; self.host.open(hit) } else { self.host.searchSheet?.window.contentView?.all(NSButton.self).first { $0.identifier?.rawValue == "searchDone" }.map(use) } }),
+            ("wallpaper menu", { if let menu = (NSApp.delegate as? AppDelegate)?.wallpaperMenuForTest { menu.menuNeedsUpdate(menu); if random(3) == 0 { (menu.items.filter { !$0.isSeparatorItem }.randomElement()).map { item in _ = NSApp.sendAction(item.action!, to: item.target, from: item) } } } }),
+            ("rename", { self.host.rename(videos[random(videos.count)].id, to: "Name \(random(9))") }),
         ]
         let only = ProcessInfo.processInfo.environment["STRESS_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
         let actions = only.map { only in allActions.filter { only.contains($0.0) } } ?? allActions
@@ -3033,6 +3055,48 @@ final class SelfTest {
         wait(8) { abs(self.saved.clock.size - 0.35) < 0.0001 }
         let clockOnDisk = (try? Data(contentsOf: VideoStore.fileURL)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }?.clock
         check(abs(saved.clock.size - 0.35) < 0.0001 && abs((clockOnDisk?.size ?? 0) - 0.35) < 0.0001, "stress: 251 messages from Widiko, the last one is kept (\(saved.clock.size))")
+
+        // Zooming wildly: nothing is written before Save, and the last one counts.
+        tab(0)
+        host.choose(last.id.uuidString)
+        wait(5) { !(self.control("fitZoom", NSSlider.self)?.isHiddenOrHasHiddenAncestor ?? true) }
+        func written() -> Date? { (try? FileManager.default.attributesOfItem(atPath: VideoStore.fileURL.path))?[.modificationDate] as? Date }
+        wait(1)
+        let writtenBefore = written(), zooming = Date()
+        for step in 0..<300 {
+            autoreleasepool {
+                if let slider = control("fitZoom", NSSlider.self) { slider.doubleValue = 1 + Double(step % 200) / 100; use(slider) }
+                if step % 10 == 0 { wait(0.005) }
+            }
+        }
+        let zoomTime = Date().timeIntervalSince(zooming)
+        check(zoomTime < 3 && written() == writtenBefore, "stress: zoomed 300 times in \(String(format: "%.2f", zoomTime)) s, nothing written before Save")
+        press("save")
+        check(abs(saved.fit(last.id.uuidString, at: Place.all[0]).zoom - 1.99) < 0.001, "stress: the last zoom is kept (\(saved.fit(last.id.uuidString, at: Place.all[0]).zoom))")
+
+        // The search window and the painting window, opened and closed again and again.
+        let sheetMemory = memory()
+        for round in 0..<20 {
+            autoreleasepool {
+                host.search()
+                host.search()
+                if round % 2 == 0 { wait(0.03) }
+                host.searchSheet?.window.contentView?.all(NSButton.self).first { $0.identifier?.rawValue == "searchDone" }.map(use)
+                wait(0.03)
+            }
+        }
+        wait(2) { self.window.attachedSheet == nil }
+        check(window.attachedSheet == nil && host.searchSheet == nil, "stress: search opened and closed 20 times")
+        for _ in 0..<8 {
+            autoreleasepool {
+                FrontEditor.open(URL(fileURLWithPath: last.path), video: last, clock: ClockStyle(), screen: CGSize(width: 1600, height: 1000), on: window) {}
+                wait(0.15)
+                FrontEditor.shown?.finishForTest(saving: false)
+                wait(2) { FrontEditor.shown == nil }
+            }
+        }
+        wait(2)
+        check(window.attachedSheet == nil && memory() < sheetMemory + 300, "stress: painting closed while it still looks, 8 times (\(sheetMemory) → \(memory()) MB)")
 
         // Very many wallpapers at once.
         var many = before

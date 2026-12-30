@@ -88,7 +88,7 @@ enum SearchIndex {
 
     static func hits(_ query: String, in settings: WallpaperSettings) -> [SearchHit] {
         // Nobody types more; pasting a whole text should not make every key slow.
-        let typed = words(String(query.prefix(100)))
+        let typed = words(query.shortened(to: 100))
         guard !typed.isEmpty else { return [] }
         /// Every word typed is the start of a word in the texts; case, accents and the order do not matter.
         func fits(_ texts: [String]) -> Bool {

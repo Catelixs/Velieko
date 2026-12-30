@@ -304,17 +304,23 @@ enum WallpaperSharing {
     // MARK: - .lwp packages
 
     static func sanitizeFileName(_ raw: String) -> String {
-        var name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // From outside, so it can be anything: first short, then clean.
+        var name = raw
+        if name.utf16.count > 2000 {
+            let ext = (String(name.suffix(20).unicodeScalars.suffix(20)) as NSString).pathExtension
+            name = name.shortened(to: 1000) + (ext.isEmpty ? "" : "." + ext)
+        }
+        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         name = (name as NSString).lastPathComponent
         let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
         name = name.components(separatedBy: forbidden).joined()
         while name.hasPrefix(".") { name.removeFirst() }
         while name.hasSuffix(" ") || name.hasSuffix(".") { name.removeLast() }
-        if name.count > 120 {
-            let ext = (name as NSString).pathExtension
+        // The disk takes 255 units; some letters and emoji are many.
+        if name.utf16.count > 32 {
+            let ext = (name as NSString).pathExtension.shortened(to: 10, units: 20)
             let stem = (name as NSString).deletingPathExtension
-            let maxStem = max(1, 120 - (ext.isEmpty ? 0 : ext.count + 1))
-            name = String(stem.prefix(maxStem)) + (ext.isEmpty ? "" : "." + ext)
+            name = stem.shortened(to: 120 - (ext.isEmpty ? 0 : ext.count + 1), units: 180) + (ext.isEmpty ? "" : "." + ext)
         }
         return name.isEmpty ? "wallpaper" : name
     }
@@ -384,6 +390,8 @@ enum WallpaperSharing {
         try runTool("/usr/bin/ditto", ["-x", "-k", url.path, extractDir.path])
 
         let manifestURL = extractDir.appendingPathComponent("manifest.json")
+        let length = ((try? fm.attributesOfItem(atPath: manifestURL.path))?[.size] as? NSNumber)?.intValue ?? 0
+        guard length <= 2_000_000 else { throw ShareError.invalidPackage(L("manifest.json is invalid")) }
         guard let data = try? Data(contentsOf: manifestURL) else {
             throw ShareError.invalidPackage(L("manifest.json is missing"))
         }
@@ -498,5 +506,23 @@ enum WallpaperSharing {
         guard process.terminationStatus == 0 else {
             throw ShareError.invalidPackage(L("packing or unpacking failed"))
         }
+    }
+}
+
+extension String {
+    /// At most this many characters, and no more than `units` for the computer: one letter can carry
+    /// thousands of accents and still count as one character. Never cuts an emoji in half.
+    func shortened(to characters: Int, units: Int? = nil) -> String {
+        if utf16.count <= 32, count <= characters { return self }
+        let most = units ?? characters * 4
+        var result = "", used = 0
+        // A letter with more than any language needs keeps a few; the disk refuses such a pile too.
+        for (index, character) in String(UnicodeScalarView(unicodeScalars.prefix(max(most * 4, 1000)))).enumerated() {
+            let part = character.unicodeScalars.count > 32 ? String(UnicodeScalarView(character.unicodeScalars.prefix(4))) : String(character)
+            used += part.utf16.count
+            guard index < characters, used <= most else { break }
+            result += part
+        }
+        return result
     }
 }
