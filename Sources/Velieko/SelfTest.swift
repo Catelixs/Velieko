@@ -1623,6 +1623,7 @@ final class SelfTest {
         host.changeClock(refresh: true) { $0.thickness = 1 }
         DistributedNotificationCenter.default().postNotificationName(Widiko.change, object: Widiko.partner, userInfo: ["patch": "{\"size\": 0.41}", "isLast": "1"], deliverImmediately: true)
         wait(5) { abs(self.saved[clock: a].size - 0.41) < 0.001 }
+        wait(0.2)
         check(abs(saved[clock: a].size - 0.41) < 0.001 && abs(saved[clock: b].size - 0.41) > 0.01 && host.clock.thickness == 1, "own clock: Widiko changes the one on the desktop")
         press("save")
         check(abs(saved[clock: a].size - 0.41) < 0.001 && saved[clock: b].thickness == 1, "own clock: Save keeps what Widiko changed")
@@ -3881,8 +3882,18 @@ final class SelfTest {
             center.postNotificationName(Widiko.change, object: Widiko.partner, userInfo: ["patch": "{\"size\": \(size)}", "isLast": step == 250 ? "1" : "0"], deliverImmediately: true)
         }
         wait(8) { abs(self.savedClock.size - 0.35) < 0.0001 }
+        wait(0.2)
         let clockOnDisk = (try? Data(contentsOf: VideoStore.fileURL)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }.map { $0[clock: $0.firstChoice] }
         check(abs(savedClock.size - 0.35) < 0.0001 && abs((clockOnDisk?.size ?? 0) - 0.35) < 0.0001, "stress: 251 messages from Widiko, the last one is kept (\(savedClock.size))")
+
+        // Each of them asks to be saved: that goes together.
+        let flood = Date()
+        for step in 0...1000 {
+            center.postNotificationName(Widiko.change, object: Widiko.partner, userInfo: ["patch": "{\"size\": \(step == 1000 ? 0.36 : 0.2 + Double(step) / 10000)}", "isLast": "1"], deliverImmediately: true)
+        }
+        wait(15) { abs(self.savedClock.size - 0.36) < 0.0001 }
+        check(abs(savedClock.size - 0.36) < 0.0001 && Date().timeIntervalSince(flood) < 4, "stress: 1001 changes that all want to be saved (\(String(format: "%.1f", Date().timeIntervalSince(flood))) s)")
+        wait(0.2)
 
         // Zooming wildly: nothing is written before Save, and the last one counts.
         tab(0)

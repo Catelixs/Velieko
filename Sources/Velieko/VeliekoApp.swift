@@ -58,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var backOnline: AnyCancellable?
     private var mayQuit = false
     private var stopSignal: DispatchSourceSignal?
+    /// A change of the clock from Widiko that is not shown yet, and whether it has to be saved.
+    private var clockChange: Bool?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Hints.appearSooner()
@@ -768,7 +770,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard Widiko.isForUs(note), let patch = note.userInfo?["patch"] as? String, case let settings = VideoStore.shared.settings,
               let clock = Widiko.clock(settings[clock: settings.firstChoice], with: patch) else { return }
         let isLast = note.userInfo?["isLast"] as? String == "1"
-        VideoStore.shared.update(save: isLast) { $0[clock: $0.firstChoice] = clock }
+        VideoStore.shared.update(save: false) { $0[clock: $0.firstChoice] = clock }
+        // Many at once are shown and saved together, so a flood of them cannot keep Velieko busy.
+        let isWaiting = clockChange != nil
+        clockChange = clockChange == true || isLast
+        guard !isWaiting else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.showClockChange() }
+    }
+
+    private func showClockChange() {
+        guard let isLast = clockChange else { return }
+        clockChange = nil
+        if isLast { VideoStore.shared.save() }
         // The clock is only on the desktop: the lock screen and the rest stay as they are.
         windowController.refresh()
         if isLast { settingsWindow.reloadFromStore() }
