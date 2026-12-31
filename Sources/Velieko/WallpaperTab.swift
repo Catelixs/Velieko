@@ -180,6 +180,12 @@ final class WallpaperTab: NSView {
             }
         }
         preview.ownDesktop = ownWanted ? ownImage : nil
+        // A dimmed wallpaper would look as if it was chosen already.
+        switch host.place {
+        case .lock where !host.isPlaceOn: preview.empty = L("No wallpaper from Velieko on your lock screen yet")
+        case .saver where !host.isPlaceOn: preview.empty = L("No wallpaper from Velieko as screen saver yet")
+        default: preview.empty = nil
+        }
         preview.alphaValue = host.isPlaceOn || preview.showsOwnDesktop ? 1 : 0.3
         fitBar.isHidden = !host.isPlaceOn || !shown.canFit
         fitBar.show(shown.fit)
@@ -463,6 +469,7 @@ final class WallpaperTab: NSView {
     private func clockRow() -> NSView {
         let row = Form.row([Form.text(L("Clock")), Form.spacer()])
         if host.draft.clock.isOn {
+            addStand(to: row)
             let more = Form.button("clockOptions", L("Customise")) { [weak self] _ in self?.turnPage(true) }
             more.controlSize = .small
             more.font = Look.font(11)
@@ -470,6 +477,33 @@ final class WallpaperTab: NSView {
         }
         placeClockSwitch(in: row)
         return row
+    }
+
+    /// The clock goes behind a figure by itself: say so, with the way back next to it. Someone who wants it in front
+    /// does not wait for a search; only what was found before can be put back.
+    private func addStand(to row: NSStackView) {
+        let isBehind = host.draft.clock.isBehind, wallpaper = host.picked
+        guard isBehind || foundFronts.contains(wallpaper) else { return }
+        let note = Form.text("", size: 11, secondary: true)
+        let swap = Form.button("clockStand", isBehind ? L("Put in front") : L("Put behind")) { [weak self] _ in
+            self?.host.change(refresh: true) { $0.clock.isBehind = !isBehind }
+        }
+        swap.controlSize = .small
+        swap.font = Look.font(11)
+        swap.isHidden = true
+        swap.setContentCompressionResistancePriority(.required, for: .horizontal)
+        row.insertArrangedSubview(note, at: 1)
+        row.addArrangedSubview(swap)
+        var isSearching = true
+        checkFront { [weak self, weak note, weak swap] found, text in
+            // The first answer is that it is looking.
+            let isFirst = isSearching
+            isSearching = false
+            if found { self?.foundFronts.insert(wallpaper) }
+            note?.stringValue = found && !isBehind ? L("In front") : found || isFirst ? text : ""
+            note?.toolTip = note?.stringValue
+            swap?.isHidden = !found
+        }
     }
 
     /// For a search result: the clock on this page, or the wallpaper itself.
@@ -538,6 +572,9 @@ final class WallpaperTab: NSView {
             if self.host.draft.clock.isBehind { self.host.change(refresh: true) { _ in } } else { self.host.change(refresh: true) { $0.clock.isBehind = true } }
         }
     }
+
+    /// The wallpapers in which something to stand behind was found while Velieko is open.
+    private var foundFronts: Set<String> = []
 
     /// The user's own desktop picture, looked up at most every 30 seconds.
     private var ownImage: NSImage?

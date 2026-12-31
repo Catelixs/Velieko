@@ -32,6 +32,7 @@ extension SettingsWindowController {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = WallpaperSharing.suggestedPackageName(for: WallpaperSharing.payload(from: shared))
         panel.isExtensionHidden = false
+        panel.message = L("Anyone with Velieko can open this file.")
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let self, var url = panel.url else { return }
             if url.pathExtension.lowercased() != "lwp" { url = url.appendingPathExtension("lwp") }

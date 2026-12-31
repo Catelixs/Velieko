@@ -156,13 +156,22 @@ final class WallpaperPreviewView: NSView {
     var ownDesktop: NSImage? {
         didSet {
             guard ownDesktop !== oldValue else { return }
-            ownLabel.stringValue = L("Your own desktop, as it is now")
-            needsLayout = true
-            ownView.layer?.contents = ownDesktop
-            ownView.isHidden = ownDesktop == nil
+            showInstead()
         }
     }
+    /// Nothing is chosen for this place: what to say instead of a wallpaper.
+    var empty: String? {
+        didSet { if empty != oldValue { showInstead() } }
+    }
     var showsOwnDesktop: Bool { !ownView.isHidden }
+
+    private func showInstead() {
+        ownLabel.stringValue = empty ?? L("Your own desktop, as it is now")
+        ownView.layer?.contents = empty == nil ? ownDesktop : nil
+        ownView.layer?.backgroundColor = empty == nil ? nil : NSColor(white: 0.17, alpha: 1).cgColor
+        ownView.isHidden = ownDesktop == nil && empty == nil
+        needsLayout = true
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -197,6 +206,7 @@ final class WallpaperPreviewView: NSView {
         ownView.frame = bounds
         let size = ownLabel.intrinsicContentSize
         ownPill.frame = NSRect(x: 12, y: 12, width: ceil(size.width) + 24, height: ceil(size.height) + 8)
+        if empty != nil { ownPill.setFrameOrigin(NSPoint(x: ((bounds.width - ownPill.frame.width) / 2).rounded(), y: ((bounds.height - ownPill.frame.height) / 2).rounded())) }
         ownLabel.frame = NSRect(x: 10, y: 4, width: ceil(size.width) + 4, height: ceil(size.height))
         placeholder.frame = NSRect(x: 0, y: (bounds.height - 20) / 2, width: bounds.width, height: 20)
     }

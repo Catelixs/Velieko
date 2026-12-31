@@ -486,6 +486,7 @@ final class SelfTest {
         check(before[0] != nil && before[1] == nil && before[2] == nil, "pictures: only the desktop shows one")
         press("lockScreen")
         check(isOn("lockScreen") && !isOn("screen0") && !isOn("screenSaver") && !host.isPlaceOn, "one place at a time")
+        check(preview?.empty == L("No wallpaper from Velieko on your lock screen yet") && preview?.alphaValue == 1, "lock screen off: no wallpaper that looks chosen")
         check(at(.lock) == nil, "looking at a place changes nothing")
         click(card(.template("aurora")), "aurora")
         check(at(.lock) == aurora && at(main) == space && at(.saver) == nil && host.isPlaceOn, "lock screen has its own")
@@ -2061,6 +2062,13 @@ final class SelfTest {
         host.importVideos([still])
         wait(8) { self.host.pickedVideo?.title == "Stands" }
         flip("clock")
+        var stand: NSButton? { control("clockStand", NSButton.self) }
+        wait(30) { stand?.isHidden == false }
+        check(texts().contains(L("Behind the figure")) && stand?.title == L("Put in front"), "video: next to the clock it says where it stands")
+        press("clockStand")
+        check(!host.draft.clock.isBehind && stand?.title == L("Put behind") && stand?.isHidden == false && texts().contains(L("In front")), "video: one click puts the clock in front")
+        press("clockStand")
+        check(host.draft.clock.isBehind && stand?.title == L("Put in front"), "video: and one click back")
         press("clockOptions")
         clockPage(.more)
         wait(30) { self.texts().contains(L("Behind the figure")) }
