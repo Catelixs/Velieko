@@ -11,6 +11,8 @@ final class SelfTest {
     private var lines: [String] = []
     private var slowest: (ms: Double, name: String) = (0, "")
     private var saved: WallpaperSettings { VideoStore.shared.settings }
+    /// The one on the main screen.
+    private var savedClock: ClockStyle { saved[clock: saved.firstChoice] }
 
     init(_ host: SettingsWindowController) { self.host = host }
 
@@ -46,10 +48,12 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("videoFigures", videoFigures), ("videoFigure", testVideoFigure), ("energy", testEnergy), ("lessMotion", testLessMotion), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("ownClock", testOwnClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("videoFigures", videoFigures), ("videoFigure", testVideoFigure), ("energy", testEnergy), ("lessMotion", testLessMotion), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("stress", testStress), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
+            WallpaperSettings.allShareForTest = ["match", "depth", "front"].contains(name)
             autoreleasepool { test() }
+            WallpaperSettings.allShareForTest = false
             // Someone closed or used the test window: the rest says nothing.
             if name != "close", !window.isVisible { check(false, "\(name): the test window was closed by someone else"); break }
             wait(3) { VideoWallpaperView.alive <= 2 }
@@ -1188,13 +1192,13 @@ final class SelfTest {
         clockPage(.style)
         for kind in ClockStyle.Kind.allCases.reversed() {
             press("clockKind" + kind.rawValue)
-            check(host.draft.clock.kind == kind && (face?.digitsFrame.width ?? 0) > 20 && isInside(), "kind \(kind)")
+            check(host.clock.kind == kind && (face?.digitsFrame.width ?? 0) > 20 && isInside(), "kind \(kind)")
         }
         slide("clockThickness", 0.99)
-        check(host.draft.clock.thickness == 8, "thickness")
+        check(host.clock.thickness == 8, "thickness")
         if let index = ClockDrawing.families.firstIndex(of: "Georgia") {
             pick("clockLetters", index + UILook.Letters.allCases.count + 1)
-            check(host.draft.clock.family == "Georgia" && face?.style.family == "Georgia", "a font of this Mac: \(host.draft.clock.family ?? "none")")
+            check(host.clock.family == "Georgia" && face?.style.family == "Georgia", "a font of this Mac: \(host.clock.family ?? "none")")
             host.change(refresh: true) { _ in }
             wait(0.2)
             check(control("clockLetters", NSPopUpButton.self)?.titleOfSelectedItem == "Georgia", "and the menu shows it")
@@ -1212,7 +1216,7 @@ final class SelfTest {
             check(search.matches.isEmpty && search.textColor == .systemRed, "font search: nothing found")
             type("Times New Roman")
             _ = search.control(search, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
-            check(host.draft.clock.family == "Times New Roman", "font search: Return chooses it (\(host.draft.clock.family ?? "none"))")
+            check(host.clock.family == "Times New Roman", "font search: Return chooses it (\(host.clock.family ?? "none"))")
             host.change(refresh: true) { _ in }
             wait(0.2)
             let again = control("clockFontSearch", FontSearchField.self)
@@ -1222,26 +1226,26 @@ final class SelfTest {
         }
         clockPage(.colour)
         press("clockFade#FF5CA8")
-        check(host.draft.clock.fadesTo == "#FF5CA8", "two colours")
+        check(host.clock.fadesTo == "#FF5CA8", "two colours")
         press("clockFadeNone")
-        check(host.draft.clock.fadesTo == nil, "one colour")
+        check(host.clock.fadesTo == nil, "one colour")
         pick("clockFill", 1)
         pick("clockEffect", 1)
         slide("clockShadow", 0.99)
         slide("clockOpacity", 0.5)
-        let style = host.draft.clock
+        let style = host.clock
         check(style.isOutlined && style.glows && style.shadow > 0.9 && (0.4...0.7).contains(style.opacity) && abs(Double(face?.layer.opacity ?? 0) - style.opacity) < 0.01, "outline, glow and opacity")
         clockPage(.place)
         let before = face?.digitsFrame ?? .zero
         for (index, place) in ClockStyle.DatePlace.allCases.enumerated() {
             pick("clockDatePlace", index)
             let digits = face?.digitsFrame ?? .zero, line = face?.lineFrame ?? .zero
-            check(host.draft.clock.datePlace == place && isInside() && (place == .above ? line.midY > digits.midY : place == .below ? line.midY < digits.midY : true), "date \(place)")
+            check(host.clock.datePlace == place && isInside() && (place == .above ? line.midY > digits.midY : place == .below ? line.midY < digits.midY : true), "date \(place)")
         }
         pick("clockDatePlace", 0)
         if let preview, let line = face?.lineFrame {
             drag(preview, from: NSPoint(x: line.midX, y: line.midY), to: NSPoint(x: preview.bounds.width * 0.3, y: preview.bounds.height * 0.2))
-            let style = host.draft.clock, digits = face?.digitsFrame ?? .zero
+            let style = host.clock, digits = face?.digitsFrame ?? .zero
             check(style.datePlace == .own && abs(style.dateX - 0.3) < 0.03 && abs(style.dateY - 0.2) < 0.03, "date dragged to its own place")
             check(abs(digits.midX - before.midX) < 2 && abs(digits.midY - before.midY) < 2, "the digits stay where they were: \(before), \(digits)")
             wait(0.2)
@@ -1250,11 +1254,11 @@ final class SelfTest {
         clockPage(.date)
         for (index, form) in ClockStyle.DateForm.allCases.enumerated() {
             pick("clockDateForm", index)
-            check(host.draft.clock.dateForm == form && isInside(), "date \(form)")
+            check(host.clock.dateForm == form && isInside(), "date \(form)")
         }
         slide("clockDateSize", 0.9)
         press("clockDateColour#FFD43B")
-        check(host.draft.clock.dateSize > 2 && host.draft.clock.dateColour == "#FFD43B" && isInside(), "size and colour of the date")
+        check(host.clock.dateSize > 2 && host.clock.dateColour == "#FFD43B" && isInside(), "size and colour of the date")
         clockPage(.more)
         for index in 0..<3 {
             pick("clockHours", index)
@@ -1264,7 +1268,7 @@ final class SelfTest {
         var hours = ClockStyle()
         (hours.hours, hours.showsSeconds) = (.twelve, true)
         let twelve = ClockFace.texts(evening, locale: Locale(identifier: "nl_NL"), language: "nl", style: hours).time
-        check(twelve == "9:07:08" && host.draft.clock.hours == .twentyFour && host.draft.clock.plate == .light, "12 hours, seconds: \(twelve)")
+        check(twelve == "9:07:08" && host.clock.hours == .twentyFour && host.clock.plate == .light, "12 hours, seconds: \(twelve)")
         flip("clockSeconds")
         check(preview?.isActive == false || face?.isPaused == false, "the clock runs when the preview does")
         (preview?.content as? PausableWallpaper)?.setPaused(false) // another window can be in front
@@ -1284,17 +1288,17 @@ final class SelfTest {
         for _ in 0..<12 {
             press("clockSurprise")
             wait(0.1)
-            if !isInside() { check(false, "surprise stays on the screen: \(host.draft.clock)") }
+            if !isInside() { check(false, "surprise stays on the screen: \(host.clock)") }
         }
         press("save")
         wait(0.5)
-        check(saved.clock == host.draft.clock && clock(desktop)?.style == saved.clock, "saved and shown")
-        let data = try? JSONEncoder().encode(saved.clock)
-        check(data.flatMap { try? JSONDecoder().decode(ClockStyle.self, from: $0) } == saved.clock, "read back the same")
+        check(savedClock == host.clock && clock(desktop)?.style == savedClock, "saved and shown")
+        let data = try? JSONEncoder().encode(savedClock)
+        check(data.flatMap { try? JSONDecoder().decode(ClockStyle.self, from: $0) } == savedClock, "read back the same")
         press("clockReset")
         var fresh = ClockStyle()
         fresh.isOn = true
-        check(host.draft.clock == fresh, "reset")
+        check(host.clock == fresh, "reset")
         press("save")
     }
 
@@ -1328,24 +1332,24 @@ final class SelfTest {
         testClockStyles()
         clockPage(.style)
         slide("clockSize", 0.9)
-        check(host.draft.clock.size > 0.28, "size")
+        check(host.clock.size > 0.28, "size")
         clockPage(.colour)
         press("clockColour#FFD43B")
-        check(host.draft.clock.colour == "#FFD43B", "colour")
+        check(host.clock.colour == "#FFD43B", "colour")
         clockPage(.style)
         for (index, kind) in UILook.Letters.allCases.enumerated() {
             pick("clockLetters", index)
-            check(host.draft.clock.letters == kind, "letters \(kind.rawValue)")
+            check(host.clock.letters == kind, "letters \(kind.rawValue)")
         }
         clockPage(.date)
         press("clockDate")
-        check(!host.draft.clock.showsDate, "without date")
+        check(!host.clock.showsDate, "without date")
         clockPage(.style)
         slide("clockSize", 0.3)
         if let preview, let frame = clock(preview.content)?.layer.frame {
             let place = window.frame.origin
             drag(preview, from: NSPoint(x: frame.midX, y: frame.midY), to: NSPoint(x: preview.bounds.width * 0.3, y: preview.bounds.height * 0.25))
-            check(abs(host.draft.clock.x - 0.3) < 0.03 && abs(host.draft.clock.y - 0.25) < 0.03 && window.frame.origin == place, "dragged: \(host.draft.clock.x), \(host.draft.clock.y)")
+            check(abs(host.clock.x - 0.3) < 0.03 && abs(host.clock.y - 0.25) < 0.03 && window.frame.origin == place, "dragged: \(host.clock.x), \(host.clock.y)")
             let moved = clock(preview.content)!.layer.frame
             drag(preview, from: NSPoint(x: moved.midX, y: moved.midY), to: NSPoint(x: -50, y: preview.bounds.height + 80))
             let corner = clock(preview.content)!.layer.frame
@@ -1358,7 +1362,7 @@ final class SelfTest {
         press("clockDate")
         press("save")
         wait(0.5)
-        check(saved.clock == host.draft.clock && saved.clock.isOn && saved.clock.showsDate && desktop === playing, "saved, and the video just plays on")
+        check(savedClock == host.clock && savedClock.isOn && savedClock.showsDate && desktop === playing, "saved, and the video just plays on")
         press("clockBack")
         check(control("volume", NSSlider.self) != nil, "back to the video")
         press("lockScreen")
@@ -1366,7 +1370,7 @@ final class SelfTest {
         press("screen0")
         flip("clock")
         host.cancel()
-        check(host.draft.clock.isOn && clock(preview?.content)?.layer.isHidden == false, "cancel brings the clock back")
+        check(host.clock.isOn && clock(preview?.content)?.layer.isHidden == false, "cancel brings the clock back")
         testClockExtras()
         let strange = try? JSONDecoder().decode(ClockStyle.self, from: Data(#"{"isOn":true,"x":7,"y":"a","size":-3,"colour":"red","letters":4,"kind":"cuckoo","thickness":99,"family":7,"fadesTo":"x","opacity":0,"datePlace":3,"dateX":-4,"plate":"glass"}"#.utf8))
         check(strange?.isOn == true && strange?.x == 1 && strange?.y == ClockStyle().y && strange?.size == 0.05 && strange?.colour == "#FFFFFF" && strange?.kind == .digital && strange?.thickness == 8 && strange?.fadesTo == nil && strange?.opacity == 0.1 && strange?.dateX == 0, "strange values in a clock")
@@ -1377,12 +1381,12 @@ final class SelfTest {
         tab(0)
         click(card(.template("sunrise-lake")), "sunrise")
         flip("clock")
-        host.change(refresh: true) { $0.clock.showsBattery = true }
+        host.change(refresh: true) { $0[clock: self.host.picked].showsBattery = true }
         wait(0.3)
         press("clockOptions")
         clockPage(.place)
         var face: ClockFace? { clock(preview?.content) }
-        var style: ClockStyle { host.draft.clock }
+        var style: ClockStyle { host.clock }
         func number(_ part: String) -> NSTextField? { control("placeNumber-" + part, NSTextField.self) }
         func shown(_ part: String) -> Double { number(part).flatMap { ClockPlaceRow.number($0.stringValue) } ?? -1 }
         func type(_ text: String, _ part: String, end: Selector = #selector(NSResponder.insertNewline(_:))) {
@@ -1399,7 +1403,7 @@ final class SelfTest {
         // Numbers.
         type("40,5", "clockX")
         check(abs(style.x - 0.405) < 0.0005 && abs((face?.digitsFrame.midX ?? 0) / size.width - 0.405) < 0.003, "typed 40,5: \(style.x)")
-        check(host.hasChanges && saved.clock != style, "Return in a number does not save")
+        check(host.hasChanges && savedClock != style, "Return in a number does not save")
         type("60.2%", "clockY")
         check(abs(style.y - 0.602) < 0.0005 && abs(shown("clockY") - 0.602) < 0.0006, "typed 60.2%")
         type("abc", "clockX")
@@ -1445,7 +1449,7 @@ final class SelfTest {
                 check(style.datePlace == .above && abs((face?.digitsFrame.midY ?? 0) - now.midY) < 2, "and sticks to the clock again")
             }
         } else { check(false, "line with date and battery") }
-        host.change(refresh: true) { ($0.clock.showsDate, $0.clock.showsBattery) = (false, false) }
+        host.change(refresh: true) { ($0[clock: self.host.picked].showsDate, $0[clock: self.host.picked].showsBattery) = (false, false) }
         wait(0.3)
         check(control("place-dateX", NSSlider.self)?.isEnabled == false && control("place-clockX", NSSlider.self)?.isEnabled == true, "no date: nothing to place")
         host.cancel()
@@ -1474,16 +1478,109 @@ final class SelfTest {
     }
 
     /// The menu shows a font before it is chosen, and the app looks for a clock that suits.
+    /// Each wallpaper with its own clock, and the switch that gives it the shared one.
+    private func testOwnClock() {
+        tab(0)
+        let before = saved, first = "calm-sea", second = "dunes"
+        let a = WallpaperSettings.Choice.template(first), b = WallpaperSettings.Choice.template(second)
+        defer { VideoStore.shared.update { $0 = before }; host.reloadFromStore(); wait(0.5) }
+        VideoStore.shared.update {
+            ($0.ownClocks, $0.sharesClock, $0.clock) = ([:], [], ClockStyle())
+            $0.clock.isOn = true
+            $0.onDesktop = true
+            $0.set(a, at: Place.all[0])
+        }
+        host.reloadFromStore()
+        wait(1)
+        func own() -> NSSwitch? { control("ownClock", NSSwitch.self) }
+        // The main screen is the one on the left.
+        func desktops() -> [ClockStyle] {
+            NSApp.windows.filter { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && $0.identifier != DesktopWindowController.leavingID }
+                .sorted { $0.frame.minX < $1.frame.minX }.compactMap { clock($0.contentView)?.style }
+        }
+        func desktopStyle() -> ClockStyle? { desktops().first }
+        click(card(.template(first)), first)
+        check(own()?.state == .on, "own clock: on from the start")
+        host.changeClock(refresh: true) { ($0.colour, $0.size) = ("#FFD43B", 0.3) }
+        press("save")
+        wait(2) { desktopStyle()?.colour == "#FFD43B" }
+        check(desktopStyle()?.colour == "#FFD43B" && saved.clock.colour == "#FFFFFF", "own clock: saved for this wallpaper only")
+        click(card(.template(second)), second)
+        check(host.clock.colour == "#FFFFFF" && own()?.state == .on && clock(preview?.content)?.style.colour == "#FFFFFF", "own clock: another wallpaper keeps the usual one")
+        host.changeClock(refresh: true) { $0.colour = "#FF5CA8" }
+        press("save")
+        wait(3) { desktopStyle()?.colour == "#FF5CA8" }
+        check(desktopStyle()?.colour == "#FF5CA8" && saved[clock: a].colour == "#FFD43B", "own clock: the desktop shows that of the other wallpaper")
+
+        // As the menu bar and switching by itself do: the clock goes along.
+        VideoStore.shared.update { $0.set(a, at: Place.all[0]) }
+        host.scheduleRefresh()
+        wait(3) { desktopStyle()?.colour == "#FFD43B" }
+        check(desktopStyle()?.colour == "#FFD43B" && host.picked == a && host.clock.size == 0.3, "own clock: switching brings its own clock along")
+
+        flip("ownClock")
+        check(host.clock.colour == "#FFFFFF" && own()?.state == .off && host.hasChanges, "own clock: off gives the shared one")
+        host.changeClock(refresh: true) { $0.colour = "#7DB4FF" }
+        press("save")
+        wait(2) { desktopStyle()?.colour == "#7DB4FF" }
+        check(saved.clock.colour == "#7DB4FF" && saved[clock: b].colour == "#FF5CA8" && saved[clock: "template:space"].colour == "#7DB4FF", "own clock: a shared one changes only who has none")
+        flip("ownClock")
+        check(host.clock.colour == "#FFD43B" && own()?.state == .on, "own clock: on again brings the old one back")
+        flip("clock")
+        check(!host.clock.isOn && own() == nil && host.draft[clock: b].isOn, "own clock: turned off here only")
+        press("cancel")
+        check(!host.hasChanges && host.clock.colour == "#7DB4FF", "own clock: Cancel undoes the switch too")
+
+        // On disk: the shown one where Widiko and older versions look, and rubbish does no harm.
+        VideoStore.shared.update { $0.sharesClock = [] }
+        func onDisk() -> [String: Any] { (try? Data(contentsOf: VideoStore.fileURL)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:] }
+        check((onDisk()["clock"] as? [String: Any])?["colour"] as? String == "#FFD43B" && (onDisk()["sharedClock"] as? [String: Any])?["colour"] as? String == "#7DB4FF", "own clock: Widiko reads the one on the desktop")
+        func read(_ json: [String: Any]) -> WallpaperSettings? { (try? JSONSerialization.data(withJSONObject: json)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) } }
+        check(read(onDisk()).map { $0.clock == saved.clock && $0.ownClocks == saved.ownClocks && $0.hasSameWallpaper(as: saved) } == true, "own clock: read back the same")
+        var old = onDisk()
+        for key in ["sharedClock", "ownClocks", "sharesClock"] { old[key] = nil }
+        check(read(old).map { $0[clock: a].colour == "#FFD43B" && $0[clock: b].colour == "#FFD43B" && $0.ownClocks.isEmpty } == true, "own clock: settings of 1.8 keep one clock everywhere")
+        var odd = onDisk(), clocks = odd["ownClocks"] as? [String: Any] ?? [:]
+        clocks[b] = 7
+        clocks["nothing"] = ["size": "x"]
+        (odd["ownClocks"], odd["sharesClock"]) = (clocks, "nonsense")
+        check(read(odd).map { $0[clock: a].colour == "#FFD43B" && $0[clock: b].colour == "#7DB4FF" } == true, "own clock: one broken clock does not lose the others")
+
+        // Widiko changes the one you see, also while something else is being edited here.
+        host.reloadFromStore()
+        click(card(.template(second)), second)
+        host.changeClock(refresh: true) { $0.thickness = 1 }
+        DistributedNotificationCenter.default().postNotificationName(Widiko.change, object: Widiko.partner, userInfo: ["patch": "{\"size\": 0.41}", "isLast": "1"], deliverImmediately: true)
+        wait(5) { abs(self.saved[clock: a].size - 0.41) < 0.001 }
+        check(abs(saved[clock: a].size - 0.41) < 0.001 && abs(saved[clock: b].size - 0.41) > 0.01 && host.clock.thickness == 1, "own clock: Widiko changes the one on the desktop")
+        press("save")
+        check(abs(saved[clock: a].size - 0.41) < 0.001 && saved[clock: b].thickness == 1, "own clock: Save keeps what Widiko changed")
+
+        // A removed video takes its clock along.
+        guard let video = before.playlist.first else { return check(false, "own clock: needs a video") }
+        var gone = saved
+        gone[clock: video.id.uuidString].colour = "#7BE0A6"
+        gone.setOwnClock(false, for: video.id.uuidString)
+        gone.forget(video)
+        check(gone.ownClocks[video.id.uuidString] == nil && gone.hasOwnClock(video.id.uuidString), "own clock: gone with its video")
+        if WallpaperScreen.all.count > 1 {
+            VideoStore.shared.update { $0.set(a, at: Place.all[0]); $0.set(b, at: Place.all[1]) }
+            host.scheduleRefresh()
+            wait(3) { desktops().count == 2 && desktops()[0] == self.saved[clock: a] && desktops()[1] == self.saved[clock: b] }
+            check(desktops().count == 2 && desktops()[0] == saved[clock: a] && desktops()[1] == saved[clock: b] && saved[clock: a] != saved[clock: b], "own clock: each screen that of its wallpaper")
+        }
+    }
+
     private func testMatch() {
         tab(0)
         click(card(.template("sunrise-lake")), "sunrise")
         flip("clock")
         press("clockOptions")
         var face: ClockFace? { clock(preview?.content) }
-        let start = host.draft.clock
+        let start = host.clock
         if let menu = control("clockLetters", NSPopUpButton.self)?.menu, let item = menu.item(withTitle: "Georgia") {
             menu.delegate?.menu?(menu, willHighlight: item)
-            check(face?.style.family == "Georgia" && host.draft.clock == start, "a font under the mouse shows in the preview only")
+            check(face?.style.family == "Georgia" && host.clock == start, "a font under the mouse shows in the preview only")
             menu.delegate?.menu?(menu, willHighlight: menu.items.first { $0.isSeparatorItem })
             check(face?.style == start, "a line in the menu shows nothing")
             menu.delegate?.menu?(menu, willHighlight: item)
@@ -1494,8 +1591,8 @@ final class SelfTest {
         wait(1)
         let shown = clock(desktop)?.style
         press("clockMatch")
-        wait(20) { self.host.draft.clock != start }
-        let first = host.draft.clock
+        wait(20) { self.host.clock != start }
+        let first = host.clock
         wait(0.5)
         check(first != start && first.isOn && first.isBehind, "a first idea, behind the mountains")
         check(face?.style == first && shown != nil && clock(desktop)?.style == shown, "only in the preview")
@@ -1503,9 +1600,9 @@ final class SelfTest {
         check(texts().contains { $0.hasPrefix(L("Idea %d of %d", 1, 10).components(separatedBy: " 1").first!) }, "says which idea it is")
         press("clockMatch")
         wait(0.3)
-        check(host.draft.clock != first, "a second idea")
+        check(host.clock != first, "a second idea")
         host.cancel()
-        check(host.draft.clock == start, "cancel brings the old clock back")
+        check(host.clock == start, "cancel brings the old clock back")
 
         // A file that is gone: say so, and do not keep looking.
         let away = saved.playlist.first!, path = away.path, hidden = path + ".away"
@@ -1641,7 +1738,7 @@ final class SelfTest {
         wait(5) { self.host.pickedVideo?.title == "Hills" }
         guard let item = host.pickedVideo, item.title == "Hills" else { return check(false, "photo imported") }
         let url = URL(fileURLWithPath: item.path)
-        if !host.draft.clock.isOn { flip("clock") }
+        if !host.clock.isOn { flip("clock") }
         press("clockOptions")
         clockPage(.more)
         wait(25) { self.texts().contains(L("Behind the landscape")) }
@@ -1741,12 +1838,12 @@ final class SelfTest {
         wait(0.3)
         check(FrontEditor.shown == nil && !FrontEdits.has(url), "cancel keeps nothing")
         flip("clockBehind")
-        check(host.draft.clock.isBehind == false, "clock in front before painting")
+        check(host.clock.isBehind == false, "clock in front before painting")
         guard let again = open() else { return check(false, "editor opens again") }
         again.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
         again.finishForTest(saving: true)
         wait(3) { self.texts().contains(L("Behind your own foreground")) }
-        check(host.draft.clock.isBehind, "painting puts the clock behind again")
+        check(host.clock.isBehind, "painting puts the clock behind again")
         check(FrontEdits.has(url) && texts().contains(L("Behind your own foreground")), "own foreground saved: \(FrontEdits.has(url)) \(texts().filter { $0.contains("ehind") || $0.contains("front") })")
         let index = (try? Data(contentsOf: FrontEdits.folder.appendingPathComponent("index.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         check((index?["fronts"] as? [String: String])?[FrontEdits.key(url)] != nil, "listed for Widiko")
@@ -1853,7 +1950,7 @@ final class SelfTest {
         let right = view?.depthForTest ?? 0
         MouseFollower.shared.tell(NSPoint(x: screen.minX + 5, y: screen.midY))
         let left = view?.depthForTest ?? 0
-        check(saved.clock.moves && right > 5 && left < -5 && view?.skyFollowsVideo == true && desktop === playing, "video moves with the mouse: \(right), \(left)")
+        check(savedClock.moves && right > 5 && left < -5 && view?.skyFollowsVideo == true && desktop === playing, "video moves with the mouse: \(right), \(left)")
         checkCalm3D(right) { view?.depthForTest ?? 0 }
         flip("clockMoves")
         press("save")
@@ -1882,14 +1979,14 @@ final class SelfTest {
         clockPage(.date)
         press("clockWeather")
         wait(0.5)
-        check(TownQuestion.shown?.isShown == true && !host.draft.clock.showsWeather, "asks for the town first")
+        check(TownQuestion.shown?.isShown == true && !host.clock.showsWeather, "asks for the town first")
         let townBar = TownQuestion.shown?.contentViewController?.view.all(OfflineBar.self).first
         check(townBar != nil && townBar!.isHidden == NuvikoOnline.shared.isOnline, "town: offline notice only while offline")
         TownQuestion.shown?.close()
         var width: CGFloat { (clock(preview?.content)?.front.sublayers?.first?.frame.width) ?? 0 }
         let before = width
         Weather.shared.show(.init(celsius: 21, symbol: "sun.max.fill"), in: town)
-        host.change(refresh: true) { ($0.clock.town, $0.clock.showsWeather) = (town, true) }
+        host.change(refresh: true) { ($0[clock: self.host.picked].town, $0[clock: self.host.picked].showsWeather) = (town, true) }
         wait(0.3)
         check(width > before + 5, "weather next to the date: \(before), \(width)")
         let sunny = width
@@ -1904,13 +2001,13 @@ final class SelfTest {
             let without = width
             press("clockBattery")
             wait(0.3)
-            check(host.draft.clock.showsBattery && width > without + 5, "battery")
+            check(host.clock.showsBattery && width > without + 5, "battery")
         }
         press("save")
         wait(0.5)
-        check(saved.clock.town == town && saved.clock.showsWeather && clock(desktop)?.front.isHidden == false, "saved")
+        check(savedClock.town == town && savedClock.showsWeather && clock(desktop)?.front.isHidden == false, "saved")
         press("clockWeather")
-        check(!host.draft.clock.showsWeather && host.draft.clock.town == town, "off, and the town is kept")
+        check(!host.clock.showsWeather && host.clock.town == town, "off, and the town is kept")
         host.cancel()
     }
 
@@ -2066,9 +2163,9 @@ final class SelfTest {
         wait(30) { stand?.isHidden == false }
         check(texts().contains(L("Behind the figure")) && stand?.title == L("Put in front"), "video: next to the clock it says where it stands")
         press("clockStand")
-        check(!host.draft.clock.isBehind && stand?.title == L("Put behind") && stand?.isHidden == false && texts().contains(L("In front")), "video: one click puts the clock in front")
+        check(!host.clock.isBehind && stand?.title == L("Put behind") && stand?.isHidden == false && texts().contains(L("In front")), "video: one click puts the clock in front")
         press("clockStand")
-        check(host.draft.clock.isBehind && stand?.title == L("Put in front"), "video: and one click back")
+        check(host.clock.isBehind && stand?.title == L("Put in front"), "video: and one click back")
         press("clockOptions")
         clockPage(.more)
         wait(30) { self.texts().contains(L("Behind the figure")) }
@@ -2796,7 +2893,7 @@ final class SelfTest {
         guard let video = before.playlist.first else { return check(false, "search: a video") }
         host.edit(Place.all[0]); wait(0.2)
         host.choose(video.id.uuidString)
-        host.change(refresh: true) { $0.clock.isOn = true }
+        host.change(refresh: true) { $0[clock: self.host.picked].isOn = true }
         wait(0.3)
         let photo = ["effect", "zooms", "depth"]
         for hit in SearchIndex.options {
@@ -2808,7 +2905,7 @@ final class SelfTest {
         }
         // Without the clock, or with nothing on the desktop, it shows the switch that brings the option back.
         let weather = SearchIndex.options.first { $0.jump == .option(.wallpaper, id: "clockHours", clock: .more) }!
-        host.change(refresh: true) { $0.clock.isOn = false }
+        host.change(refresh: true) { $0[clock: self.host.picked].isOn = false }
         wait(0.3)
         check(visit(weather), "search: clock off, shows its switch")
         host.setPlaceOn(false)
@@ -2891,10 +2988,10 @@ final class SelfTest {
         check(saved.choice(at: main) == video.id.uuidString && ticked() == [video.id.uuidString] && saved.rotationEnabled && !saved.skipped.contains(video.id), "menu bar: a video takes part in the turns")
         // Something not saved in the window stays, also what the lock screen shows.
         let lock = saved.choice(at: .lock), saver = saved.choice(at: .saver)
-        host.change { $0.clock.isOn.toggle() }
-        let clock = host.draft.clock.isOn
+        host.change { $0[clock: self.host.picked].isOn.toggle() }
+        let clock = host.clock.isOn
         use(dunes)
-        check(host.hasChanges && host.draft.clock.isOn == clock && saved.clock.isOn != clock && saved.choice(at: main) == dunes && !saved.rotationEnabled, "menu bar: unsaved changes stay; a built-in one stops the turns")
+        check(host.hasChanges && host.clock.isOn == clock && savedClock.isOn != clock && saved.choice(at: main) == dunes && !saved.rotationEnabled, "menu bar: unsaved changes stay; a built-in one stops the turns")
         check(saved.choice(at: .lock) == lock && saved.choice(at: .saver) == saver, "menu bar: lock screen and screen saver keep theirs")
         press("cancel")
         // Off or hidden: picking one shows it.
@@ -3381,9 +3478,9 @@ final class SelfTest {
             let size = 0.1 + Double(step) / 1000
             center.postNotificationName(Widiko.change, object: Widiko.partner, userInfo: ["patch": "{\"size\": \(size)}", "isLast": step == 250 ? "1" : "0"], deliverImmediately: true)
         }
-        wait(8) { abs(self.saved.clock.size - 0.35) < 0.0001 }
-        let clockOnDisk = (try? Data(contentsOf: VideoStore.fileURL)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }?.clock
-        check(abs(saved.clock.size - 0.35) < 0.0001 && abs((clockOnDisk?.size ?? 0) - 0.35) < 0.0001, "stress: 251 messages from Widiko, the last one is kept (\(saved.clock.size))")
+        wait(8) { abs(self.savedClock.size - 0.35) < 0.0001 }
+        let clockOnDisk = (try? Data(contentsOf: VideoStore.fileURL)).flatMap { try? JSONDecoder().decode(WallpaperSettings.self, from: $0) }.map { $0[clock: $0.firstChoice] }
+        check(abs(savedClock.size - 0.35) < 0.0001 && abs((clockOnDisk?.size ?? 0) - 0.35) < 0.0001, "stress: 251 messages from Widiko, the last one is kept (\(savedClock.size))")
 
         // Zooming wildly: nothing is written before Save, and the last one counts.
         tab(0)

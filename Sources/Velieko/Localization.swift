@@ -178,6 +178,8 @@ enum Translations {
         "Mute all wallpapers": "Demp alle wallpapers",
         "Look": "Uiterlijk",
         "Clock": "Klok", "Drag it in the preview": "Sleep hem in het voorbeeld", "Customise": "Aanpassen", "Size": "Grootte", "Date": "Datum",
+        "Own clock for this wallpaper": "Eigen klok voor deze wallpaper",
+        "On: this clock only belongs to this wallpaper. Off: the same clock as the other wallpapers without their own.": "Aan: deze klok hoort alleen bij deze wallpaper. Uit: dezelfde klok als de andere wallpapers zonder eigen klok.",
         "Behind the figure": "Achter het figuur",
         "Digital": "Digitaal", "Under each other": "Onder elkaar", "Hands": "Wijzers", "Hands with numbers": "Wijzers met cijfers", "In words": "In woorden", "12 hours": "12 uur",
         "24 hours": "24 uur", "Above the clock": "Boven de klok", "Below the clock": "Onder de klok", "Own place": "Eigen plek", "Style": "Stijl", "More": "Meer",

@@ -46,7 +46,7 @@ final class WallpaperTab: NSView {
         toggle.onUse("clock") { [weak self] control in
             let isOn = (control as! NSSwitch).state == .on
             if !isOn { self?.showsClock = false }
-            self?.host.change(refresh: true) { $0.clock.isOn = isOn }
+            self?.host.changeClock(refresh: true) { $0.isOn = isOn }
         }
         return toggle
     }()
@@ -71,7 +71,7 @@ final class WallpaperTab: NSView {
 
         preview.onMoveClock = { [weak self] edit in
             guard let self else { return }
-            self.host.change { edit(&$0.clock) }
+            self.host.changeClock(edit)
         }
 
         preview.onFit = { [weak self] in self?.setFit($0) }
@@ -144,7 +144,7 @@ final class WallpaperTab: NSView {
             shownHeader = headerKey
             fillHeader(draft)
         }
-        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(draft.clock)|\(showsClock)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")|\(FrontEdits.version)|\(draft.rotationEnabled && draft.rotationByDayPart)|\(draft.rotationEnabled && draft.rotationAtTimes)|\(draft.skipped.count)"
+        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(host.clock)|\(draft.hasOwnClock(host.picked))|\(showsClock)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")|\(FrontEdits.version)|\(draft.rotationEnabled && draft.rotationByDayPart)|\(draft.rotationEnabled && draft.rotationAtTimes)|\(draft.skipped.count)"
         if key != shownOptions {
             shownOptions = key
             buildOptions()
@@ -165,7 +165,7 @@ final class WallpaperTab: NSView {
     func refreshPreview() {
         let shown = shownContent
         preview.show(shown, audible: host.isListening)
-        var clock = host.draft.clock
+        var clock = host.clock
         if !showsOptions { clock.isOn = false }
         preview.show(clock: clock)
         showPlaces()
@@ -382,7 +382,7 @@ final class WallpaperTab: NSView {
         })
         places.distribution = .fillEqually
         places.spacing = 8
-        if showsClock, showsOptions, host.draft.clock.isOn {
+        if showsClock, showsOptions, host.clock.isOn {
             let column = Form.column([places] + clockOptions() + [Form.spacer()], spacing: 6)
             options.addSubview(column)
             column.pin(to: options)
@@ -439,7 +439,7 @@ final class WallpaperTab: NSView {
         // Off: trying is safe, and the user should know before the first click.
         if !isOn { rows.insert(Form.text(L("Nothing changes until you press Save."), size: 12, secondary: true), at: 0) }
         if showsOptions, let video, let when = whenRow(video) { rows.append(when) }
-        if showsOptions { rows.append(clockRow()) }
+        if showsOptions { rows += host.clock.isOn ? [clockRow(), ownClockRow()] : [clockRow()] }
         let line = Form.row([subtitle, Form.spacer()])
         if isOn, !host.draft.isEverywhere(host.picked) {
             let everywhere = Form.button("everywhere", L("Use everywhere")) { [weak self] _ in self?.host.useEverywhere() }
@@ -460,7 +460,7 @@ final class WallpaperTab: NSView {
 
     func placeClockSwitch(in row: NSStackView) {
         clockSwitch.removeFromSuperview()
-        let state: NSControl.StateValue = host.draft.clock.isOn ? .on : .off
+        let state: NSControl.StateValue = host.clock.isOn ? .on : .off
         if clockSwitch.state != state { clockSwitch.state = state }
         row.addArrangedSubview(clockSwitch)
     }
@@ -468,7 +468,7 @@ final class WallpaperTab: NSView {
     /// One calm line; everything about the clock is one click further.
     private func clockRow() -> NSView {
         let row = Form.row([Form.text(L("Clock")), Form.spacer()])
-        if host.draft.clock.isOn {
+        if host.clock.isOn {
             addStand(to: row)
             let more = Form.button("clockOptions", L("Customise")) { [weak self] _ in self?.turnPage(true) }
             more.controlSize = .small
@@ -479,14 +479,24 @@ final class WallpaperTab: NSView {
         return row
     }
 
+    /// On from the start: what you change about the clock stays with this wallpaper.
+    private func ownClockRow() -> NSView {
+        let row = Form.toggle("ownClock", L("Own clock for this wallpaper"), host.draft.hasOwnClock(host.picked)) { [weak self] control in
+            guard let host = self?.host else { return }
+            host.change(refresh: true) { [picked = host.picked] in $0.setOwnClock(control.state == .on, for: picked) }
+        }
+        row.toolTip = L("On: this clock only belongs to this wallpaper. Off: the same clock as the other wallpapers without their own.")
+        return row
+    }
+
     /// The clock goes behind a figure by itself: say so, with the way back next to it. Someone who wants it in front
     /// does not wait for a search; only what was found before can be put back.
     private func addStand(to row: NSStackView) {
-        let isBehind = host.draft.clock.isBehind, wallpaper = host.picked
+        let isBehind = host.clock.isBehind, wallpaper = host.picked
         guard isBehind || foundFronts.contains(wallpaper) else { return }
         let note = Form.text("", size: 11, secondary: true)
         let swap = Form.button("clockStand", isBehind ? L("Put in front") : L("Put behind")) { [weak self] _ in
-            self?.host.change(refresh: true) { $0.clock.isBehind = !isBehind }
+            self?.host.changeClock(refresh: true) { $0.isBehind = !isBehind }
         }
         swap.controlSize = .small
         swap.font = Look.font(11)
@@ -566,10 +576,10 @@ final class WallpaperTab: NSView {
     func openFrontEditor() {
         guard let (url, video) = paintable, let window = host.window else { return }
         let screen = CGSize(width: screenShape * 1000, height: 1000)
-        FrontEditor.open(url, video: video, clock: host.draft.clock, screen: screen, fit: shownContent.fit, on: window) { [weak self] in
+        FrontEditor.open(url, video: video, clock: host.clock, screen: screen, fit: shownContent.fit, on: window) { [weak self] in
             // Painted to stand behind it: then the clock should, like the editor showed.
             guard let self else { return }
-            if self.host.draft.clock.isBehind { self.host.change(refresh: true) { _ in } } else { self.host.change(refresh: true) { $0.clock.isBehind = true } }
+            if self.host.clock.isBehind { self.host.change(refresh: true) { _ in } } else { self.host.changeClock(refresh: true) { $0.isBehind = true } }
         }
     }
 

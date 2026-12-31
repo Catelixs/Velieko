@@ -46,6 +46,7 @@ enum SearchIndex {
             hit(.wallpaper, "rename", L("Rename"), "pencil", [L("Name")], hint: L("Choose one of your own videos or photos first; then this option appears.")),
             // Clock
             hit(.wallpaper, "clock", L("Clock"), "clock", [L("Time")]),
+            hit(.wallpaper, "ownClock", L("Own clock for this wallpaper"), "clock.badge.checkmark", [L("Clock"), L("Time")]),
             clock(.style, "clockLetters", L("Letters"), "textformat", [L("Font")]),
             clock(.style, "clockThickness", L("Thickness"), "bold", [L("Bold")]),
             clock(.style, "clockSize", L("Size"), "arrow.up.left.and.arrow.down.right", [L("Larger or smaller")]),

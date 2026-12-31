@@ -187,8 +187,8 @@ final class DesktopWindowController {
     }
 
     private func showClock() {
-        let clock = VideoStore.shared.settings.clock
-        windows.forEach { ($0.contentView as? ClockWallpaper)?.show(clock: clock) }
+        let settings = VideoStore.shared.settings
+        for (window, screen) in zip(windows, Self.screens(settings)) { (window.contentView as? ClockWallpaper)?.show(clock: settings.clock(on: screen)) }
     }
 
     // MARK: - Building windows

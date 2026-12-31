@@ -324,6 +324,10 @@ struct WallpaperSettings: Codable {
     /// Zoomed or moved wallpapers, per place and wallpaper; see `Fit.swift`. The others fill the screen from the middle.
     var fits: [String: WallpaperFit] = [:]
 
+    /// The clocks of wallpapers that have their own, and the wallpapers that use the shared one (`clock`); see `OwnClock.swift`.
+    var ownClocks: [String: ClockStyle] = [:]
+    var sharesClock: Set<String> = []
+
     // Playlist rotation
     var rotationEnabled: Bool = false
     var rotationIntervalMinutes: Double = 10
@@ -478,6 +482,7 @@ struct WallpaperSettings: Codable {
         if lockWallpaper == id { lockWallpaper = nil }
         if saverWallpaper == id { saverWallpaper = nil }
         forgetFits(of: id)
+        forgetClock(of: id)
         skipped.remove(item.id)
     }
 
@@ -501,6 +506,8 @@ struct WallpaperSettings: Codable {
     /// Videos added or removed in the meantime stay added or removed.
     mutating func takeWallpaper(from other: WallpaperSettings) {
         clock = other.clock
+        ownClocks = other.ownClocks.filter { content(of: $0.key) != nil }
+        sharesClock = other.sharesClock.filter { content(of: $0) != nil }
         let others = other.byID
         for index in playlist.indices {
             if let edited = others[playlist[index].id] { playlist[index] = edited }
@@ -535,7 +542,7 @@ struct WallpaperSettings: Codable {
             // Switching by itself only does something with a video.
             [s.mode == .video ? "\(s.rotationEnabled)|\(s.rotationIntervalMinutes)|\(s.rotationShuffle)|\(s.rotationEveryScreen)|\(s.rotationByDayPart)|\(s.rotationAtTimes)|\(s.skipped.map(\.uuidString).sorted())" : nil] + places.map(s.choice)
         }
-        guard shown(self) == shown(other), fits == other.fits, clock == other.clock || (!clock.isOn && !other.clock.isOn) else { return false }
+        guard shown(self) == shown(other), fits == other.fits, hasSameClocks(as: other) else { return false }
         let others = other.byID
         return playlist.allSatisfy { item in others[item.id].map { $0 == item } ?? true }
     }
@@ -550,7 +557,8 @@ struct WallpaperSettings: Codable {
         // Until 0.7 there was only pause or no pause
         case pauseOnBattery, pauseOnFullscreen, pauseOnLock, pauseWhenIdle
         case liveLockScreen, useAsScreenSaver, checkForUpdates, showsMenuIcon, calm3D
-        case templateID, language, uiAppearance, uiTheme, uiLook, clock
+        case templateID, language, uiAppearance, uiTheme, uiLook
+        case clock, sharedClock, ownClocks, sharesClock
         // Legacy single-video keys
         case videoPath, trimStart, trimEnd
         // Until 0.6 these were the same for all videos
@@ -589,7 +597,12 @@ struct WallpaperSettings: Codable {
         try c.encode(uiAppearance, forKey: .uiAppearance)
         try c.encode(uiTheme, forKey: .uiTheme)
         try c.encode(uiLook, forKey: .uiLook)
-        try c.encode(clock, forKey: .clock)
+        // Widiko and versions until 1.8 know one clock: for them this is the one on the main screen.
+        let shown = self[clock: firstChoice]
+        try c.encode(shown, forKey: .clock)
+        if shown != clock { try c.encode(clock, forKey: .sharedClock) }
+        if !ownClocks.isEmpty { try c.encode(ownClocks, forKey: .ownClocks) }
+        if !sharesClock.isEmpty { try c.encode(sharesClock.sorted(), forKey: .sharesClock) }
     }
 
     /// One value that cannot be read, for example from a newer version, must not
@@ -663,7 +676,9 @@ struct WallpaperSettings: Codable {
         let storedTheme = (try? c.decodeIfPresent(String.self, forKey: .uiTheme)) ?? ""
         uiTheme = UITheme(rawValue: ["glass": "blur", "ocean": "blue", "forest": "green"][storedTheme] ?? storedTheme) ?? .standard
         uiLook = (try? c.decodeIfPresent(UILook.self, forKey: .uiLook)) ?? UILook()
-        clock = (try? c.decodeIfPresent(ClockStyle.self, forKey: .clock)) ?? ClockStyle()
+        clock = (try? c.decodeIfPresent(ClockStyle.self, forKey: .sharedClock)) ?? (try? c.decodeIfPresent(ClockStyle.self, forKey: .clock)) ?? ClockStyle()
+        ownClocks = ((try? c.decodeIfPresent([String: Readable<ClockStyle>].self, forKey: .ownClocks)) ?? [:]).compactMapValues(\.value)
+        sharesClock = (try? c.decodeIfPresent(Set<String>.self, forKey: .sharesClock)) ?? []
     }
 }
 

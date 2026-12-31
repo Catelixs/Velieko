@@ -763,9 +763,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The clock can also be changed in Widiko, next to the widgets.
     @objc private func widikoChangesClock(_ note: Notification) {
-        guard Widiko.isForUs(note), let patch = note.userInfo?["patch"] as? String, let clock = Widiko.clock(VideoStore.shared.settings.clock, with: patch) else { return }
+        guard Widiko.isForUs(note), let patch = note.userInfo?["patch"] as? String, case let settings = VideoStore.shared.settings,
+              let clock = Widiko.clock(settings[clock: settings.firstChoice], with: patch) else { return }
         let isLast = note.userInfo?["isLast"] as? String == "1"
-        VideoStore.shared.update(save: isLast) { $0.clock = clock }
+        VideoStore.shared.update(save: isLast) { $0[clock: $0.firstChoice] = clock }
         // The clock is only on the desktop: the lock screen and the rest stay as they are.
         windowController.refresh()
         if isLast { settingsWindow.reloadFromStore() }

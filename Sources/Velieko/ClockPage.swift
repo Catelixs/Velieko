@@ -18,11 +18,11 @@ extension WallpaperTab {
     private typealias Edit = (inout ClockStyle) -> Void
 
     func clockOptions() -> [NSView] {
-        let clock = host.draft.clock
+        let clock = host.clock
         // Weak, or the controls would keep this tab and its video alive.
-        let change = { [weak self] (edit: @escaping Edit) in _ = self?.host.change { edit(&$0.clock) } }
+        let change = { [weak self] (edit: @escaping Edit) in _ = self?.host.changeClock(edit) }
         // Other controls follow: build them again after the click.
-        let update = { [weak self] (edit: @escaping Edit) in _ = self?.host.change(refresh: true) { edit(&$0.clock) } }
+        let update = { [weak self] (edit: @escaping Edit) in _ = self?.host.changeClock(refresh: true, edit) }
 
         let back = icon("clockBack", "chevron.left", L("Back")) { [weak self] _ in self?.turnPage(false) }
         let surprise = icon("clockSurprise", "dice", L("Surprise me")) { _ in update { $0.surprise() } }
@@ -150,7 +150,7 @@ extension WallpaperTab {
     }
 
     private func move(_ part: ClockPlaceRow.Part, to value: Double) {
-        var face = ClockFace.measured(host.draft.clock, in: preview.bounds.size), style = face.style
+        var face = ClockFace.measured(host.clock, in: preview.bounds.size), style = face.style
         if part.isDate, style.datePlace != .own {
             style = face.putting(.own)
             face = ClockFace.measured(style, in: preview.bounds.size)
@@ -163,7 +163,7 @@ extension WallpaperTab {
         case .dateX: style.dateX = inside(frame.width, screen.width)
         case .dateY: style.dateY = inside(frame.height, screen.height)
         }
-        host.change { $0.clock = style }
+        host.changeClock { $0 = style }
     }
 
     /// The numbers go along with dragging, and with each other.
@@ -203,12 +203,12 @@ extension WallpaperTab {
         if let found = match, found.wallpaper == wallpaper, !found.ideas.isEmpty { return showIdea((found.index + 1) % found.ideas.count) }
         isMatching = true
         host.change(refresh: true) { _ in }
-        let content = shownContent, style = host.draft.clock
+        let content = shownContent, style = host.clock
         Self.study(content, host.draft, screenShape) { [weak self] study in
             guard let self else { return }
             self.isMatching = false
             // Another wallpaper was chosen meanwhile, or the clock was turned off.
-            guard self.matchKey == wallpaper, self.host.draft.clock.isOn else { return self.host.change(refresh: true) { _ in } }
+            guard self.matchKey == wallpaper, self.host.clock.isOn else { return self.host.change(refresh: true) { _ in } }
             let ideas = study.map { ClockMatch.ideas(for: $0, keeping: style, avoiding: Widiko.areas) } ?? []
             self.match = (wallpaper, ideas, 0)
             if ideas.isEmpty { self.host.change(refresh: true) { _ in } } else { self.showIdea(0) }
@@ -257,20 +257,20 @@ extension WallpaperTab {
 
     /// Another wallpaper, or a longer line: then other ideas suit.
     private var matchKey: String {
-        let clock = host.draft.clock
+        let clock = host.clock
         return "\(host.picked)|\(screenShape)|\(shownContent.video.map { "\($0.trimStart)|\($0.trimEnd)" } ?? "")|\(clock.showsDate)|\(clock.dateForm)|\(clock.showsWeather)|\(clock.showsBattery)|\(clock.hours)|\(clock.showsSeconds)|\(Widiko.areas)|\(FrontEdits.version)\(shownContent.fit.key)"
     }
 
     private func showIdea(_ index: Int) {
         guard let idea = match?.ideas[index] else { return }
         match?.index = index
-        host.change(refresh: true) {
+        host.changeClock(refresh: true) {
             // What it tells can have changed since the ideas were made.
             var clock = idea
-            let now = $0.clock
+            let now = $0
             (clock.isOn, clock.showsDate, clock.showsWeather, clock.showsBattery, clock.town) = (now.isOn, now.showsDate, now.showsWeather, now.showsBattery, now.town)
             (clock.hours, clock.showsSeconds, clock.dateForm, clock.moves, clock.dateBehind) = (now.hours, now.showsSeconds, now.dateForm, now.moves, now.dateBehind)
-            $0.clock = clock
+            $0 = clock
         }
     }
 
@@ -286,10 +286,10 @@ extension WallpaperTab {
 
     /// The clock in the preview already shows what the mouse points at in the menu.
     private func popup(_ id: String, _ titles: [String], _ selected: Int, _ use: @escaping (inout ClockStyle, Int) -> Void) -> NSPopUpButton {
-        let popup = Form.popup(id, titles, selected: selected) { [weak self] index in _ = self?.host.change { use(&$0.clock, index) } }
+        let popup = Form.popup(id, titles, selected: selected) { [weak self] index in _ = self?.host.changeClock { use(&$0, index) } }
         let peek = MenuPeek { [weak self] index in
             guard let self else { return }
-            var clock = self.host.draft.clock
+            var clock = self.host.clock
             if let index { use(&clock, index) }
             self.preview.show(clock: clock)
             CATransaction.flush() // an open menu holds everything else up

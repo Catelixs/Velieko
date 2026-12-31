@@ -363,6 +363,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         refreshFooter()
     }
 
+    /// The clock on the wallpaper in the preview.
+    var clock: ClockStyle { draft[clock: picked] }
+
+    func changeClock(refresh: Bool = false, _ edit: (inout ClockStyle) -> Void) {
+        change(refresh: refresh) { [picked] in edit(&$0[clock: picked]) }
+    }
+
     /// Shows a wallpaper in the preview and gives it to the current place.
     func choose(_ choice: String) {
         guard draft.content(of: choice) != nil else { return }
@@ -498,7 +505,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 if settings.mode == .video, settings.selectedVideo == nil { settings.mode = .animated }
                 if follows { settings.choose(saved.mainChoice) }
                 // Changed in Widiko meanwhile.
-                if settings.clock == base.clock { settings.clock = saved.clock }
+                settings.followClocks(from: saved, since: base)
                 settings.fillStartTimes() // a video added meanwhile
             }
             follow(&draft)
