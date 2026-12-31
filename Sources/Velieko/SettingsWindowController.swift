@@ -729,6 +729,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
         reloadFromStore()
         FrontEdits.forget(URL(fileURLWithPath: item.path))
+        if MovingFrontJob.shared.path == item.path { MovingFrontJob.shared.cancel() }
+        MovingFront.forget(URL(fileURLWithPath: item.path))
         store.removeFile(for: item)
         scheduleRefresh()
         setStatus(L("Removed"))

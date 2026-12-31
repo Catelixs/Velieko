@@ -106,6 +106,7 @@ extension WallpaperTab {
             Form.toggle("clockSeconds", L("Seconds"), clock.showsSeconds) { control in change { $0.showsSeconds = control.state == .on } },
             behindRow(clock, change)
         ]
+        followRow().map { rows.append($0) }
         // A photo has its own switch, next to its effects.
         if shownContent.movie != nil {
             rows.append(Form.toggle("clockMoves", L("3D: moves with the mouse"), clock.moves) { control in change { $0.moves = control.state == .on } })

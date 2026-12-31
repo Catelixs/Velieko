@@ -22,9 +22,9 @@ enum SearchIndex {
         func hit(_ tab: SettingsWindowController.Tab, _ id: String, _ title: String, _ symbol: String, _ words: [String] = [], hint: String? = nil) -> SearchHit {
             SearchHit(title: title, place: tab.title, symbol: symbol, words: words, jump: .option(tab, id: id), hint: hint)
         }
-        func clock(_ page: ClockPage, _ id: String, _ title: String, _ symbol: String, _ words: [String] = []) -> SearchHit {
+        func clock(_ page: ClockPage, _ id: String, _ title: String, _ symbol: String, _ words: [String] = [], hint: String? = nil) -> SearchHit {
             SearchHit(title: L("Clock") + ": " + title, place: L("Clock") + " › " + page.label, symbol: symbol, words: words,
-                      jump: .option(.wallpaper, id: id, clock: page))
+                      jump: .option(.wallpaper, id: id, clock: page), hint: hint)
         }
         let video = L("Choose one of your own videos first; then this option appears."), photo = L("Choose one of your own photos first; then this option appears.")
         let turns = L("For this you need two or more videos or photos of your own.")
@@ -58,6 +58,7 @@ enum SearchIndex {
             clock(.more, "clockSeconds", L("Seconds"), "timer"),
             clock(.more, "clockPlate", L("Background"), "rectangle.fill"),
             clock(.more, "clockBehind", L("Behind the foreground"), "person.and.background.dotted", [L("Depth")]),
+            clock(.more, "followsFigure", L("Follow a figure that moves"), "figure.walk", [L("Depth"), L("Video")], hint: video),
             // Look
             hit(.look, "appearance", L("Light or dark"), "circle.lefthalf.filled", [L("Appearance"), L("Dark"), L("Light")]),
             hit(.look, "accentTheme", L("Colour of buttons"), "paintpalette", [L("Accent colour")]),

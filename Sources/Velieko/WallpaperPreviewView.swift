@@ -216,7 +216,7 @@ final class WallpaperPreviewView: NSView {
         guard isNeeded else { return }
         let video = shown.video
         let source = video.map { $0.id.uuidString + $0.path } ?? shown.templateID
-        let key = video.map { "\(source)|\($0.trimStart)|\($0.trimEnd)|\($0.effect)|\($0.amount)|\($0.zooms)|\($0.depth)" } ?? source
+        let key = video.map { "\(source)|\($0.trimStart)|\($0.trimEnd)|\($0.effect)|\($0.amount)|\($0.zooms)|\($0.depth)|\($0.followsFigure)" } ?? source
         let update = { [weak self] in
             guard let self else { return }
             if key != self.shownKey {
@@ -249,7 +249,7 @@ final class WallpaperPreviewView: NSView {
         if let video = shown.movie {
             view = VideoWallpaperView(
                 fileURL: URL(fileURLWithPath: video.path), trimStart: video.trimStart, trimEnd: video.trimEnd,
-                muted: true, volume: video.volume, speed: video.speed, fit: shown.fit, frame: bounds
+                muted: true, volume: video.volume, speed: video.speed, fit: shown.fit, followsFigure: video.followsFigure, frame: bounds
             )
         } else if let item = shown.video, !item.fileExists {
             placeholder.stringValue = L("File not found")

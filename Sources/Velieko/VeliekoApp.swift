@@ -84,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
 
+        MovingFront.tidy(keeping: VideoStore.shared.settings.playlist.filter { !$0.isPhoto }.map { URL(fileURLWithPath: $0.path) })
         windowController = DesktopWindowController()
         settingsWindow = SettingsWindowController(onRefresh: { [weak self] in self?.applySettings() })
         settingsWindow.onUpdate = { [weak self] in self?.updateFromSettings() }

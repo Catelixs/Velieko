@@ -12,6 +12,9 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper, Fitti
     private let clockHolder = CALayer(), dateHolder = CALayer(), stage = CALayer(), skyLayer = CALayer()
     private var sky: CGImage?
     private var isLooking = false
+    /// `MovingFrontPlayer`, which needs macOS 14.
+    private var moving: AnyObject?
+    private let followsFigure: Bool
     private var follows = false
     private var looper: AVPlayerLooper?
     private var hasStarted = false
@@ -44,9 +47,11 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper, Fitti
         volume: Double,
         speed: Double,
         fit: WallpaperFit = WallpaperFit(),
+        followsFigure: Bool = false,
         frame frameRect: NSRect
     ) {
         self.fit = fit
+        self.followsFigure = followsFigure
         self.fileURL = fileURL
         self.original = original ?? fileURL
         self.trimStart = trimStart
@@ -67,15 +72,33 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper, Fitti
     @objc private func frontChanged(_ note: Notification) {
         guard note.object as? String == FrontEdits.key(original) else { return }
         sky = nil
+        moving = nil
         isLooking = false
         showSky()
         let style = clock.style
         guard style.goesBehind else { return }
+        lookInFront()
+    }
+
+    /// Once: without a clear sky or figure the clock stays in front.
+    private func lookInFront() {
         isLooking = true
+        if #available(macOS 14, *), followsFigure, !FrontEdits.has(original), let front = MovingFront(original, from: trimStart, to: trimEnd) {
+            let new = MovingFrontPlayer(front, player, skyLayer)
+            new.isPaused = isPaused
+            new.follow(self)
+            moving = new
+            return
+        }
         VideoSky.find(original, from: trimStart, to: trimEnd) { [weak self] mask in
             self?.sky = mask
             self?.showSky()
         }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if #available(macOS 14, *) { (moving as? MovingFrontPlayer)?.follow(self) }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -109,13 +132,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper, Fitti
     func show(clock style: ClockStyle) {
         let moved = leans
         clock.show(style)
-        if style.goesBehind, sky == nil, !isLooking {
-            isLooking = true // once: without a clear sky the clock stays in front
-            VideoSky.find(original, from: trimStart, to: trimEnd) { [weak self] mask in
-                self?.sky = mask
-                self?.showSky()
-            }
-        }
+        if style.goesBehind, sky == nil, !isLooking { lookInFront() }
         showSky()
         guard moved != leans else { return }
         lean(to: .zero, animated: false)
@@ -132,8 +149,12 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper, Fitti
     private func showSky() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let isBehind = clock.style.goesBehind && sky != nil
-        skyLayer.contents = isBehind ? sky : nil
+        let isBehind = clock.style.goesBehind && (sky != nil || moving != nil)
+        if #available(macOS 14, *), let moving = moving as? MovingFrontPlayer {
+            moving.isPaused = isPaused || !isBehind // nothing to do while the clock stands in front
+        } else {
+            skyLayer.contents = isBehind ? sky : nil
+        }
         stage.mask = isBehind ? skyLayer : nil
         // Behind: in the stage with the digits, so the same sky cuts it out.
         let home = isBehind && clock.style.dateBehind ? clockHolder : dateHolder
@@ -169,6 +190,7 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper, Fitti
         } else if hasStarted {
             play()
         }
+        if moving != nil { showSky() }
     }
 
     /// Changes sound and speed without restarting the video.
@@ -232,6 +254,11 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper, Fitti
     var skyFollowsVideo: Bool { CATransform3DEqualToTransform(skyLayer.transform, playerLayer.transform) && skyLayer.position == playerLayer.position }
     /// The layer, to look at after the view is gone.
     var layerForTest: AVPlayerLayer { playerLayer }
+    /// Which mask is shown and where the video is, when the figure is followed.
+    var movingForTest: (shown: Int, wanted: Int)? {
+        guard #available(macOS 14, *), let moving = moving as? MovingFrontPlayer else { return nil }
+        return (moving.shown, moving.front.index(at: player.currentTime().seconds))
+    }
     static var alive: Int { autoreleasepool { all.allObjects.count } }
 
     /// What macOS can do during sleep: the player stops, nobody is told.

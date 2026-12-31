@@ -46,6 +46,8 @@ enum Hints {
         "clockOptions": "Change the letters, colour, place and date of the clock.",
         "clockStand": "Moves the clock behind or in front of what stands in the picture.",
         "clockBehind": "The clock goes behind a figure or landscape, as if it is part of the picture.",
+        "followsFigure": "Looks at every picture of the video once, so the clock stays behind someone who moves. Takes a minute or so.",
+        "followCancel": "Stops looking. Nothing changes.",
         "clockPages": "Every part shows other options of the clock.",
         "clockMatch": "Looks for a clock that suits your wallpaper. Click again for another idea.",
         "clockSize": "Makes the clock smaller or larger.",

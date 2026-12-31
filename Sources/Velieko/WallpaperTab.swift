@@ -143,7 +143,7 @@ final class WallpaperTab: NSView {
             shownHeader = headerKey
             fillHeader(draft)
         }
-        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(host.clock)|\(draft.hasOwnClock(host.picked))|\(showsClock)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")|\(FrontEdits.version)|\(draft.rotationEnabled && draft.rotationByDayPart)|\(draft.rotationEnabled && draft.rotationAtTimes)|\(draft.skipped.count)"
+        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(host.clock)|\(draft.hasOwnClock(host.picked))|\(showsClock)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")|\(FrontEdits.version)|\(MovingFrontJob.shared.version)|\(draft.rotationEnabled && draft.rotationByDayPart)|\(draft.rotationEnabled && draft.rotationAtTimes)|\(draft.skipped.count)"
         if key != shownOptions {
             shownOptions = key
             buildOptions()
@@ -553,6 +553,46 @@ final class WallpaperTab: NSView {
         return Form.row(views + [toggle])
     }
 
+    /// For your own videos: the clock stays behind a figure that moves. Takes a minute once, so only when asked for.
+    func followRow() -> NSView? {
+        guard MovingFrontJob.isPossible, let item = host.pickedVideo, !item.isPhoto, item.fileExists, !FrontEdits.has(URL(fileURLWithPath: item.path)) else { return nil }
+        if MovingFrontJob.shared.path == item.path { return MovingFrontRow() }
+        let row = Form.toggle("followsFigure", L("Follow a figure that moves"), item.movingFront != nil) { [weak self] control in self?.follow(item, control.state == .on) }
+        let toggle = row.arrangedSubviews.last as? NSSwitch
+        toggle?.isEnabled = MovingFrontJob.shared.path == nil
+        guard item.movingFront == nil else { return row }
+        loadDuration(of: item) { [weak toggle] seconds in
+            guard #available(macOS 14, *), (item.trimEnd > 0 ? min(item.trimEnd, seconds) : seconds) - item.trimStart > MovingFrontMaker.longest else { return }
+            toggle?.isEnabled = false
+            toggle?.toolTip = L("Only for videos up to 3 minutes. Make it shorter with Start and End.")
+        }
+        return row
+    }
+
+    private func follow(_ item: VideoItem, _ isOn: Bool) {
+        let host = host, change = { (isOn: Bool) in
+            host.change(refresh: true) { draft in
+                guard let index = draft.playlist.firstIndex(where: { $0.id == item.id }) else { return }
+                draft.playlist[index].followsFigure = isOn
+                // Only to see the clock behind it, like after painting.
+                if isOn { draft[clock: item.id.uuidString].isBehind = true }
+            }
+        }
+        guard isOn, MovingFront(URL(fileURLWithPath: item.path), from: item.trimStart, to: item.trimEnd) == nil else { return change(isOn) }
+        MovingFrontJob.shared.start(item) { outcome in
+            switch outcome {
+            case .done:
+                change(true)
+                host.setStatus(L("Ready: the clock now follows every movement"))
+            case .nothing: host.setStatus(L("Nothing clear to follow in this video"))
+            case .failed: host.setStatus(L("That did not work. Is there still room on your disk?"))
+            case .cancelled: break
+            }
+            host.change(refresh: true) { _ in }
+        }
+        host.change(refresh: true) { _ in }
+    }
+
     /// The wallpaper that can be painted in `FrontEditor`: an own photo or a video.
     private var paintable: (url: URL, video: VideoItem?)? {
         if let movie = shownContent.movie { return (URL(fileURLWithPath: movie.path), movie) }
@@ -607,6 +647,7 @@ final class WallpaperTab: NSView {
             case .nothing: show(false, L("Nothing clear to stand behind"))
             }
         }
+        if shownContent.movie?.movingFront != nil { return show(true, L("Behind the figure")) }
         show(false, L("Looking what is in front…"))
         if let movie = shownContent.movie {
             VideoSky.front(of: URL(fileURLWithPath: movie.path), from: movie.trimStart, to: movie.trimEnd, tell)
@@ -758,5 +799,41 @@ final class WallpaperTab: NSView {
     private static func time(_ seconds: Double) -> String {
         let whole = Int(seconds.rounded())
         return String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+}
+
+/// How far the work is, how long it still takes, and a way to stop it.
+final class MovingFrontRow: NSStackView {
+    private let bar = NSProgressIndicator(), label = Form.text("", size: 11, secondary: true)
+
+    init() {
+        super.init(frame: .zero)
+        (bar.isIndeterminate, bar.minValue, bar.maxValue, bar.controlSize) = (false, 0, 1, .small)
+        bar.setAccessibilityLabel(L("Follow a figure that moves"))
+        bar.identifier = NSUserInterfaceItemIdentifier("followProgress")
+        let cancel = Form.button("followCancel", L("Cancel")) { _ in MovingFrontJob.shared.cancel() }
+        cancel.controlSize = .small
+        cancel.font = Look.font(11)
+        cancel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        label.widthAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true
+        [bar, label, cancel].forEach(addArrangedSubview)
+        // As high as the switch it stands in for, so nothing below it moves.
+        heightAnchor.constraint(greaterThanOrEqualToConstant: NSSwitch().fittingSize.height).isActive = true
+        spacing = 8
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: MovingFrontJob.changed, object: nil)
+        refresh()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    @objc private func refresh() {
+        let job = MovingFrontJob.shared
+        bar.doubleValue = job.progress
+        label.stringValue = Self.text(job.left)
+    }
+
+    static func text(_ left: Double?) -> String {
+        guard let left, left.isFinite else { return L("Looking at every picture…") }
+        return left > 90 ? L("About %d minutes left", Int((left / 60).rounded(.up))) : L("About %d seconds left", max(5, Int((left / 5).rounded(.up)) * 5))
     }
 }

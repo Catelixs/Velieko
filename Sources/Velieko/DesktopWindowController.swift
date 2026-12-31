@@ -260,7 +260,7 @@ final class DesktopWindowController {
             var line = "screen=\(screen.key):\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))"
             let resolved = settings.content(for: screen)
             if let item = resolved.movie {
-                line += "|video=\(item.id.uuidString)|\(VideoOptimizer.shared.file(for: item, quality: PauseController.shared.quality).path)|\(item.trimStart)|\(item.trimEnd)\(resolved.fit.key)"
+                line += "|video=\(item.id.uuidString)|\(VideoOptimizer.shared.file(for: item, quality: PauseController.shared.quality).path)|\(item.trimStart)|\(item.trimEnd)|\(item.followsFigure)\(resolved.fit.key)"
             } else {
                 line += "|animated|\(Self.key(of: resolved.drawn))"
             }
@@ -310,6 +310,7 @@ final class DesktopWindowController {
                     volume: item.volume,
                     speed: item.speed,
                     fit: resolved.fit,
+                    followsFigure: item.followsFigure,
                     frame: contentFrame
                 )
                 videoView.autoresizingMask = [.width, .height]

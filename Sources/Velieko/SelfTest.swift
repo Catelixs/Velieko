@@ -48,7 +48,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("ownClock", testOwnClock), ("hints", testHints), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("videoFigures", videoFigures), ("videoFigure", testVideoFigure), ("energy", testEnergy), ("lessMotion", testLessMotion), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("ownClock", testOwnClock), ("hints", testHints), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("videoFigures", videoFigures), ("movingBench", movingBench), ("moving", testMoving), ("videoFigure", testVideoFigure), ("energy", testEnergy), ("lessMotion", testLessMotion), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("stress", testStress), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             WallpaperSettings.allShareForTest = ["match", "depth", "front"].contains(name)
@@ -2148,13 +2148,8 @@ final class SelfTest {
         check(Cutout.kept(for: file) == nil, "cutout: another photo in the same place is looked at again")
     }
 
-    /// A figure that stays in its place in a video, and one that walks. `FIGURE=<picture with see-through around it>`: another than the drawn one.
-    private func testVideoFigure() {
-        var shown: VideoWallpaperView? { preview?.content as? VideoWallpaperView }
-        tab(0)
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("videofigure\(getpid())")
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
+    /// A drawn figure of three seconds that stays in its place, or walks from left to right.
+    private func figureFilm(_ name: String, walks: Bool, in folder: URL) -> URL? {
         let given = ProcessInfo.processInfo.environment["FIGURE"].flatMap { NSImage(contentsOfFile: $0) }
         func moment(_ time: Double, walks: Bool) -> CGImage? {
             ClockDrawing.picture(CGSize(width: 960, height: 540), 1) { context in
@@ -2176,27 +2171,150 @@ final class SelfTest {
                 for leg in [85.0, 160] { NSBezierPath(rect: NSRect(x: x + leg, y: 0, width: 55, height: 140)).fill() }
             }
         }
-        func film(_ name: String, walks: Bool) -> URL? {
-            let url = folder.appendingPathComponent(name + ".mp4")
-            guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return nil }
-            let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 960, AVVideoHeightKey: 540])
-            let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 960, kCVPixelBufferHeightKey as String: 540])
-            writer.add(input)
-            guard writer.startWriting() else { return nil }
-            writer.startSession(atSourceTime: .zero)
-            for n in 0..<30 {
-                wait(5) { input.isReadyForMoreMediaData }
-                var buffer: CVPixelBuffer?
-                guard let pool = frames.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess, let buffer, let image = moment(Double(n) / 10, walks: walks) else { return nil }
-                CIContext().render(CIImage(cgImage: image), to: buffer)
-                frames.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(n), timescale: 10))
-            }
-            input.markAsFinished()
-            var isDone = false
-            writer.finishWriting { DispatchQueue.main.async { isDone = true } }
-            wait(10) { isDone }
-            return writer.status == .completed ? url : nil
+        let url = folder.appendingPathComponent(name + ".mp4")
+        guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return nil }
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 960, AVVideoHeightKey: 540])
+        let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 960, kCVPixelBufferHeightKey as String: 540])
+        writer.add(input)
+        guard writer.startWriting() else { return nil }
+        writer.startSession(atSourceTime: .zero)
+        for n in 0..<30 {
+            wait(5) { input.isReadyForMoreMediaData }
+            var buffer: CVPixelBuffer?
+            guard let pool = frames.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess, let buffer, let image = moment(Double(n) / 10, walks: walks) else { return nil }
+            CIContext().render(CIImage(cgImage: image), to: buffer)
+            frames.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(n), timescale: 10))
         }
+        input.markAsFinished()
+        var isDone = false
+        writer.finishWriting { DispatchQueue.main.async { isDone = true } }
+        wait(10) { isDone }
+        return writer.status == .completed ? url : nil
+    }
+
+    /// The clock behind a figure that walks: asked for, cancelled, worked out, played and forgotten.
+    private func testMoving() {
+        guard #available(macOS 14, *) else { return }
+        tab(0)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("moving\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        guard let film = figureFilm("Walker", walks: true, in: folder) else { return check(false, "moving: a test video") }
+        host.importVideos([film])
+        wait(8) { self.host.pickedVideo?.title == "Walker" }
+        guard let item = host.pickedVideo, item.title == "Walker" else { return check(false, "moving: added") }
+        let url = URL(fileURLWithPath: item.path)
+        func files() -> Int { ((try? FileManager.default.contentsOfDirectory(atPath: MovingFront.folder.path)) ?? []).count }
+        func bar() -> NSProgressIndicator? { control("followProgress", NSProgressIndicator.self) }
+        press("save")
+        if !host.clock.isOn { flip("clock") }
+        press("clockOptions")
+        clockPage(.more)
+        wait(60) { self.texts().contains(L("Nothing clear to stand behind")) }
+        check(control("clockBehind", NSSwitch.self)?.isEnabled == false && control("followsFigure", NSSwitch.self)?.state == .off, "moving: offered where one mask is not enough")
+        flip("followsFigure")
+        wait(5) { bar() != nil }
+        check(bar() != nil && host.pickedVideo?.followsFigure == false, "moving: a bar while it works")
+        wait(5) { MovingFrontJob.shared.progress > 0.2 }
+        shot("moving-busy")
+        press("followCancel")
+        wait(20) { MovingFrontJob.shared.path == nil }
+        wait(1) { bar() == nil }
+        check(bar() == nil && control("followsFigure", NSSwitch.self)?.state == .off && files() == 0 && host.pickedVideo?.movingFront == nil, "moving: Cancel leaves nothing behind (\(files()))")
+
+        flip("followsFigure")
+        // It goes on while something else is chosen.
+        wait(2) { bar() != nil }
+        host.choose(WallpaperSettings.Choice.template("space"))
+        wait(90) { MovingFrontJob.shared.path == nil }
+        host.choose(item.id.uuidString)
+        wait(1)
+        guard let front = host.pickedVideo?.movingFront else { return check(false, "moving: worked out (\(host.diagnostics["status"] ?? "-"))") }
+        check(host.hasChanges && host.clock.isBehind && files() == 1 && front.table.times.count == 30, "moving: ready, and not saved by itself (\(front.table.times.count))")
+        // The figure is 60 + 190 a second from the left, and about 190 wide.
+        var bytes = [UInt8](repeating: 0, count: front.table.width * front.table.height), wrong: [Int] = []
+        for n in 0..<30 {
+            guard front.read(n, into: &bytes) else { wrong.append(n); continue }
+            func free(_ x: Double) -> UInt8 { bytes[Int(0.55 * Double(front.table.height)) * front.table.width + Int(x / 960 * Double(front.table.width))] }
+            let middle = 60 + Double(n) * 19 + 150
+            if free(middle) > 20 || free(middle - 130) < 235 || free(min(middle + 130, 950)) < 235 { wrong.append(n) }
+        }
+        check(wrong.isEmpty, "moving: the mask walks along (wrong: \(wrong))")
+        if control("clockOptions", NSButton.self) != nil { press("clockOptions") }
+        clockPage(.more)
+        wait(2) { self.control("followsFigure", NSSwitch.self)?.state == .on }
+        check(control("followsFigure", NSSwitch.self)?.state == .on && control("clockBehind", NSSwitch.self)?.isEnabled == true, "moving: the window says so")
+        shot("moving-ready")
+        var shown: VideoWallpaperView? { preview?.content as? VideoWallpaperView }
+        wait(5) { shown?.clockIsBehind == true }
+        var seen: Set<Int> = [], late = 0
+        for _ in 0..<40 {
+            wait(0.07)
+            guard let now = shown?.movingForTest else { continue }
+            seen.insert(now.shown)
+            let gap = abs(now.shown - now.wanted)
+            if min(gap, 30 - gap) > 1 { late += 1 }
+        }
+        check(shown?.clockIsBehind == true && seen.count > 12 && late <= 2, "moving: in step with the video (\(seen.count) pictures, late \(late))")
+        press("save")
+        wait(5) { (self.desktop as? VideoWallpaperView)?.movingForTest != nil }
+        check((desktop as? VideoWallpaperView)?.movingForTest != nil && saved.playlist.first { $0.id == item.id }?.followsFigure == true, "moving: on the desktop after Save")
+        (desktop as? VideoWallpaperView)?.setPaused(true); wait(0.3)
+        let still = (desktop as? VideoWallpaperView)?.movingForTest
+        wait(0.5)
+        check(still != nil && still?.shown == (desktop as? VideoWallpaperView)?.movingForTest?.shown && still?.shown == still?.wanted, "moving: stands still with the video (\(still.map { "\($0)" } ?? "-"))")
+        (desktop as? VideoWallpaperView)?.setPaused(false)
+
+        // Another part, and files that someone else made.
+        check(MovingFront(url, from: 0.5, to: 2) != nil && MovingFront(url, from: 0, to: 0) != nil, "moving: a shorter part needs no new work")
+        guard let file = MovingFront.file(for: url), let good = try? Data(contentsOf: file) else { return check(false, "moving: a file") }
+        var bad = good
+        for i in stride(from: 0, to: bad.count / 3, by: 7) { bad[i] ^= 0x5A }
+        try? bad.write(to: file)
+        if let broken = MovingFront(url, from: 0, to: 0) { for n in broken.table.times.indices { _ = broken.read(n, into: &bytes) } }
+        let table = MovingFront.table(in: good)!
+        func made(_ change: (inout MovingFront.Table) -> Void) -> Data {
+            var new = table
+            change(&new)
+            let text = (try? JSONEncoder().encode(new)) ?? Data()
+            let length: [UInt8] = (0..<8).map { UInt8(truncatingIfNeeded: text.count >> (56 - $0 * 8)) }
+            return Data(good.prefix(table.ends.last!)) + text + Data(length)
+        }
+        var refused: [Data] = [Data(), Data(repeating: 255, count: 40), good.prefix(good.count / 2), good.dropLast(3)]
+        refused.append(made { $0.width = 1_000_000 })
+        refused.append(made { $0.height = -4 })
+        refused.append(made { $0.ends[3] = 5_000_000_000 })
+        refused.append(made { $0.ends[0] = -1 })
+        refused.append(made { $0.times.removeLast() })
+        refused.append(made { $0.times[2] = 0 })
+        refused.append(made { $0.version = 99 })
+        check(refused.allSatisfy { MovingFront.table(in: Data($0)) == nil } && MovingFront.table(in: made { _ in }) != nil, "moving: refuses a broken file")
+        try? good.write(to: file)
+        var short = item
+        (short.trimStart, short.trimEnd, short.followsFigure) = (0.5, 2, true)
+        check(short.movingFront != nil && MovingFrontRow.text(42) == L("About %d seconds left", 45) && MovingFrontRow.text(200) == L("About %d minutes left", 4), "moving: how long it takes")
+
+        // At the start: only what belongs to a video stays.
+        for name in ["0123.front", "0123.front.part"] { try? good.write(to: MovingFront.folder.appendingPathComponent(name)) }
+        MovingFront.tidy(keeping: [url])
+        check(files() == 1 && host.pickedVideo?.movingFront != nil, "moving: old files are cleaned up (\(files()))")
+
+        // Gone with the video.
+        click(card(.video(item.id)), x: 0.88, y: 0.82, "bin on the picture")
+        wait(1.5) { self.window.attachedSheet != nil }
+        window.attachedSheet?.contentView?.all(NSButton.self).first { $0.title == L("Remove") }?.performClick(nil)
+        wait(3) { files() == 0 }
+        check(files() == 0, "moving: gone with the video (\(files()))")
+    }
+
+    /// A figure that stays in its place in a video, and one that walks. `FIGURE=<picture with see-through around it>`: another than the drawn one.
+    private func testVideoFigure() {
+        var shown: VideoWallpaperView? { preview?.content as? VideoWallpaperView }
+        tab(0)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("videofigure\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func film(_ name: String, walks: Bool) -> URL? { figureFilm(name, walks: walks, in: folder) }
         guard let still = film("Stands", walks: false), let walking = film("Walks", walks: true) else { return check(false, "test videos are made") }
         func ask(_ url: URL) -> (front: PhotoLayers.Front?, seconds: Double) {
             var front: PhotoLayers.Front?
@@ -2253,6 +2371,65 @@ final class SelfTest {
 
     /// `VIDEOFIGURES=<video>,<video>… VIDEOOUT=<folder>`: what stands in front in videos, and what the object tool makes of a
     /// click at `VIDEOCLICK=<x>,<y>`, as pictures, and how long it takes.
+    /// How long a real video takes, and pictures of the result: `MOVINGVIDEO`, `MOVINGTO` (seconds), `VIDEOOUT`.
+    private func movingBench() {
+        let given = ProcessInfo.processInfo.environment
+        guard #available(macOS 14, *), let path = given["MOVINGVIDEO"], let out = given["VIDEOOUT"] else { return }
+        let url = URL(fileURLWithPath: path), from = Double(given["MOVINGFROM"] ?? "") ?? 0, to = Double(given["MOVINGTO"] ?? "") ?? 0
+        var still: CGImage?, isFound = false
+        VideoSky.front(of: url, from: 0, to: 0) { front in
+            guard front == .figure else { isFound = true; return }
+            VideoSky.find(url, from: 0, to: 0) { still = $0; isFound = true }
+        }
+        wait(60) { isFound }
+        let start = Date()
+        let result = MovingFrontMaker().make(url, from: from, to: to, still: still) { _ in }
+        let time = Date().timeIntervalSince(start)
+        guard result == .done, let front = MovingFront(url, from: from, to: to) else { return check(false, "movingBench: \(result)") }
+        let size = (MovingFront.file(for: url).flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0) / 1024
+        var bytes = [UInt8](repeating: 0, count: front.table.width * front.table.height)
+        let reading = Date()
+        var before = bytes, jumps = 0, worst = 0
+        for i in front.table.times.indices {
+            _ = front.read(i, into: &bytes)
+            if i > 0 { var n = 0; for k in 0..<bytes.count where abs(Int(bytes[k]) - Int(before[k])) > 127 { n += 1 }; jumps += n; worst = max(worst, n) }
+            before = bytes
+        }
+        check(true, "movingBench: \(front.table.times.count) pictures in \(String(format: "%.1f", time)) s, \(size) KB, reading \(String(format: "%.2f", Date().timeIntervalSince(reading) * 1000 / Double(front.table.times.count))) ms each, still \(still != nil), changes per picture \(jumps / front.table.times.count), most \(worst)")
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        (generator.appliesPreferredTrackTransform, generator.requestedTimeToleranceBefore, generator.requestedTimeToleranceAfter) = (true, .zero, .zero)
+        for (n, i) in stride(from: 0, to: front.table.times.count, by: max(front.table.times.count / 8, 1)).enumerated() {
+            guard front.read(i, into: &bytes), let photo = try? generator.copyCGImage(at: CMTime(seconds: front.table.times[i] + 0.001, preferredTimescale: 60000), actualTime: nil),
+                  let mask = FrontTools.image(bytes.map { 255 - $0 }, width: front.table.width, height: front.table.height), let cut = Cutout.apply(mask, to: photo) else { continue }
+            let area = CGRect(x: 0, y: 0, width: cut.width, height: cut.height)
+            let shown = ClockDrawing.picture(area.size, 1) { context in context.setFillColor(CGColor(red: 1, green: 0, blue: 0.6, alpha: 1)); context.fill(area); context.draw(cut, in: area) }
+            if let shown { try? NSBitmapImageRep(cgImage: shown).representation(using: .jpeg, properties: [:])?.write(to: URL(fileURLWithPath: "\(out)/f\(n).jpg")) }
+        }
+        // What it costs while it plays, with and without.
+        guard let screen = NSScreen.main else { return }
+        func spent() -> Double { var use = rusage(); getrusage(RUSAGE_SELF, &use); return Double(use.ru_utime.tv_sec + use.ru_stime.tv_sec) + Double(use.ru_utime.tv_usec + use.ru_stime.tv_usec) / 1e6 }
+        var style = ClockStyle()
+        (style.isOn, style.isBehind, style.size, style.y) = (true, true, 0.4, 0.6)
+        for follows in [false, true, false, true] {
+            let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            let view = VideoWallpaperView(fileURL: url, trimStart: from, trimEnd: to, muted: true, volume: 0, speed: 1, followsFigure: follows, frame: screen.frame)
+            (window.isReleasedWhenClosed, window.contentView, window.level) = (false, view, NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1))
+            window.ignoresMouseEvents = true
+            window.orderFront(nil)
+            view.show(clock: style)
+            view.setPaused(false)
+            wait(3)
+            try? "\(window.windowNumber)".write(toFile: "\(out)/window-\(follows)", atomically: true, encoding: .utf8)
+            let before = spent(), begin = Date()
+            var seen: Set<Int> = []
+            while Date().timeIntervalSince(begin) < 7 { wait(0.02); view.movingForTest.map { _ = seen.insert($0.shown) } }
+            check(true, "movingBench: follows \(follows): \(String(format: "%.1f", (spent() - before) / Date().timeIntervalSince(begin) * 100)) % CPU, \(seen.count) pictures, behind \(view.clockIsBehind)")
+            try? FileManager.default.removeItem(atPath: "\(out)/window-\(follows)")
+            view.setPaused(true)
+            window.close()
+        }
+    }
+
     private func videoFigures() {
         let given = ProcessInfo.processInfo.environment
         guard let paths = given["VIDEOFIGURES"], let out = given["VIDEOOUT"] else { return }
@@ -3506,11 +3683,11 @@ final class SelfTest {
             NSApp.windows.filter { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && $0.identifier != DesktopWindowController.leavingID }.min { $0.frame.minX < $1.frame.minX }?.contentView as? VideoWallpaperView
         }
         for _ in 0..<8 where !moves {
-            let position = mainVideo()?.position ?? -1
+            let position = (desktop as? VideoWallpaperView)?.position ?? -1
             wait(0.6)
-            moves = mainVideo()?.isStuck(since: position) == false
+            moves = (desktop as? VideoWallpaperView)?.isStuck(since: position) == false
         }
-        check(saved.selectedVideoID == last.id && moves, "stress: afterwards the chosen video plays (\(mainVideo()?.diagnosticState()["file"] ?? "no video"), \(mainVideo()?.diagnosticState()["playback"] ?? "-"))")
+        check(saved.selectedVideoID == last.id && moves, "stress: afterwards the chosen video plays (\((desktop as? VideoWallpaperView)?.diagnosticState()["file"] ?? "no video"), \((desktop as? VideoWallpaperView)?.diagnosticState()["playback"] ?? "-"))")
         check(!PauseController.shared.isPaused, "stress: not left paused")
         let leftWindows = NSApp.windows.filter { $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) }.count
         check(leftWindows <= WallpaperScreen.all.count * 2, "stress: no old wallpaper windows kept (\(leftWindows))")

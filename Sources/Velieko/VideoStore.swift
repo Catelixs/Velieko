@@ -185,6 +185,8 @@ struct VideoItem: Codable, Identifiable, Equatable {
     /// With "At set times": from when it comes, in minutes after midnight.
     /// `nil` until set; then it gets a place spread over the day.
     var startMinute: Int?
+    /// Videos only: what stands in front of the clock is known for every picture (`MovingFront`).
+    var followsFigure = false
 
     /// Photos are kept as JPEG, see `importPhoto`.
     var isPhoto: Bool { path.lowercased().hasSuffix(".jpg") }
@@ -195,6 +197,9 @@ struct VideoItem: Codable, Identifiable, Equatable {
 }
 
 extension VideoItem {
+    /// Chosen, and worked out for the part that plays. What the user painted goes first.
+    var movingFront: MovingFront? { followsFigure && !isPhoto && !FrontEdits.has(URL(fileURLWithPath: path)) ? MovingFront(URL(fileURLWithPath: path), from: trimStart, to: trimEnd) : nil }
+
     /// The name without the kind of file. Kept as a file name, because sharing makes a file of it.
     var title: String {
         get { (name as NSString).deletingPathExtension }
@@ -226,6 +231,7 @@ extension VideoItem {
         zooms = (try? c.decode(Bool.self, forKey: .zooms)) ?? true
         depth = (try? c.decode(Bool.self, forKey: .depth)) ?? false
         when = (try? c.decode(DayChoice.self, forKey: .when)) ?? .automatic
+        followsFigure = (try? c.decode(Bool.self, forKey: .followsFigure)) ?? false
         startMinute = (try? c.decodeIfPresent(Int.self, forKey: .startMinute)).flatMap { (0..<1440).contains($0) ? $0 : nil }
     }
 }

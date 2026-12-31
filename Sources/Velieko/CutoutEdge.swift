@@ -29,6 +29,9 @@ enum CutoutEdge {
         return filled(body, side, side)
     }
 
+    /// Smooth and without specks, from how sure many moments together are: more than half counts.
+    static func body(_ sure: [UInt8]) -> [UInt8] { filled(blurred(sure, Cutout.side, Cutout.side, 9).map { $0 > 127 ? 255 : 0 }, Cutout.side, Cutout.side) }
+
     /// 255 where the body is see-through without a way to what is around it.
     static func patches(in mask: [UInt8], _ body: [UInt8]) -> [UInt8] {
         let side = Cutout.side
