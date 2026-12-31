@@ -150,6 +150,8 @@ final class SegmentBar: NSSegmentedControl, LookFollower {
 final class Sidebar: NSView, LookFollower {
     static let width: CGFloat = 172
     var fill = NSColor.clear { didSet { needsDisplay = true } }
+    /// Runs out towards the page, so stars and snow do not suddenly change at a line.
+    var fades = false { didSet { needsDisplay = true } }
     private var items: [SidebarButton] = []
     private let beta = NSView()
 
@@ -196,6 +198,7 @@ final class Sidebar: NSView, LookFollower {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        guard !fades else { NSGradient(colorsAndLocations: (fill, 0), (fill, 0.45), (fill.withAlphaComponent(0), 1))?.draw(in: bounds, angle: 0); return }
         fill.setFill()
         bounds.fill(using: .sourceOver)
     }

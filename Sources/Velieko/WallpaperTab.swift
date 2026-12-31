@@ -677,7 +677,7 @@ final class WallpaperTab: NSView {
         func tell(_ front: PhotoLayers.Front) {
             switch front {
             case .figure: show(true, L("Behind the figure"))
-            case .landscape: show(true, L("Behind the landscape"))
+            case .landscape: show(true, L("Behind scenery"))
             case .own: show(true, L("Behind your own foreground"))
             case .nothing: show(false, L("Nothing clear to stand behind"))
             }

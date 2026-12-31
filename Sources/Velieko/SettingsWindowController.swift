@@ -870,7 +870,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         applySectionStyle(in: page)
         page.all(WallpaperCardView.self).forEach { $0.refreshAppearance() }
         page.all(UIThemeCardView.self).forEach { $0.refreshAppearance() }
-        sidebar.fill = style.sidebarFill
+        (sidebar.fill, sidebar.fades) = (style.sidebarFill, style.sidebarFades)
         page.all(NSView.self).forEach { ($0 as? LookFollower)?.refreshAppearance() }
         page.all(AccentSwitch.self).forEach { $0.refreshAppearance() }
         page.all(NSSlider.self).forEach { $0.trackFillColor = Look.accent }

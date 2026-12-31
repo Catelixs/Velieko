@@ -1813,8 +1813,8 @@ final class SelfTest {
         if !host.clock.isOn { flip("clock") }
         press("clockOptions")
         clockPage(.more)
-        wait(25) { self.texts().contains(L("Behind the landscape")) }
-        check(control("frontEdit", NSButton.self) != nil && texts().contains(L("Behind the landscape")), "adjust button next to behind: \(texts().filter { $0.contains("ehind") || $0.contains("front") })")
+        wait(25) { self.texts().contains(L("Behind scenery")) }
+        check(control("frontEdit", NSButton.self) != nil && texts().contains(L("Behind scenery")), "adjust button next to behind: \(texts().filter { $0.contains("ehind") || $0.contains("front") })")
         func open() -> FrontEditor? {
             press("frontEdit")
             wait(25) { FrontEditor.shown?.isReady == true }
@@ -1930,8 +1930,8 @@ final class SelfTest {
         third.startOverForTest()
         check(third.isAutomaticForTest && third.coverageForTest(at: sky) < 0.1, "start over")
         third.finishForTest(saving: true)
-        wait(3) { self.texts().contains(L("Behind the landscape")) }
-        check(!FrontEdits.has(url) && texts().contains(L("Behind the landscape")), "back to what Velieko finds")
+        wait(3) { self.texts().contains(L("Behind scenery")) }
+        check(!FrontEdits.has(url) && texts().contains(L("Behind scenery")), "back to what Velieko finds")
         // Gone with the photo.
         let fourth = open()
         fourth?.paintForTest(from: CGPoint(x: 0.4, y: 0.93), to: CGPoint(x: 0.6, y: 0.93))
@@ -1994,7 +1994,7 @@ final class SelfTest {
         press("clockOptions")
         clockPage(.more)
         wait(60) { self.control("clockBehind", NSSwitch.self)?.isEnabled == true }
-        check(control("clockBehind", NSSwitch.self)?.state == .on && texts().contains(L("Behind the landscape")), "sky found in a video")
+        check(control("clockBehind", NSSwitch.self)?.state == .on && texts().contains(L("Behind scenery")), "sky found in a video")
         wait(5) { shown?.clockIsBehind == true }
         check(shown?.clockIsBehind == true, "clock behind the landscape in the preview")
         press("save")
@@ -2223,7 +2223,7 @@ final class SelfTest {
                             let box = (style.boxFill ?? .clear).over(back), pill = NSColor.ink(0.085).over(box), chosen = NSColor.chosen.over(pill), side = style.sidebarFill.over(back)
                             let ink = Look.accentInk(window.contentView!)
                             for (name, words, under) in [("words", NSColor.labelColor, box), ("quiet", .quiet, box), ("quiet outside", .quiet, back), ("notice", .notice, back), ("pill", .labelColor, pill),
-                                                         ("main", Look.onAccent, Look.accent), ("chosen", ink, chosen), ("sidebar", .labelColor, NSColor.chosen.over(side))] {
+                                                         ("main", Look.onAccent, Look.accent), ("chosen", ink, chosen), ("sidebar", .labelColor, NSColor.chosen.over(side)), ("end of the sidebar", .labelColor, NSColor.chosen.over(back))] {
                                 seen += 1
                                 let value = words.over(under).contrast(with: under)
                                 if value < 4.5 { bad.append("\(theme.rawValue) \(dark ? "dark" : "light") \(accent) \(name) \(String(format: "%.1f", value))") }
@@ -2242,7 +2242,7 @@ final class SelfTest {
     private func tour() {
         guard ProcessInfo.processInfo.environment["SELFTEST_SHOTS"] != nil else { return }
         let before = saved, size = window.contentLayoutRect.size
-        for (name, dark, theme) in [("light", false, UITheme.standard), ("dark", true, .standard), ("aurora", true, .aurora), ("sunset", false, .sunset)] {
+        for (name, dark, theme) in [("light", false, UITheme.standard), ("dark", true, .standard), ("aurora", true, .aurora), ("sunset", false, .sunset), ("frost", false, .frost), ("frostdark", true, .frost)] {
             host.changeLook { ($0.uiAppearance, $0.uiTheme) = (dark ? .dark : .light, theme) }
             for (index, page) in ["wallpaper", "look", "settings"].enumerated() {
                 tab(index)
@@ -2286,6 +2286,16 @@ final class SelfTest {
         wait(0.5)
         for index in 0..<3 { tab(index); wait(0.6); shot("small-\(index + 1)") }
         window.setContentSize(size)
+        // For the README: as it is for someone who just chose a wallpaper.
+        tab(0)
+        VideoStore.shared.update { $0.playlist = []; $0.mode = .animated }
+        host.reloadFromStore()
+        host.choose(WallpaperSettings.Choice.template("mountain-cloud"))
+        host.changeClock(refresh: true) { ($0.isOn, $0.isBehind, $0.size, $0.y) = (true, true, 0.4, 0.6) }
+        press("save")
+        wait(8) { (self.preview?.content as? VideoWallpaperView)?.clockIsBehind == true }
+        wait(5)
+        shot("readme")
         VideoStore.shared.update { $0 = before }
         host.lookChanged()
         host.reloadFromStore()

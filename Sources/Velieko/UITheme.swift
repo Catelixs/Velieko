@@ -29,7 +29,7 @@ struct UIThemeStyle {
     /// Soft picture of the wallpaper behind the window.
     var picture: CGImage?
     var isDark = false
-    var sidebarFill = NSColor.clear
+    var sidebarFill = NSColor.clear, sidebarFades = false
 
     private static func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor {
         NSColor(calibratedRed: r, green: g, blue: b, alpha: a)
@@ -97,6 +97,7 @@ struct UIThemeStyle {
             style.sidebarFill = FamilyColour.pair(light: FamilyColour.apps["velieko"]!, dark: FamilyColour.apps["velieko"]!).withAlphaComponent(dark ? 0.10 : 0.07)
         } else if let fill = style.boxFill {
             style.sidebarFill = fill.withAlphaComponent(fill.alphaComponent * 0.6)
+            style.sidebarFades = true
         }
         return style
     }

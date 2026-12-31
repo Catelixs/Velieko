@@ -236,7 +236,7 @@ enum Translations {
         "The coloured part stands in front of the clock. Paint to add to it, erase where you want to see the clock. In a video this only works when the camera stands still.": "Het gekleurde deel staat voor de klok. Teken om het groter te maken, gum weg waar je de klok wilt zien. In een video werkt dit alleen als de camera stilstaat.",
         "Tip: hold Option, or use the right mouse button, to use the other one for a moment.": "Tip: houd Option ingedrukt, of gebruik de rechtermuisknop, om even de andere te gebruiken.",
         "The darker edges do not fit on your screen.": "De donkere randen passen niet op je scherm.",
-        "Behind the landscape": "Achter het landschap",
+        "Behind scenery": "Achter landschap",
         "Looking what is in front…": "Kijkt wat vooraan staat…",
         "Nothing clear to stand behind": "Niets om achter te staan",
         "3D: moves with the mouse": "3D: beweegt met de muis",
