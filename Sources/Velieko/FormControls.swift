@@ -21,6 +21,27 @@ extension NSControl {
 
 /// Building blocks shared by all tabs, so every option looks the same. A new
 /// option is one line: `Form.toggle(…)`, `Form.slider(…)` or `Form.menu(…)`.
+/// Every question and file panel on a window goes through here: none of them ever holds up shutting down or logging out.
+extension NSAlert {
+    func ask(on parent: NSWindow, _ answer: @escaping (NSApplication.ModalResponse) -> Void) {
+        window.preventsApplicationTerminationWhenModal = false
+        beginSheetModal(for: parent, completionHandler: answer)
+    }
+
+    /// A question of its own, without a window.
+    func ask() -> NSApplication.ModalResponse {
+        window.preventsApplicationTerminationWhenModal = false
+        return runModal()
+    }
+}
+
+extension NSSavePanel {
+    func ask(on parent: NSWindow, _ answer: @escaping (NSApplication.ModalResponse) -> Void) {
+        preventsApplicationTerminationWhenModal = false
+        beginSheetModal(for: parent, completionHandler: answer)
+    }
+}
+
 enum Form {
     static let sectionID = NSUserInterfaceItemIdentifier("section")
 

@@ -3630,6 +3630,46 @@ final class SelfTest {
             check(window.isVisible == stays && saved.templateID == before.templateID && saved.mode == before.mode, "\(answer): window open = \(stays)")
         }
         check(!host.hasChanges, "changes dropped")
+        host.show(.wallpaper)
+        testQuitWithQuestion(other)
+    }
+
+    /// A question on the window never holds up shutting down, and quitting then never throws changes away.
+    private func testQuitWithQuestion(_ other: String) {
+        wait(1) { self.window.isVisible }
+        let item = saved.playlist.first
+        let sheets: [(String, () -> Void)] = [
+            ("search", { self.host.search() }), ("paste", { self.host.askForShareText() }), ("open file", { self.host.choosePackage() }),
+            ("add files", { self.host.chooseFiles() }), ("save file", { self.host.savePackage() }),
+            ("rename", { item.map { self.host.askToRename($0.id) } }), ("remove", { item.map { self.host.askToRemove($0) } }),
+            ("unsaved", { self.window.performClose(nil) })
+        ]
+        for (name, open) in sheets {
+            click(card(.template(other)), other)
+            open()
+            wait(3) { self.window.attachedSheet != nil }
+            guard let sheet = window.attachedSheet else { check(false, "quit: \(name) opens"); continue }
+            check(!sheet.preventsApplicationTerminationWhenModal, "quit: \(name) does not hold up shutting down")
+            var went = false
+            host.confirmChanges { went = true }
+            wait(0.3)
+            check(!went && host.hasChanges && window.attachedSheet === sheet, "quit: changes stay while \(name) is open")
+            if name == "search" { sheet.contentView?.all(NSButton.self).first { $0.identifier?.rawValue == "searchDone" }?.performClick(nil) } else if let panel = sheet as? NSSavePanel { panel.cancel(nil) } else { window.endSheet(sheet, returnCode: .cancel) }
+            wait(3) { self.window.attachedSheet == nil }
+            check(window.attachedSheet == nil, "quit: \(name) closes")
+            host.cancel()
+        }
+        // In the Dock with changes: quitting asks too, and Cancel keeps them.
+        click(card(.template(other)), other)
+        window.miniaturize(nil)
+        wait(3) { self.window.isMiniaturized }
+        check(window.isMiniaturized && NSApp.delegate?.applicationShouldTerminate?(NSApp) == .terminateCancel, "quit: asks with the window in the Dock")
+        wait(4) { self.window.attachedSheet != nil }
+        check(window.attachedSheet != nil && !window.isMiniaturized && host.hasChanges, "quit: the window comes back with the question")
+        window.attachedSheet.map { window.endSheet($0, returnCode: .alertThirdButtonReturn) }
+        wait(3) { self.window.attachedSheet == nil }
+        check(host.hasChanges, "quit: Cancel keeps the changes")
+        host.cancel()
     }
 }
 

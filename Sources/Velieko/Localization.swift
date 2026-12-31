@@ -300,6 +300,7 @@ enum Translations {
         "Update to %@…": "Bijwerken naar %@…",
         "Update now": "Nu bijwerken",
         "Downloading the new version…": "Nieuwe versie downloaden…",
+        "The new version is ready. It starts when you quit Velieko and open it again.": "De nieuwe versie staat klaar. Die start als je Velieko stopt en weer opent.",
         "The update did not work; you can download it yourself.": "Bijwerken is niet gelukt; je kunt hem zelf downloaden.",
         "You have version %@. Velieko restarts for a moment; your wallpapers and settings are kept.": "Je hebt versie %@. Velieko start even opnieuw op; je wallpapers en instellingen blijven bewaard.",
         "Pause or resume (%@)": "Pauzeer of hervat (%@)",

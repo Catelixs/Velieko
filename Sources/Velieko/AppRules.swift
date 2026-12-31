@@ -71,7 +71,7 @@ final class AppRulesView: NSStackView {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.allowedContentTypes = [.application]
         panel.allowsMultipleSelection = true
-        panel.beginSheetModal(for: window) { [weak self] in
+        panel.ask(on: window) { [weak self] in
             guard $0 == .OK else { return }
             for url in panel.urls {
                 self?.add(Bundle(url: url)?.bundleIdentifier ?? url.path, FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""))

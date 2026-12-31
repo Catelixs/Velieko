@@ -26,14 +26,14 @@ extension SettingsWindowController {
         setStatus(done)
     }
 
-    private func savePackage() {
+    func savePackage() {
         guard let window else { return }
         let shared = shared
         let panel = NSSavePanel()
         panel.nameFieldStringValue = WallpaperSharing.suggestedPackageName(for: WallpaperSharing.payload(from: shared))
         panel.isExtensionHidden = false
         panel.message = L("Anyone with Velieko can open this file.")
-        panel.beginSheetModal(for: window) { [weak self] response in
+        panel.ask(on: window) { [weak self] response in
             guard response == .OK, let self, var url = panel.url else { return }
             if url.pathExtension.lowercased() != "lwp" { url = url.appendingPathExtension("lwp") }
             // Packing a long video takes a while.
@@ -72,7 +72,7 @@ extension SettingsWindowController {
         alert.addButton(withTitle: L("Open"))
         alert.addButton(withTitle: L("Cancel"))
         alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: window) { [weak self] response in
+        alert.ask(on: window) { [weak self] response in
             // After the sheet is gone, so a next question can open.
             if response == .alertFirstButtonReturn { DispatchQueue.main.async { self?.handleShareText(field.stringValue) } }
         }
@@ -82,7 +82,7 @@ extension SettingsWindowController {
         guard let window else { return }
         let panel = NSOpenPanel()
         if let type = UTType(filenameExtension: "lwp") { panel.allowedContentTypes = [type] }
-        panel.beginSheetModal(for: window) { [weak self] in
+        panel.ask(on: window) { [weak self] in
             if $0 == .OK, let url = panel.url { self?.importPackage(at: url) }
         }
     }
@@ -156,7 +156,7 @@ extension SettingsWindowController {
             + L("You see it in the preview first; nothing changes until you save.")
         alert.addButton(withTitle: L("Download"))
         alert.addButton(withTitle: L("Cancel"))
-        alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { start() } }
+        alert.ask(on: window) { if $0 == .alertFirstButtonReturn { start() } }
     }
 
     /// Puts a shared wallpaper in the preview. A video file is copied to the

@@ -511,14 +511,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         refresh()
     }
 
+    /// Also in the Dock: changes made there are not saved yet either.
+    var isOpen: Bool { window.map { $0.isVisible || $0.isMiniaturized } ?? false }
+
     /// Runs `action` after asking what to do with unsaved changes.
     func confirmChanges(then action: @escaping () -> Void) {
-        guard hasChanges, let window, window.isVisible, window.attachedSheet == nil else { return action() }
+        guard let window, isOpen else { return action() }
+        // Something else is asked already: that comes first, or the changes or the painting would be gone.
+        if window.attachedSheet != nil, hasChanges || FrontEditor.isOpen { show(); return NSSound.beep() }
+        guard hasChanges else { return action() }
+        if window.isMiniaturized { show() }
         let alert = NSAlert()
         alert.messageText = L("Save your changes?")
         alert.informativeText = L("Your wallpaper stays as it is if you don't save.")
         [L("Save"), L("Don't Save"), L("Cancel")].forEach { alert.addButton(withTitle: $0) }
-        alert.beginSheetModal(for: window) { [weak self] response in
+        alert.ask(on: window) { [weak self] response in
             switch response {
             case .alertFirstButtonReturn: self?.save()
             case .alertSecondButtonReturn: self?.discardDraft()
@@ -646,13 +653,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         ], from: view)
     }
 
-    private func chooseFiles() {
+    func chooseFiles() {
         guard let window else { return }
         let panel = NSOpenPanel()
         panel.message = L("Choose one or more videos or photos")
         panel.allowedContentTypes = [.movie, .video, .image]
         panel.allowsMultipleSelection = true
-        panel.beginSheetModal(for: window) { [weak self] in if $0 == .OK { self?.importVideos(panel.urls) } }
+        panel.ask(on: window) { [weak self] in if $0 == .OK { self?.importVideos(panel.urls) } }
     }
 
     func askToRename(_ id: UUID) {
@@ -669,8 +676,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         alert.addButton(withTitle: L("Rename"))
         alert.addButton(withTitle: L("Cancel"))
         alert.window.initialFirstResponder = field
-        alert.window.preventsApplicationTerminationWhenModal = false // never holds up shutting down
-        alert.beginSheetModal(for: window) { [weak self] in if $0 == .alertFirstButtonReturn { self?.rename(id, to: field.stringValue) } }
+        alert.ask(on: window) { [weak self] in if $0 == .alertFirstButtonReturn { self?.rename(id, to: field.stringValue) } }
     }
 
     /// Right away, like removing: a name is not part of the wallpaper, so it does not wait for Save
@@ -696,8 +702,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         alert.informativeText = L("The copy in Velieko is deleted. Your original file stays where it is.")
         alert.addButton(withTitle: L("Remove")).hasDestructiveAction = true
         alert.addButton(withTitle: L("Cancel"))
-        alert.window.preventsApplicationTerminationWhenModal = false
-        alert.beginSheetModal(for: window) { [weak self] in if $0 == .alertFirstButtonReturn { self?.remove(item) } }
+        alert.ask(on: window) { [weak self] in if $0 == .alertFirstButtonReturn { self?.remove(item) } }
     }
 
     func remove(_ item: VideoItem) {

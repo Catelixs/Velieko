@@ -346,7 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let why = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: 0x7768793F) // 'why?'
         // ⌘Q while painting would throw the painting away: first Done or Cancel.
         if why == nil, !mayQuit, FrontEditor.isOpen { NSSound.beep(); return .terminateCancel }
-        guard why == nil, !mayQuit, settingsWindow?.hasChanges == true, settingsWindow.window?.isVisible == true else { return .terminateNow }
+        guard why == nil, !mayQuit, settingsWindow?.hasChanges == true, settingsWindow.isOpen else { return .terminateNow }
         settingsWindow.show()
         settingsWindow.confirmChanges { [weak self] in
             self?.mayQuit = true
@@ -587,7 +587,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.messageText = L("You are offline")
             alert.informativeText = L("Looking for new versions works again once you are online. Velieko itself works as usual.")
             NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
+            _ = alert.ask()
             return
         }
         guard !isChecking else { return }
@@ -619,7 +619,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 alert.informativeText = L("Check your internet connection and try again later.")
             }
             NSApp.activate(ignoringOtherApps: true)
-            if alert.runModal() == .alertFirstButtonReturn { run() }
+            if alert.ask() == .alertFirstButtonReturn { run() }
         }
     }
 
@@ -657,9 +657,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.open(AppInfo.releasesPage)
             return
         }
-        Updater.reopenAfterQuit(inBackground: settingsWindow.window?.isVisible != true)
-        mayQuit = true
-        NSApp.terminate(nil)
+        // Changed something during the download: that is not lost. Until the answer the new version waits.
+        Updater.installing(release, false)
+        settingsWindow.setStatus(L("The new version is ready. It starts when you quit Velieko and open it again."))
+        settingsWindow.confirmChanges { [weak self] in
+            Updater.reopenAfterQuit(inBackground: self?.settingsWindow.window?.isVisible != true)
+            self?.mayQuit = true
+            NSApp.terminate(nil)
+        }
     }
 
     /// Quiet notice in the menu bar and the settings window, no pop-up.
