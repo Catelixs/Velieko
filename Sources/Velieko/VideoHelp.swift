@@ -17,15 +17,15 @@ enum VideoHelp {
     /// `isSmall`: only a question mark, where the row is already full.
     static func button(isSmall: Bool) -> NSButton {
         let title = L("How do I get a video?")
-        let button = NSButton(title: isSmall ? "" : title, target: nil, action: nil)
+        let button = isSmall ? NSButton(title: "", target: nil, action: nil) : PillButton(frame: .zero)
         button.controlSize = .small
         if isSmall {
             button.bezelStyle = .helpButton
             button.toolTip = title
             button.setAccessibilityLabel(title)
         } else {
-            button.bezelStyle = .rounded
-            button.font = Look.font(11)
+            button.title = title
+            button.font = Look.heading(11, .semibold)
         }
         button.onUse("videoHelp") { show(from: $0) }
         return button

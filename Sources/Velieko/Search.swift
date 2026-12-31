@@ -42,8 +42,8 @@ enum SearchIndex {
             hit(.wallpaper, "placeOn", L("Turn the wallpaper here on or off"), "power"),
             hit(.wallpaper, "lockScreen", L("Wallpaper on the lock screen"), "lock"),
             hit(.wallpaper, "screenSaver", L("Wallpaper as screen saver"), "moon.stars"),
-            hit(.wallpaper, "share", L("Share"), "square.and.arrow.up", [L("Send to someone")]),
-            hit(.wallpaper, "rename", L("Rename"), "pencil", [L("Name")], hint: L("Choose one of your own videos or photos first; then this option appears.")),
+            hit(.wallpaper, "wallpaperMore", L("Share"), "square.and.arrow.up", [L("Send to someone")]),
+            hit(.wallpaper, "wallpaperMore", L("Rename"), "pencil", [L("Name")], hint: L("Choose one of your own videos or photos first; then this option appears.")),
             // Clock
             hit(.wallpaper, "clock", L("Clock"), "clock", [L("Time")]),
             hit(.wallpaper, "ownClock", L("Own clock for this wallpaper"), "clock.badge.checkmark", [L("Clock"), L("Time")]),
@@ -169,6 +169,7 @@ final class SearchSheet: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
             content.addSubview(view)
         }
         window.contentView = content
+        Form.tint(window)
         NSLayoutConstraint.activate([
             content.widthAnchor.constraint(equalToConstant: 480), content.heightAnchor.constraint(equalToConstant: 420),
             top.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),

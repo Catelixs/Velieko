@@ -1,5 +1,6 @@
 import AppKit
 import CoreImage
+import SwiftUI
 
 /// Everything you can change about the window on top of a theme (Look tab).
 struct UILook: Codable, Equatable {
@@ -25,6 +26,14 @@ struct UILook: Codable, Equatable {
             case .rounded: return L("Round")
             case .serif: return L("Book")
             case .mono: return L("Typewriter")
+            }
+        }
+        /// For the few parts that are SwiftUI.
+        var swiftUI: Font.Design {
+            switch self {
+            case .standard, .rounded: return .rounded
+            case .serif: return .serif
+            case .mono: return .monospaced
             }
         }
         var design: NSFontDescriptor.SystemDesign {
@@ -112,9 +121,38 @@ struct UILook: Codable, Equatable {
 enum Look {
     static var accent = NSColor.controlAccentColor
     static var ui = UILook()
+    /// The colour of a sheet or a help balloon on top of the window.
+    static var ground = NSColor.windowBackgroundColor
 
     /// Text on top of the accent colour.
-    static var onAccent: NSColor { accent.brightnessForEye > 0.36 ? NSColor(white: 0.08, alpha: 1) : .white }
+    static var onAccent: NSColor { accent.brightnessForEye > 0.185 ? NSColor(white: 0.08, alpha: 1) : .white }
+
+    /// The accent colour for words on the chosen one of a few.
+    static func accentInk(_ view: NSView) -> NSColor {
+        view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? inkOnDark : inkOnLight
+    }
+    private static var inkOnDark = NSColor.white, inkOnLight = NSColor.black
+
+    /// Works out the accent colour for words: only as much lighter or darker as it takes to read them.
+    static func setInk(for style: UIThemeStyle) {
+        func readable(on spots: [NSColor], towards end: NSColor) -> NSColor {
+            for step in 0..<10 {
+                let colour = accent.blended(withFraction: CGFloat(step) / 10, of: end) ?? end
+                if spots.allSatisfy({ colour.contrast(with: $0) >= 4.6 }) { return colour }
+            }
+            return end
+        }
+        inkOnLight = readable(on: [.white], towards: .black)
+        NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
+            inkOnDark = readable(on: style.grounds.map { NSColor.chosen.over(.ink(0.085).over((style.boxFill ?? .clear).over($0))) }, towards: .white)
+        }
+    }
+
+    /// Headings and buttons are round and heavy, unless you chose other letters.
+    static func heading(_ size: CGFloat, _ weight: NSFont.Weight = .heavy) -> NSFont {
+        let font = NSFont.systemFont(ofSize: size, weight: weight), design = ui.letters == .standard ? .rounded : ui.letters.design
+        return font.fontDescriptor.withDesign(design).flatMap { NSFont(descriptor: $0, size: size) } ?? font
+    }
 
     static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
         let font = NSFont.systemFont(ofSize: size, weight: weight)
@@ -143,6 +181,19 @@ extension NSColor {
         guard let c = usingColorSpace(.sRGB) else { return 0.5 }
         func linear(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
         return 0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) + 0.0722 * linear(c.blueComponent)
+    }
+
+    /// How well these two can be told apart; 4.5 is enough for words.
+    func contrast(with other: NSColor) -> CGFloat {
+        let a = brightnessForEye, b = other.brightnessForEye
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    /// What you see when this colour, partly see-through, lies on top of another.
+    func over(_ under: NSColor) -> NSColor {
+        guard let a = usingColorSpace(.sRGB), let b = under.usingColorSpace(.sRGB) else { return under }
+        func mix(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x * a.alphaComponent + y * (1 - a.alphaComponent) }
+        return NSColor(srgbRed: mix(a.redComponent, b.redComponent), green: mix(a.greenComponent, b.greenComponent), blue: mix(a.blueComponent, b.blueComponent), alpha: 1)
     }
 
     /// The same colour, just light or dark enough to stand out from the window.

@@ -29,13 +29,16 @@ struct UIThemeStyle {
     /// Soft picture of the wallpaper behind the window.
     var picture: CGImage?
     var isDark = false
+    var sidebarFill = NSColor.clear
 
     private static func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor {
         NSColor(calibratedRed: r, green: g, blue: b, alpha: a)
     }
 
-    /// Every theme has a light and a dark version, so Systeem/Licht/Donker
-    /// works for all of them.
+    /// What can lie behind the controls. See-through: what is behind the window cannot be known, so the colour of the theme.
+    var grounds: [NSColor] { isTranslucent ? [windowBackground] : backgroundGradient ?? [windowBackground] }
+
+    /// Every theme has a light and a dark version, so Systeem/Licht/Donker works for all of them.
     static func style(for theme: UITheme, appearance: UIAppearance) -> UIThemeStyle {
         let dark: Bool
         switch appearance {
@@ -46,7 +49,7 @@ struct UIThemeStyle {
         var style = plain(theme, dark: dark)
         style.isDark = dark
         switch theme {
-        case .standard: style.accent = .controlAccentColor
+        case .standard: style.accent = FamilyColour.fixed(FamilyColour.blue, dark: dark)
         case .blur: style.accent = dark ? c(0.62, 0.80, 1.00) : c(0.16, 0.42, 0.80)
         case .frost: style.accent = dark ? c(0.52, 0.83, 1.00) : c(0.05, 0.40, 0.75)
         case .space: style.accent = dark ? c(0.82, 0.47, 0.96) : c(0.45, 0.22, 0.72)
@@ -87,6 +90,14 @@ struct UIThemeStyle {
         case UILook.wallpaper: if let colour = mood?.colour { style.accent = colour.visible(onDark: dark) }
         default: if let colour = NSColor(hex: look.accent) { style.accent = colour.visible(onDark: dark) }
         }
+        // Between light and dark neither white nor black letters stand out: a touch darker, and white does.
+        while style.accent.brightnessForEye > 0.18, style.accent.brightnessForEye < 0.22,
+              let darker = style.accent.usingColorSpace(.sRGB)?.blended(withFraction: 0.03, of: .black) { style.accent = darker }
+        if settings.uiTheme == .standard, look.background == .theme {
+            style.sidebarFill = FamilyColour.pair(light: FamilyColour.apps["velieko"]!, dark: FamilyColour.apps["velieko"]!).withAlphaComponent(dark ? 0.10 : 0.07)
+        } else if let fill = style.boxFill {
+            style.sidebarFill = fill.withAlphaComponent(fill.alphaComponent * 0.6)
+        }
         return style
     }
 
@@ -110,8 +121,9 @@ struct UIThemeStyle {
         switch theme {
         case .standard:
             return UIThemeStyle(
-                preferredAppearance: nil, windowBackground: dark ? c(0.110, 0.110, 0.128) : c(0.950, 0.953, 0.968), backgroundGradient: nil,
-                boxFill: dark ? c(1, 1, 1, 0.055) : c(1, 1, 1, 0.85), boxBorder: dark ? c(1, 1, 1, 0.085) : c(0, 0, 0, 0.07),
+                preferredAppearance: nil, windowBackground: dark ? c(0.082, 0.090, 0.129) : c(0.953, 0.961, 0.976), backgroundGradient: nil,
+                // Calm: soft areas without lines around them.
+                boxFill: dark ? c(1, 1, 1, 0.07) : c(1, 1, 1, 0.92), boxBorder: .clear,
                 swatch: [c(0.82, 0.82, 0.84), c(0.62, 0.62, 0.66), c(0.42, 0.42, 0.46)],
                 isTranslucent: false, documentTint: nil, showsSnow: false
             )
@@ -129,7 +141,7 @@ struct UIThemeStyle {
             )
         case .frost:
             return make(
-                dark ? [c(0.05, 0.13, 0.26), c(0.08, 0.20, 0.36), c(0.13, 0.29, 0.47)]
+                dark ? [c(0.05, 0.13, 0.26), c(0.08, 0.20, 0.36), c(0.10, 0.24, 0.40)]
                      : [c(0.68, 0.87, 1.00), c(0.52, 0.78, 0.97), c(0.74, 0.90, 1.00)],
                 box: dark ? c(0.07, 0.17, 0.31, 0.72) : c(1, 1, 1, 0.72),
                 border: c(0.50, 0.76, 0.96, dark ? 0.45 : 0.95),
@@ -138,7 +150,7 @@ struct UIThemeStyle {
         case .space:
             return make(
                 dark ? [c(0.02, 0.02, 0.08), c(0.05, 0.03, 0.16), c(0.09, 0.04, 0.22)]
-                     : [c(0.58, 0.50, 0.86), c(0.72, 0.60, 0.90), c(0.88, 0.72, 0.88)],
+                     : [c(0.79, 0.74, 0.96), c(0.85, 0.77, 0.96), c(0.94, 0.82, 0.94)],
                 box: dark ? c(0.09, 0.07, 0.24, 0.50) : c(1, 1, 1, 0.62),
                 border: dark ? c(0.55, 0.45, 0.95, 0.45) : c(1, 1, 1, 0.75),
                 swatch: [c(0.08, 0.06, 0.24), c(0.34, 0.14, 0.60), c(0.82, 0.36, 0.80)], stars: true
@@ -153,7 +165,7 @@ struct UIThemeStyle {
             )
         case .sunset:
             return make(
-                dark ? [c(0.13, 0.06, 0.20), c(0.34, 0.11, 0.26), c(0.52, 0.22, 0.20)]
+                dark ? [c(0.13, 0.06, 0.20), c(0.34, 0.11, 0.26), c(0.40, 0.16, 0.15)]
                      : [c(0.99, 0.82, 0.70), c(0.98, 0.72, 0.70), c(0.86, 0.70, 0.88)],
                 box: dark ? c(0.13, 0.05, 0.13, 0.58) : c(1, 1, 1, 0.64),
                 border: dark ? c(1, 0.66, 0.50, 0.34) : c(1, 1, 1, 0.8),

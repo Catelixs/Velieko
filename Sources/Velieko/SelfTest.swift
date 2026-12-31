@@ -48,7 +48,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("ownClock", testOwnClock), ("hints", testHints), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("videoFigures", videoFigures), ("movingBench", movingBench), ("moving", testMoving), ("videoFigure", testVideoFigure), ("energy", testEnergy), ("lessMotion", testLessMotion), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("ownClock", testOwnClock), ("hints", testHints), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("videoFigures", videoFigures), ("movingBench", movingBench), ("moving", testMoving), ("tour", tour), ("readable", testReadable), ("videoFigure", testVideoFigure), ("energy", testEnergy), ("lessMotion", testLessMotion), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("stress", testStress), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             WallpaperSettings.allShareForTest = ["match", "depth", "front"].contains(name)
@@ -210,7 +210,16 @@ final class SelfTest {
     private func slide(_ id: String, _ x: CGFloat) { click(control(id, NSSlider.self), x: x, id) }
     private func flip(_ id: String) { click(control(id, NSSwitch.self), id) }
     private func press(_ id: String) { click(control(id, NSButton.self), id) }
-    private func tab(_ index: Int) { click(control("tabs", NSSegmentedControl.self), x: (CGFloat(index) + 0.5) / 3, "tab \(index)") }
+    private func tab(_ index: Int) { press("tab\(index)") }
+    /// The settings and sliders you rarely need, shown or hidden again.
+    private func more(_ isOn: Bool) { if (control("addApp", NSButton.self) != nil) != isOn { press("more"); wait(0.3) } }
+    private func moreLook(_ isOn: Bool) { if (control("corners", NSSlider.self) != nil) != isOn { press("moreLook") } }
+    /// What stands behind the dots; the menu itself would hold the test up.
+    private func dots(_ title: String) {
+        guard let item = control("wallpaperMore", DotsButton.self)?.items.first(where: { $0.title == title }), let action = item.action else { return check(false, "dots: no \(title)") }
+        NSApp.sendAction(action, to: item.target, from: item)
+        wait()
+    }
 
     /// A menu blocks while it is open, so the choice is made directly.
     private func pick(_ id: String, _ index: Int) {
@@ -338,6 +347,7 @@ final class SelfTest {
         tab(0)
         guard let video = saved.playlist.first else { return }
         click(card(.video(video.id)), "video")
+        press("videoMore")
         wait(3) { self.control("start", NSSlider.self)?.isEnabled == true }
         slide("speed", 0.8)
         slide("start", 0.3)
@@ -348,6 +358,8 @@ final class SelfTest {
         check(saved.playlist[0] == video, "video options not applied yet")
         press("save")
         check(saved.playlist[0] == item, "video options saved")
+        press("fineBack")
+        check(control("speed", NSSlider.self) == nil && control("volume", NSSlider.self) != nil, "back from speed, start and end")
     }
 
     private func testRotation() {
@@ -536,8 +548,8 @@ final class SelfTest {
         check(at(.lock) == nil && !host.draft.onLock && at(.saver) == aurora, "lock screen off")
         check(host.hasChanges && !saved.onLock && !saved.useAsScreenSaver && saved.choice(at: main) == start.choice(at: main), "nothing applied yet")
         press("screen0")
-        press("everywhere")
-        check(Place.all.allSatisfy { at($0) == aurora } && control("everywhere", NSButton.self) == nil, "everywhere; then there is nothing left to ask")
+        dots(L("Use everywhere"))
+        check(Place.all.allSatisfy { at($0) == aurora } && control("wallpaperMore", DotsButton.self)?.items.contains { $0.title == L("Use everywhere") } == false, "everywhere; then there is nothing left to ask")
         check(Set(pictures().map { $0.map { ObjectIdentifier($0) } }).count == 1 && pictures()[0] != nil, "the same picture everywhere")
         press("cancel")
         check(!host.hasChanges && host.picked == saved.firstChoice && at(.saver) == nil, "cancel restores the places")
@@ -587,6 +599,7 @@ final class SelfTest {
         flip("liveLockScreen")
         check(saved.liveLockScreen == moving, "moving lock screen back as it was")
         check(control("screenSaverDelay", NSPopUpButton.self) != nil && control("screenSaverNow", NSButton.self) != nil, "screen saver options")
+        check(control("mute", NSSwitch.self) != nil && control("lowPower", NSPopUpButton.self) == nil, "the settings everybody meets come first")
         press("more")
         check(control("mute", NSSwitch.self) != nil && control("addApp", NSButton.self) != nil && control("qualityHeight", NSPopUpButton.self) != nil, "more options")
         press("more")
@@ -617,7 +630,7 @@ final class SelfTest {
         let file = URL(fileURLWithPath: video.path).lastPathComponent
         press("screen0")
         click(card(.video(video.id)), "video")
-        press("everywhere")
+        dots(L("Use everywhere"))
         host.change(refresh: true) { $0.set(nil, at: .lock); $0.set(nil, at: .saver) }
         press("save")
         expect([file, file], "one wallpaper on both screens")
@@ -636,7 +649,7 @@ final class SelfTest {
         press("rotationEveryScreen")
         flip("rotation")
         click(card(.video(video.id)), "video")
-        press("everywhere")
+        dots(L("Use everywhere"))
         press("save")
         expect([file, file], "one wallpaper again")
         press("screen1")
@@ -672,7 +685,7 @@ final class SelfTest {
         wait(2) { self.host.isEffectMovingForTest == !on }
         check(host.isEffectMovingForTest == !on, "less motion: snow in the window \(on ? "stands still" : "falls")")
         tab(2)
-        if control("more", NSButton.self)?.title == L("More options") { press("more") }
+        more(true)
         guard let menu = control("lessMotion", NSPopUpButton.self) else { return check(false, "less motion: no menu") }
         check(menu.numberOfItems == 2, "less motion: play or pause")
         pick("lessMotion", 1)
@@ -701,7 +714,7 @@ final class SelfTest {
         pause.refresh(force: true)
         check(pause.isSaving == PauseController.macIsHot && !pause.isPaused, "energy: only heat makes it lighter now")
         tab(2)
-        if control("more", NSButton.self)?.title == L("More options") { press("more") }
+        more(true)
         guard let menu = control("lowPower", NSPopUpButton.self) else { return check(false, "energy: no Low Power Mode menu") }
         check(menu.numberOfItems == Reaction.allCases.count, "energy: Low Power Mode has the battery choices")
         pick("lowPower", Reaction.allCases.firstIndex(of: .save)!)
@@ -995,7 +1008,7 @@ final class SelfTest {
         expectShown("on again", within: 12)
         // 10. Everywhere, then one place apart.
         press("screen0")
-        click(cards(2), "everywhere"); press("everywhere"); press("save")
+        click(cards(2), "everywhere"); dots(L("Use everywhere")); press("save")
         check(Place.all.allSatisfy { saved.choice(at: $0) == cards(2)?.choice }, "real: everywhere")
         expectShown("everywhere", within: 12)
         press("lockScreen")
@@ -1021,12 +1034,12 @@ final class SelfTest {
 
     /// Only the wallpaper on the desktop is heard, and nothing when it is hidden.
     /// With `SELFTEST_SHOTS=<folder>`: a picture of the window as it looks now, to check by eye.
-    private func shot(_ name: String) {
+    private func shot(_ name: String, of other: NSWindow? = nil) {
         guard let folder = ProcessInfo.processInfo.environment["SELFTEST_SHOTS"] else { return }
         wait(0.5)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        process.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", "\(folder)/\(name).png"]
+        process.arguments = ["-x", "-o", "-l", "\((other ?? window).windowNumber)", "\(folder)/\(name).png"]
         try? process.run()
         process.waitUntilExit()
     }
@@ -1510,9 +1523,9 @@ final class SelfTest {
             look()
             lookAtClock()
         }
-        tab(1); wait(0.3); look()
+        tab(1); moreLook(true); wait(0.3); look()
         tab(2); wait(0.3)
-        if control(Situation.battery.rawValue, NSPopUpButton.self) == nil { press("more"); wait(0.5) }
+        more(true)
         look()
         check(without.isEmpty && seen.count > 60, "hints: every control explains itself (\(seen.count), without: \(without.sorted().joined(separator: ", ")))")
         let dutch = Translations.all["nl"] ?? [:]
@@ -1817,6 +1830,7 @@ final class SelfTest {
             check(editor.noteForTest == nil, "the wait note goes away when the tools are ready (\(waiting ?? "-"))")
             editor.clickForTest(.brush, at: .zero)
         }
+        shot("editor", of: window.attachedSheet)
         // For a look at it: `FRONTLOOK=seconds`.
         if let seconds = ProcessInfo.processInfo.environment["FRONTLOOK"].flatMap(Double.init) {
             editor.paintForTest(from: CGPoint(x: 0.62, y: 0.55), to: CGPoint(x: 0.75, y: 0.62))
@@ -2192,6 +2206,89 @@ final class SelfTest {
         return writer.status == .completed ? url : nil
     }
 
+    /// Words can be read in every theme, light and dark, also with colours of your own.
+    private func testReadable() {
+        let before = saved
+        var bad: [String] = [], seen = 0
+        for theme in UITheme.allCases {
+            for dark in [false, true] {
+                for accent in [UILook.theme] + UILook.colours {
+                    host.changeLook { ($0.uiTheme, $0.uiAppearance, $0.uiLook) = (theme, dark ? .dark : .light, UILook()); $0.uiLook.accent = accent }
+                    let style = UIThemeStyle.style(for: saved, mood: nil)
+                    window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                        for back in style.grounds {
+                            let box = (style.boxFill ?? .clear).over(back), pill = NSColor.ink(0.085).over(box), chosen = NSColor.chosen.over(pill), side = style.sidebarFill.over(back)
+                            let ink = Look.accentInk(window.contentView!)
+                            for (name, words, under) in [("words", NSColor.labelColor, box), ("quiet", .quiet, box), ("quiet outside", .quiet, back), ("notice", .notice, back), ("pill", .labelColor, pill),
+                                                         ("main", Look.onAccent, Look.accent), ("chosen", ink, chosen), ("sidebar", .labelColor, NSColor.chosen.over(side))] {
+                                seen += 1
+                                let value = words.over(under).contrast(with: under)
+                                if value < 4.5 { bad.append("\(theme.rawValue) \(dark ? "dark" : "light") \(accent) \(name) \(String(format: "%.1f", value))") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        check(bad.isEmpty, "readable in every theme (\(seen) looked at, too weak: \(Set(bad).sorted().filter { !$0.contains("#") })")
+        VideoStore.shared.update { $0 = before }
+        host.lookChanged()
+    }
+
+    /// With `SELFTEST_SHOTS=<folder>`: every page, light and dark, large and small, to check by eye.
+    private func tour() {
+        guard ProcessInfo.processInfo.environment["SELFTEST_SHOTS"] != nil else { return }
+        let before = saved, size = window.contentLayoutRect.size
+        for (name, dark, theme) in [("light", false, UITheme.standard), ("dark", true, .standard), ("aurora", true, .aurora), ("sunset", false, .sunset)] {
+            host.changeLook { ($0.uiAppearance, $0.uiTheme) = (dark ? .dark : .light, theme) }
+            for (index, page) in ["wallpaper", "look", "settings"].enumerated() {
+                tab(index)
+                if index == 0, let video = saved.playlist.first { host.choose(video.id.uuidString) }
+                wait(1)
+                shot("\(name)-\(index + 1)-\(page)")
+                guard theme == .standard, !dark else { continue }
+                if index == 0 {
+                    press("videoMore"); wait(0.5); shot("\(name)-1-fine"); press("fineBack")
+                    host.changeClock(refresh: true) { $0.isOn = true }
+                    wait(1); shot("\(name)-1-clock")
+                    press("clockOptions"); wait(0.5); shot("\(name)-1-clock-style"); press("clockBack")
+                    press("lockScreen"); wait(0.5); shot("\(name)-1-lock"); press("screen0")
+                    host.cancel()
+                }
+                if index == 1 { moreLook(true); shot("\(name)-2-more"); moreLook(false) }
+                if index == 2 { more(true); shot("\(name)-3-more"); more(false) }
+            }
+        }
+        host.changeLook { ($0.uiAppearance, $0.uiTheme) = (.light, .standard) }
+        for (name, appearance) in [("light", UIAppearance.light), ("dark", .dark)] {
+            host.changeLook { $0.uiAppearance = appearance }
+            tab(0)
+            host.search()
+            host.searchSheet?.field.stringValue = "e"
+            (host.searchSheet?.field).map { host.searchSheet?.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: $0)) }
+            shot("\(name)-4-search", of: host.searchSheet?.window)
+            host.searchSheet?.window.contentView?.all(NSButton.self).first { $0.identifier?.rawValue == "searchDone" }?.performClick(nil)
+            wait(3) { self.window.attachedSheet == nil }
+            press("videoHelp")
+            shot("\(name)-4-help", of: VideoHelp.shown?.contentViewController?.view.window)
+            VideoHelp.shown?.close()
+            host.setTakesTurns(true)
+            shot("\(name)-4-turns")
+            host.cancel()
+        }
+        host.changeLook { ($0.uiAppearance, $0.uiLook.letters, $0.uiLook.pictures) = (.light, .serif, 240) }
+        shot("own-1")
+        host.changeLook { $0.uiLook = UILook() }
+        window.setContentSize(window.contentMinSize)
+        wait(0.5)
+        for index in 0..<3 { tab(index); wait(0.6); shot("small-\(index + 1)") }
+        window.setContentSize(size)
+        VideoStore.shared.update { $0 = before }
+        host.lookChanged()
+        host.reloadFromStore()
+        tab(0)
+    }
+
     /// The clock behind a figure that walks: asked for, cancelled, worked out, played and forgotten.
     private func testMoving() {
         guard #available(macOS 14, *) else { return }
@@ -2265,10 +2362,11 @@ final class SelfTest {
         var moved: [String] = []
         for _ in 0..<8 {
             (desktop as? VideoWallpaperView)?.setPaused(true)
-            wait(0.35)
+            wait(0.55)
             let still = (desktop as? VideoWallpaperView)?.movingForTest
             wait(0.15)
-            if still == nil || still?.shown != (desktop as? VideoWallpaperView)?.movingForTest?.shown || still?.shown != still?.wanted { moved.append(still.map { "\($0)" } ?? "-") }
+            let state = (desktop as? VideoWallpaperView)?.diagnosticState()["playback"] as? String ?? "-", later = (desktop as? VideoWallpaperView)?.movingForTest
+            if still == nil || still?.shown != later?.shown || still?.shown != still?.wanted { moved.append("\(still.map { "\($0)" } ?? "-") then \(later.map { "\($0)" } ?? "-") \(state)") }
             (desktop as? VideoWallpaperView)?.setPaused(false)
             wait(0.23)
         }
@@ -2634,7 +2732,7 @@ final class SelfTest {
 
     private func testAppRules() {
         tab(2)
-        if control("more", NSButton.self)?.title == L("More options") { press("more") } // the search can leave it open
+        more(true) // the search can leave it open
         window.contentView?.all(AppRulesView.self).first?.add("com.apple.finder", "Finder")
         wait()
         check(saved.appRules == [AppRule(app: "com.apple.finder", name: "Finder")], "rule added")
@@ -2695,7 +2793,7 @@ final class SelfTest {
         tab(2)
         check(control("coffeeButton", NSView.self) != nil, "coffee button under About")
         testUpdateButton()
-        if control("more", NSButton.self)?.title == L("More options") { press("more") }
+        more(true)
         for situation in Situation.allCases {
             let before = saved[situation]
             for (index, reaction) in situation.choices.enumerated() {
@@ -2775,6 +2873,7 @@ final class SelfTest {
         check(look.accent == "#123456" && control("accentOwn", SwatchButton.self)?.value == "#123456", "colour of your own: \(look.accent)")
         check(Look.accent.brightnessForEye >= 0.15 || window.effectiveAppearance.name != .darkAqua, "a dark colour stays visible")
         NSColorPanel.shared.orderOut(nil)
+        moreLook(true)
         slide("corners", 0.98)
         check(look.corners > 20 && window.contentView?.all(NSBox.self).first { $0.identifier == Form.sectionID }?.cornerRadius == CGFloat(look.corners), "corners")
         slide("panels", 0.05)
@@ -2795,7 +2894,8 @@ final class SelfTest {
         wait(0.6)
         check(written() == look, "look is written")
         tab(0)
-        check((card(.add)?.frame.width ?? 0) >= 220 && card(.add)?.isHiddenOrHasHiddenAncestor == false, "large pictures")
+        let first = card(.video(saved.playlist[0].id))
+        check((first?.frame.width ?? 0) >= 220 && first?.isHiddenOrHasHiddenAncestor == false, "large pictures")
         press("lockScreen")
         press("screen0")
         tab(1)
@@ -2859,8 +2959,8 @@ final class SelfTest {
         tab(2)
         for (index, title) in [(1, "Instellingen"), (0, "Settings"), (2, AppLanguage.system.code == "nl" ? "Instellingen" : "Settings"), (0, "Settings")] {
             pick("language", index)
-            wait(1) { self.control("tabs", NSSegmentedControl.self)?.label(forSegment: 2) == title }
-            check(control("tabs", NSSegmentedControl.self)?.label(forSegment: 2) == title, "language \(index): \(title)")
+            wait(1) { self.control("tab2", NSButton.self)?.title == title }
+            check(control("tab2", NSButton.self)?.title == title, "language \(index): \(title)")
             check(WallpaperTab.times(0.75) == (title == "Settings" ? "0.75×" : "0,75×"), "language \(index): numbers as in that language")
         }
         check(host.draft.templateID == other && host.hasChanges, "unsaved choice survives a language change")
@@ -3265,7 +3365,7 @@ final class SelfTest {
         func rename(_ text: String, _ button: String, menu: Bool) {
             if menu, let item = card(.video(item.id))?.menu(for: NSEvent())?.items.first(where: { $0.title == L("Rename…") }) {
                 NSApp.sendAction(item.action!, to: item.target, from: item)
-            } else { press("rename") }
+            } else { dots(L("Rename…")) }
             wait(2) { self.window.attachedSheet != nil }
             let field = window.attachedSheet?.contentView?.all(NSTextField.self).first { $0.identifier?.rawValue == "newName" }
             check(field?.currentEditor() != nil, "rename: the field can be typed in right away")
@@ -3625,7 +3725,7 @@ final class SelfTest {
                 }
             }),
             ("clock", { if let control = self.control("clock", NSSwitch.self) { control.state = control.state == .on ? .off : .on; use(control) } }),
-            ("tab", { if let tabs = self.control("tabs", NSSegmentedControl.self) { tabs.selectedSegment = random(3) == 0 ? random(3) : 0; use(tabs) } }),
+            ("tab", { if let button = self.control("tab\(random(3) == 0 ? random(3) : 0)", NSButton.self) { use(button) } }),
             ("save", { self.host.save() }),
             ("cancel", { self.host.cancel() }),
             ("next", { menu("nextVideoAction") }),

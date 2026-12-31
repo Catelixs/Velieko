@@ -301,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     control.selectedSegment = part
                     control.sendAction(control.action, to: control.target)
                 } else {
-                    all?.all(NSButton.self).first { $0.identifier?.rawValue == String(wish[0]) }?.performClick(nil)
+                    all?.all(NSButton.self).first { $0.identifier?.rawValue == String(wish[0]) && !$0.isHiddenOrHasHiddenAncestor }?.performClick(nil)
                 }
             }
         }

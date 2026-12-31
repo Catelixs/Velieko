@@ -42,7 +42,7 @@ Vier ervan volgen je klok, van zonsopkomst tot sterrennacht. Of laat je eigen vi
 <summary><b>Alles wat het kan</b></summary>
 
 - **Eerst zien, dan bewaren**: kies de plek (bureaublad, lockscreen of screensaver), klik op een wallpaper en klik op **Bewaar**. Daarvoor verandert er niets.
-- **Eigen video's** als wallpaper: sleep ze in het venster en stel per video het volume, de snelheid, het begin en het einde in. Weghalen doe je met het prullenbakje op het plaatje. Nog geen video? **Hoe kom ik aan een video?** wijst je de weg naar sites met gratis video's.
+- **Eigen video's** als wallpaper: sleep ze in het venster en stel per video het volume, de snelheid, het begin en het einde in (die laatste drie onder **Meer**). Weghalen doe je met het prullenbakje op het plaatje. Nog geen video? **Hoe kom ik aan een video?** wijst je de weg naar sites met gratis video's.
 - **GIF's**: een bewegende GIF wordt een vloeiende video die rondgaat. Past hij niet bij je scherm, dan zie je hem heel, op een vervaagde kopie van zichzelf.
 - **Eigen foto's** met sneeuw, regen, lichtstralen, zwevend stof, mist of fonkelende sterren.
 - **Het stuk dat jij wilt zien**: sleep een video of foto in het voorbeeld en zoom in. Elk scherm, het lockscreen en de screensaver onthouden hun eigen stand.
@@ -58,7 +58,7 @@ Vier ervan volgen je klok, van zonsopkomst tot sterrennacht. Of laat je eigen vi
 - **Kwaliteit of batterij**: kies Batterij, Gebalanceerd of Kwaliteit, of stel zelf de scherpte en het aantal beelden per seconde in. Wordt je Mac warm, dan speelt Velieko vanzelf lichter.
 - **Jouw regels**: dempen of pauzeren als je een andere app gebruikt, een andere app geluid maakt, een app het scherm vult, je op batterij werkt of in de energiebesparingsstand, het scherm vergrendeld is of je weg bent. Je kunt ook een regel maken voor één bepaalde app, zoals een game.
 - **Een eigen uiterlijk**: negen thema's, je eigen kleuren (of die van je wallpaper), ronde of rechte hoeken, letters en effecten. Of klik op **Verras me**.
-- **Delen** met een code, link of bestand.
+- **Delen** met een code, link of bestand: de **…** naast de wallpaper.
 - **Staat in de menubalk**, niet in het Dock. Je kunt daar meteen een andere wallpaper kiezen. Liever geen icoon? Zet het uit bij Instellingen; open Velieko nog een keer om het venster terug te krijgen.
 - **Zoeken** met ⌘F: wallpapers en instellingen.
 - **Bijwerken met één klik**, vanuit de menubalk of bij Instellingen.

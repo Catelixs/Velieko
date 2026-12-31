@@ -153,10 +153,10 @@ final class FrontEditor: NSObject, NSWindowDelegate {
     private let tool = NSSegmentedControl()
     private var sizeRow = NSStackView(), wandRow = NSStackView(), objectRow = NSStackView(), hairRow = NSStackView()
     private let showColour = AccentSwitch()
-    private let undo = NSButton()
-    private let automatic = NSButton()
-    private let zoomOut = NSButton(), zoomIn = NSButton(), zoomWhole = NSButton()
-    private let save = NSButton()
+    private let undo = PillButton(frame: .zero)
+    private let automatic = PillButton(frame: .zero)
+    private let zoomOut = PillButton(frame: .zero), zoomIn = PillButton(frame: .zero), zoomWhole = PillButton(frame: .zero)
+    private let save = PillButton(frame: .zero)
     private let status = Form.note("")
 
     /// Opens on top of `window`. `done` runs after the change is saved.
@@ -190,7 +190,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
     // MARK: - Window
 
     private func build() {
-        let title = Form.text(L("What stands in front?"), size: 16, weight: .semibold)
+        let title = Form.heading(L("What stands in front?"), 17)
         let hint = Form.note(isVideo
             ? L("The coloured part stands in front of the clock. Paint to add to it, erase where you want to see the clock. In a video this only works when the camera stands still.")
             : L("The coloured part stands in front of the clock. Paint to add to it, erase where you want to see the clock."))
@@ -263,14 +263,12 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         colourRow.spacing = 6
 
         undo.title = L("Undo")
-        undo.bezelStyle = .rounded
         undo.keyEquivalent = "z"
         undo.keyEquivalentModifierMask = .command
         undo.onUse("frontUndo") { [weak self] _ in self?.canvas.undo() }
         automatic.title = L("Analyse")
         automatic.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: nil)
         automatic.imagePosition = .imageLeading
-        automatic.bezelStyle = .rounded
         automatic.toolTip = L("Let Velieko look again at what stands in front. Your own painting goes away; Undo brings it back.")
         automatic.onUse("frontAutomatic") { [weak self] _ in self?.canvas.startOver() }
 
@@ -278,7 +276,6 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         for (button, id, symbol, label, key) in [(zoomOut, "frontZoomOut", "minus.magnifyingglass", L("Zoom out"), "-"),
                                                  (zoomIn, "frontZoomIn", "plus.magnifyingglass", L("Zoom in"), "=")] {
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-            button.bezelStyle = .rounded
             button.setAccessibilityLabel(label)
             button.toolTip = label + " (⌘" + (key == "=" ? "+" : key) + "). " + L("Pinch on the trackpad or use the mouse wheel too.")
             button.keyEquivalent = key
@@ -286,7 +283,6 @@ final class FrontEditor: NSObject, NSWindowDelegate {
             let factor: CGFloat = key == "=" ? 1.5 : 1 / 1.5
             button.onUse(id) { [weak self] _ in guard let self else { return }; self.canvas.setZoom(self.canvas.zoom * factor) }
         }
-        zoomWhole.bezelStyle = .rounded
         zoomWhole.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         zoomWhole.toolTip = L("Whole picture") + " (⌘0)"
         zoomWhole.setAccessibilityLabel(L("Whole picture"))
@@ -306,7 +302,8 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         let cancel = Form.button("frontCancel", L("Cancel")) { [weak self] _ in self?.close(saving: false) }
         cancel.keyEquivalent = "\u{1b}"
         save.title = L("Done")
-        save.bezelStyle = .rounded
+        save.isMain = true
+        [undo, automatic, save].forEach { $0.font = Look.heading(13, .semibold) }
         save.keyEquivalent = "\r"
         save.onUse("frontDone") { [weak self] _ in self?.close(saving: true) }
         save.isEnabled = false
@@ -321,6 +318,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         column.pin(to: holder, inset: 20)
         column.widthAnchor.constraint(equalToConstant: 720).isActive = true
         sheet.contentView = holder
+        Form.tint(sheet)
         holder.layoutSubtreeIfNeeded()
         sheet.setContentSize(holder.fittingSize)
         sheet.delegate = self
@@ -348,7 +346,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         let state = !canvas.isReady ? L("Looking what is in front…")
             : canvas.isAutomatic ? (canvas.foundNothing ? L("Velieko found nothing in front: paint it yourself.") : L("This is what Velieko found."))
             : L("Your own foreground.")
-        status.textColor = .secondaryLabelColor
+        status.textColor = .quiet
         status.stringValue = canvas.note ?? (canvas.isReady && canvas.hasEdges ? state + " " + L("The darker edges do not fit on your screen.") : state)
     }
 

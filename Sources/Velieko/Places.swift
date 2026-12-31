@@ -106,43 +106,52 @@ extension WallpaperSettings {
     }
 }
 
-/// The name below the picture.
-private final class PlaceButtonCell: NSButtonCell {
-    override func titleRect(forBounds rect: NSRect) -> NSRect { NSRect(x: rect.minX + 4, y: rect.maxY - 18, width: rect.width - 8, height: 15) }
+/// The places next to each other on one soft bar.
+final class PlaceBar: NSStackView, LookFollower {
+    convenience init(_ buttons: [PlaceButton]) {
+        self.init(views: buttons)
+        distribution = .fillEqually
+        spacing = 0
+        edgeInsets = NSEdgeInsets(top: 3, left: 3, bottom: 3, right: 3)
+        wantsLayer = true
+        refreshAppearance()
+    }
+
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refreshAppearance() }
+
+    func refreshAppearance() {
+        layer?.cornerRadius = min(Look.corner(0.72), 16)
+        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = NSColor.ink(0.085).cgColor }
+    }
 }
 
-/// One place with a picture of what it shows. Click it to pick a wallpaper for
-/// that place; the picture changes along with your choice.
-final class PlaceButton: NSButton {
+/// One place with a small picture of what it shows; no picture means nothing from Velieko. Click it to pick a
+/// wallpaper for that place; the picture changes along with your choice.
+final class PlaceButton: NSButton, LookFollower {
+    private static let small = NSSize(width: 26, height: 17)
     private let picture = NSView()
-    private let empty: NSTextField
+    private let isEmpty: Bool
 
     /// `isEmpty`: nothing from Velieko is shown there.
     init(_ place: Place, id: String, isOn: Bool, isEmpty: Bool, _ choose: @escaping () -> Void) {
-        empty = Form.text(L("Off"), size: 11, secondary: true)
+        self.isEmpty = isEmpty
         super.init(frame: .zero)
         title = place.label
-        toolTip = L("%@: click to see and change what is shown there.", place.label)
-        alignment = .center
-        imagePosition = .noImage
-        font = Look.font(11, .medium)
+        toolTip = (isEmpty ? place.label + ": " + L("Off") + "\n" : "") + L("%@: click to see and change what is shown there.", place.label)
         setButtonType(.pushOnPushOff)
         isBordered = false
         (cell as? NSButtonCell)?.showsStateBy = []
         (cell as? NSButtonCell)?.highlightsBy = []
-        cell?.lineBreakMode = .byTruncatingTail
         wantsLayer = true
         picture.wantsLayer = true
         picture.layer?.masksToBounds = true
         picture.layer?.contentsGravity = .resizeAspectFill
         addSubview(picture)
-        empty.alignment = .center
-        empty.isHidden = !isEmpty
-        addSubview(empty)
         state = isOn ? .on : .off
         setAccessibilityValue(isEmpty ? L("Off") : "")
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        heightAnchor.constraint(equalToConstant: 60).isActive = true
+        setContentHuggingPriority(.defaultLow, for: .horizontal)
+        heightAnchor.constraint(equalToConstant: 27).isActive = true
         onUse(id) { [weak self] control in
             (control as! NSButton).state = .on
             self?.refreshAppearance()
@@ -156,14 +165,37 @@ final class PlaceButton: NSButton {
     func setPicture(_ image: CGImage?) { picture.layer?.contents = image }
     var shownPicture: CGImage? { picture.layer?.contents.map { $0 as! CGImage } }
 
-    override func layout() {
-        super.layout()
-        // A button's own coordinates start at the top.
-        picture.frame = NSRect(x: 4, y: 4, width: bounds.width - 8, height: bounds.height - 25)
-        empty.frame = NSRect(x: 4, y: picture.frame.midY - 8, width: bounds.width - 8, height: 16)
+    private var words: NSAttributedString {
+        let line = NSMutableParagraphStyle()
+        line.lineBreakMode = .byTruncatingTail
+        let colour = state == .on ? Look.accentInk(self) : isEmpty ? NSColor.quiet : .labelColor
+        return NSAttributedString(string: title, attributes: [.font: Look.heading(12, .semibold), .foregroundColor: colour, .paragraphStyle: line])
     }
 
-    override class var cellClass: AnyClass? { get { PlaceButtonCell.self } set {} }
+    /// The picture steps aside when there is no room for the whole name.
+    private var parts: (picture: NSRect, words: NSRect) {
+        let size = words.size(), wide = ceil(size.width) + 1, gap: CGFloat = 6, room = bounds.width - 10
+        let hasPicture = !isEmpty && Self.small.width + gap + wide <= room
+        let whole = min(wide + (hasPicture ? Self.small.width + gap : 0), room), x = (bounds.width - whole) / 2
+        let first = NSRect(x: x, y: (bounds.height - Self.small.height) / 2, width: hasPicture ? Self.small.width : 0, height: Self.small.height)
+        return (first, NSRect(x: hasPicture ? first.maxX + gap : x, y: (bounds.height - ceil(size.height)) / 2, width: hasPicture ? wide : whole, height: ceil(size.height)))
+    }
+
+    override func layout() {
+        super.layout()
+        picture.frame = parts.picture
+        picture.isHidden = picture.frame.width == 0
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if state == .on {
+            NSColor.chosen.setFill()
+            let round = min(max(Look.corner(0.72) - 3, 0), bounds.height / 2)
+            NSBezierPath(roundedRect: bounds, xRadius: round, yRadius: round).fill()
+        }
+        words.draw(in: parts.words)
+    }
+
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
     override var mouseDownCanMoveWindow: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
@@ -174,13 +206,8 @@ final class PlaceButton: NSButton {
     }
 
     func refreshAppearance() {
-        layer?.cornerRadius = max(4, Look.corner(0.65))
-        picture.layer?.cornerRadius = max(2, Look.corner(0.65) - 3)
-        let on = state == .on
-        contentTintColor = on ? Look.onAccent : .secondaryLabelColor
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            picture.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.07).cgColor
-            layer?.backgroundColor = (on ? Look.accent : NSColor.labelColor.withAlphaComponent(0.08)).cgColor
-        }
+        picture.layer?.cornerRadius = min(4, Look.corner(0.3))
+        effectiveAppearance.performAsCurrentDrawingAppearance { picture.layer?.backgroundColor = NSColor.ink(0.1).cgColor }
+        needsDisplay = true
     }
 }

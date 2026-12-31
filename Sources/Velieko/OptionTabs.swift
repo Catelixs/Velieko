@@ -37,32 +37,23 @@ final class SettingsTab: NSView {
         shown = key
         // Where you were, also after something was added in the middle.
         let old = subviews.first as? NSScrollView
-        var sections = [
-            Form.section(L("General"), generalRows(s)),
-            Form.section(L("Lock screen and screen saver"), systemRows(s)),
-            Form.section(L("Quality"), qualityRows(s))
-        ]
-        if showsMore {
-            sections += [
-                Form.section(L("Sound and pausing"), reactionRows(s)),
-                Form.section(L("Motion"), motionRows(s)),
-                Form.section(L("Rules for an app"), [AppRulesView(host: host)]),
-                Form.section(L("Shortcuts"), named("shortcuts", [
-                    (L("Pause or resume"), HotKeyCenter.pauseShortcut), (L("Next video"), HotKeyCenter.nextShortcut),
-                    (L("Previous video"), HotKeyCenter.previousShortcut)
-                ].map { Form.row($0.0, Form.text($0.1, secondary: true)) }))
-            ]
-        }
-        let more = Form.button("more", showsMore ? L("Fewer options") : L("More options")) { [weak self] _ in
+        let left = [Form.section(L("General"), generalRows(s)), Form.section(L("Lock screen and screen saver"), systemRows(s))]
+        let right = [Form.section(L("Sound and pausing"), reactionRows(s)), Form.section(L("Quality"), qualityRows(s))]
+        let moreLeft = showsMore ? [
+            Form.section(L("Rules for an app"), [AppRulesView(host: host)]),
+            Form.section(L("Shortcuts"), named("shortcuts", [
+                (L("Pause or resume"), HotKeyCenter.pauseShortcut), (L("Next video"), HotKeyCenter.nextShortcut),
+                (L("Previous video"), HotKeyCenter.previousShortcut)
+            ].map { Form.row($0.0, Form.text($0.1, secondary: true)) }))
+        ] : []
+        let moreRight = showsMore ? [Form.section(L("Motion"), motionRows(s))] : []
+        let more = Form.button("more", showsMore ? L("Fewer options") : L("More: motion, rules for an app, shortcuts")) { [weak self] _ in
             self?.showsMore.toggle()
             DispatchQueue.main.async { self?.refresh() }
         }
-        let middle = NSStackView()
-        middle.orientation = .vertical // centres what is in it
-        middle.addArrangedSubview(more)
-        sections.append(middle)
-        sections.append(Form.section(L("About Velieko"), aboutRows()))
-        let page = Form.page(sections)
+        let about = Form.panel(Form.column(aboutRows(), spacing: 8))
+        let page = Form.page([Form.columns(Form.column(left + moreLeft, spacing: 20), Form.column(right + moreRight, spacing: 20)),
+                              Form.row([more, Form.spacer()]), about])
         if let old {
             let position = old.contentView.bounds.origin
             old.removeFromSuperview()
@@ -100,15 +91,16 @@ final class SettingsTab: NSView {
 
     private func qualityRows(_ s: WallpaperSettings) -> [NSView] {
         let profiles = Quality.Profile.allCases
-        let profile = NSSegmentedControl(labels: profiles.map(\.label), trackingMode: .selectOne, target: nil, action: nil)
+        let profile = SegmentBar(profiles.map(\.label))
+        profile.setAccessibilityLabel(L("Profile"))
         profile.selectedSegment = s.quality.profile.flatMap(profiles.firstIndex) ?? -1
         profile.onUse("profile") { [weak self] control in
             self?.apply(rebuild: true) { $0.quality = profiles[(control as! NSSegmentedControl).selectedSegment].quality }
         }
         let note = Form.note(L("Battery uses the least, Quality looks the sharpest. For a heavy video, Velieko makes a lighter copy once; your own video is not changed. When your Mac gets hot, Velieko plays lighter by itself."))
-        guard showsMore else { return [Form.row(L("Profile"), profile), note] }
+        guard showsMore else { return [profile, note] }
         return [
-            Form.row(L("Profile"), profile),
+            profile,
             Form.menu("qualityHeight", L("Sharpness"), Quality.heights.map { $0 == 0 ? L("Original") : "\($0)p" },
                       selected: Quality.heights.firstIndex(of: s.quality.height) ?? 0) { [weak self] index in
                 self?.apply(rebuild: true) { $0.quality.height = Quality.heights[index] }
@@ -122,7 +114,12 @@ final class SettingsTab: NSView {
     }
 
     private func reactionRows(_ s: WallpaperSettings) -> [NSView] {
-        Situation.allCases.filter { $0 != .lessMotion && ($0 != .otherSound || OtherSound.isSupported) }.map { reactionRow($0, s) }
+        // First the ones everybody meets; the others under More.
+        let usual: [Situation] = [.otherApp, .fullScreen, .battery, .locked]
+        let shown = showsMore ? Situation.allCases.filter { $0 != .lessMotion && ($0 != .otherSound || OtherSound.isSupported) } : usual
+        return [Form.toggle("mute", L("Mute all wallpapers"), s.muted) { [weak self] control in
+            self?.apply { $0.muted = control.state == .on }
+        }] + shown.map { reactionRow($0, s) }
     }
 
     private func reactionRow(_ situation: Situation, _ s: WallpaperSettings) -> NSView {
@@ -154,13 +151,15 @@ final class SettingsTab: NSView {
 
     /// The version, and the family's coffee button: always there, never pushy.
     private func aboutRows() -> [NSView] {
-        let coffee = NSHostingView(rootView: CoffeeButton(dutch: store.settings.language.code == "nl"))
+        let coffee = NSHostingView(rootView: CoffeeButton(dutch: store.settings.language.code == "nl").familyLook(FamilyLook(headings: Look.ui.letters.swiftUI)))
         coffee.identifier = NSUserInterfaceItemIdentifier("coffeeButton")
         coffee.setContentHuggingPriority(.required, for: .horizontal)
+        coffee.setContentCompressionResistancePriority(.required, for: .horizontal)
+        // Also here: without the icon in the menu bar there is no menu to quit from.
+        let quit = Form.button("quit", L("Quit Velieko")) { _ in NSApp.terminate(nil) }
         updateRow.refresh()
-        return [Form.row(L("Version %@", AppInfo.version), coffee), updateRow, OfflineBar(.updates),
-                // Also here: without the icon in the menu bar there is no menu to quit from.
-                Form.row(L("Closing this window keeps your wallpaper playing"), Form.button("quit", L("Quit Velieko")) { _ in NSApp.terminate(nil) })]
+        updateRow.show([coffee, quit])
+        return [updateRow, OfflineBar(.updates), Form.note(L("Closing this window keeps your wallpaper playing"))]
     }
 
     private func generalRows(_ s: WallpaperSettings) -> [NSView] {
@@ -187,9 +186,6 @@ final class SettingsTab: NSView {
             Form.note(L("Without it, open Velieko again to get to this window.")),
             Form.toggle("updates", L("Tell me about new versions"), s.checkForUpdates) { [weak self] control in
                 self?.apply { $0.checkForUpdates = control.state == .on }
-            },
-            Form.toggle("mute", L("Mute all wallpapers"), s.muted) { [weak self] control in
-                self?.apply { $0.muted = control.state == .on }
             }
         ]
     }
@@ -199,7 +195,8 @@ final class SettingsTab: NSView {
 /// around it does not have to be made again.
 final class UpdateRow: NSStackView {
     var onPress: () -> Void = {}
-    private let label = Form.text(""), note = Form.note("")
+    private let name = Form.heading("", 15), label = Form.text("", size: 12, secondary: true), note = Form.note("")
+    private let row = Form.row([])
     private lazy var button = Form.button("update", "") { [weak self] _ in self?.onPress() }
     private var watches: [AnyCancellable] = []
 
@@ -209,7 +206,9 @@ final class UpdateRow: NSStackView {
         alignment = .leading
         spacing = 4
         label.identifier = NSUserInterfaceItemIdentifier("updateState")
-        let row = Form.row([label, Form.spacer(), button])
+        label.setContentCompressionResistancePriority(.init(480), for: .horizontal)
+        let words = Form.column([name, label], spacing: 1)
+        [words, Form.spacer(), button].forEach(row.addArrangedSubview)
         [row, note].forEach {
             addArrangedSubview($0)
             $0.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
@@ -223,7 +222,15 @@ final class UpdateRow: NSStackView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// The buttons after the one for updates.
+    func show(_ others: [NSView]) {
+        row.arrangedSubviews.dropFirst(3).forEach { $0.removeFromSuperview() }
+        others.forEach(row.addArrangedSubview)
+    }
+
     func refresh() {
+        name.stringValue = AppInfo.name + " " + AppInfo.version
+        name.font = Look.heading(15)
         let state: String, title: String
         var detail = "", isNew = false, isBusy = false
         switch Updater.state {
@@ -242,9 +249,10 @@ final class UpdateRow: NSStackView {
         case .installing: (state, title, isNew, isBusy) = (L("Downloading the new version…"), L("Update now"), true, true)
         }
         label.stringValue = state
-        label.font = Look.font(13, isNew ? .semibold : .regular)
+        label.font = Look.font(12, isNew ? .semibold : .regular)
         button.title = title
-        button.font = Look.font(13)
+        button.font = Look.heading(13, .semibold)
+        (button as? PillButton)?.isMain = isNew
         button.isEnabled = !isBusy && NuvikoOnline.shared.isOnline
         note.stringValue = detail
         note.font = Look.font(11)

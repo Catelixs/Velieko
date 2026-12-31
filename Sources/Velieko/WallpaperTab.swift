@@ -8,7 +8,7 @@ final class WallpaperTab: NSView {
     let preview = WallpaperPreviewView()
     private let gallery = GalleryView()
     private let options = NSView()
-    private let listenButton = NSButton()
+    private let listenButton = RoundButton()
     private let fitBar = FitBar()
     private var shownLibrary: [String]?
     private var shownOptions: String?
@@ -33,6 +33,9 @@ final class WallpaperTab: NSView {
     }()
     /// The panel shows the options of the clock instead of those of the wallpaper.
     private var showsClock = false
+    /// Speed, start and end of a video: rarely needed, so on a page of their own.
+    private var showsFine = false
+    private static let fineIDs: Set<String> = ["speed", "start", "end"]
     var clockPage = ClockPage.style
     /// The controls for the places, while that page is open.
     var placeRows: [ClockPlaceRow] = []
@@ -84,11 +87,11 @@ final class WallpaperTab: NSView {
         [preview, panel, gallery, listenButton, fitBar].forEach(addSubview)
         NSLayoutConstraint.activate([
             preview.topAnchor.constraint(equalTo: topAnchor),
-            preview.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            preview.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
             panel.topAnchor.constraint(equalTo: preview.topAnchor),
             panel.bottomAnchor.constraint(equalTo: preview.bottomAnchor),
             panel.leadingAnchor.constraint(equalTo: preview.trailingAnchor, constant: 16),
-            panel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
+            panel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
             gallery.topAnchor.constraint(equalTo: preview.bottomAnchor, constant: 16),
             gallery.leadingAnchor.constraint(equalTo: leadingAnchor),
             gallery.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -120,7 +123,7 @@ final class WallpaperTab: NSView {
         let widest: CGFloat = 16.0 / 9, value = min(max(screenShape, 1.5), widest)
         guard value != shape?.value else { return }
         NSLayoutConstraint.deactivate(shape?.limits ?? [])
-        let share = preview.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.54 * value / widest)
+        let share = preview.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.565 * value / widest)
         share.priority = .init(490)
         let limits = [share, preview.widthAnchor.constraint(equalTo: preview.heightAnchor, multiplier: value)]
         NSLayoutConstraint.activate(limits)
@@ -143,7 +146,7 @@ final class WallpaperTab: NSView {
             shownHeader = headerKey
             fillHeader(draft)
         }
-        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(host.clock)|\(draft.hasOwnClock(host.picked))|\(showsClock)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")|\(FrontEdits.version)|\(MovingFrontJob.shared.version)|\(draft.rotationEnabled && draft.rotationByDayPart)|\(draft.rotationEnabled && draft.rotationAtTimes)|\(draft.skipped.count)"
+        let key = "\(host.picked)|\(host.pickedVideo.map { "\($0)" } ?? "")|\(host.place.label)|\(host.isPlaceOn)|\(Place.all.map { "\($0)=\(draft.choice(at: $0) ?? "")" })|\(VideoStore.shared.settings.liveLockScreen)|\(host.clock)|\(draft.hasOwnClock(host.picked))|\(showsClock)|\(showsFine)|\(clockPage)|\(isMatching)|\(match.map { "\($0.wallpaper)\($0.index)" } ?? "")|\(FrontEdits.version)|\(MovingFrontJob.shared.version)|\(draft.rotationEnabled && draft.rotationByDayPart)|\(draft.rotationEnabled && draft.rotationAtTimes)|\(draft.skipped.count)"
         if key != shownOptions {
             shownOptions = key
             buildOptions()
@@ -226,9 +229,11 @@ final class WallpaperTab: NSView {
             card.onTurns = { [weak self] in self?.host.setTakesTurns(item, $0) }
             return card
         }
-        let add = WallpaperCardView(.add, title: L("Add video or photo"))
-        add.onClick = { [weak self] in self?.host.showAddMenu(from: $0) }
-        videos.append(add)
+        if videos.isEmpty { // later there is a button above them
+            let add = WallpaperCardView(.add, title: L("Add video or photo"))
+            add.onClick = { [weak self] in self?.host.showAddMenu(from: $0) }
+            videos.append(add)
+        }
         let templates = WallpaperTemplates.all.map { template -> WallpaperCardView in
             let card = WallpaperCardView(.template(template.id), title: template.title)
             Self.loadPicture(of: WallpaperSettings.Choice.template(template.id), draft) { [weak card] in card?.setPicture($0) }
@@ -240,7 +245,7 @@ final class WallpaperTab: NSView {
             }
             return card
         }
-        gallery.show([(header, videos), (Form.row([Form.text(L("Built-in wallpapers"), weight: .semibold), Form.spacer()]), templates)])
+        gallery.show([(header, videos), (Form.row([Form.heading(L("Built-in wallpapers"), 15), Form.spacer()]), templates)])
     }
 
     /// What a right click on one of your own videos or photos offers.
@@ -294,10 +299,16 @@ final class WallpaperTab: NSView {
     /// place, so the switch keeps sliding while the rest appears.
     private func fillHeader(_ draft: WallpaperSettings) {
         let taking = host.canTakeTurns && draft.playlist.count > 1 && draft.rotationEnabled
-        var views: [NSView] = [Form.text(L("My videos and photos"), weight: .semibold), VideoHelp.button(isSmall: taking), Form.spacer()]
+        var views: [NSView] = [Form.heading(L("My videos and photos"), 15), VideoHelp.button(isSmall: !draft.playlist.isEmpty), Form.spacer()]
+        if !draft.playlist.isEmpty, !taking {
+            let add = Form.button("addVideo", L("Add")) { [weak self] in self?.host.showAddMenu(from: $0) }
+            add.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 10, weight: .bold))
+            add.imagePosition = .imageLeading
+            views.append(add)
+        }
         if host.canTakeTurns, draft.playlist.count > 1 {
             if draft.rotationEnabled {
-                views[0] = Form.text(L("Tick the videos and photos that take turns"), weight: .semibold)
+                views[0] = Form.heading(L("Tick the videos and photos that take turns"), 14)
                 var minutes: [Double] = [1, 5, 10, 15, 30, 60]
                 if !minutes.contains(draft.rotationIntervalMinutes) { minutes.insert(draft.rotationIntervalMinutes, at: 0) }
                 // The last choices: with the time of day, or at times you set,
@@ -367,7 +378,7 @@ final class WallpaperTab: NSView {
         let template = WallpaperTemplates.template(id: String(host.picked.dropFirst(9)))
 
         // First where, then what: each place shows one wallpaper.
-        let places = Form.row(Place.all.enumerated().map { index, place in
+        let places = PlaceBar(Place.all.enumerated().map { index, place in
             let id: String
             switch place {
             case .screen: id = "screen\(index)"
@@ -379,8 +390,6 @@ final class WallpaperTab: NSView {
             if let choice { Self.loadPicture(of: choice, host.draft) { [weak button] in button?.setPicture($0) } }
             return button
         })
-        places.distribution = .fillEqually
-        places.spacing = 8
         if showsClock, showsOptions, host.clock.isOn {
             let column = Form.column([places] + clockOptions() + [Form.spacer()], spacing: 6)
             options.addSubview(column)
@@ -388,14 +397,19 @@ final class WallpaperTab: NSView {
             return
         }
         showsClock = false
-        let heading = Form.row([title(isOn ? video?.title ?? template.title : L("Off")), Form.spacer()])
-        heading.spacing = 14
-        if isOn {
-            if let video {
-                heading.addArrangedSubview(icon("rename", "pencil", L("Rename…")) { [weak self] _ in self?.host.askToRename(video.id) })
-            }
-            heading.addArrangedSubview(icon("share", "square.and.arrow.up", L("Share")) { [weak self] in self?.host.showShareMenu(from: $0) })
+        if showsFine, showsOptions, let video, !video.isPhoto {
+            let back = icon("fineBack", "chevron.left", L("Back")) { [weak self] _ in self?.turnFine(false) }
+            let column = Form.column([places, Form.row([back, title(L("Speed, start and end")), Form.spacer()])] + fineOptions(video) + [Form.spacer()], spacing: 12)
+            options.addSubview(column)
+            column.pin(to: options)
+            return
         }
+        showsFine = false
+        let kind = video.map { $0.isPhoto ? L("Photo") : L("Video") } ?? L(template.blurb)
+        let subtitle = Form.text(isOn ? kind : L("Click a wallpaper below to try it here."), size: 12, secondary: true)
+        subtitle.setContentCompressionResistancePriority(.init(480), for: .horizontal)
+        let heading = Form.row([Form.column([title(isOn ? video?.title ?? template.title : L("Off")), subtitle], spacing: 1), Form.spacer()])
+        heading.spacing = 14
         let power = powerSwitch
         power.removeFromSuperview()
         if power.state != (isOn ? .on : .off) { power.state = isOn ? .on : .off }
@@ -403,8 +417,6 @@ final class WallpaperTab: NSView {
         power.setAccessibilityLabel(host.place.label)
         heading.addArrangedSubview(power)
 
-        let kind = video.map { $0.isPhoto ? L("Photo") : L("Video") } ?? L(template.blurb)
-        let subtitle = Form.text(isOn ? kind : L("Click a wallpaper below to try it here."), size: 12, secondary: true)
         var rows = showsOptions ? video.map { $0.isPhoto ? photoOptions($0) : videoOptions($0, subtitle) } ?? [] : []
         if isOn, !showsOptions {
             func note(_ text: String) -> NSTextField {
@@ -439,21 +451,41 @@ final class WallpaperTab: NSView {
         if !isOn { rows.insert(Form.text(L("Nothing changes until you press Save."), size: 12, secondary: true), at: 0) }
         if showsOptions, let video, let when = whenRow(video) { rows.append(when) }
         if showsOptions { rows += host.clock.isOn ? [clockRow(), ownClockRow()] : [clockRow()] }
-        let line = Form.row([subtitle, Form.spacer()])
-        if isOn, !host.draft.isEverywhere(host.picked) {
-            let everywhere = Form.button("everywhere", L("Use everywhere")) { [weak self] _ in self?.host.useEverywhere() }
-            everywhere.controlSize = .small
-            everywhere.font = Look.font(11)
-            everywhere.setContentCompressionResistancePriority(.required, for: .horizontal)
-            line.addArrangedSubview(everywhere)
+        // At the bottom: what you do not need every day.
+        let bottom = Form.row([Form.spacer()])
+        if showsOptions, let video, !video.isPhoto {
+            let more = Form.button("videoMore", L("More: speed, start and end")) { [weak self] _ in self?.turnFine(true) }
+            more.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            bottom.insertArrangedSubview(more, at: 0)
         }
-        line.heightAnchor.constraint(equalToConstant: 18).isActive = true
-        let column = Form.column([places, heading, line] + rows + [Form.spacer()], spacing: 8)
-        column.setCustomSpacing(9, after: places)
-        column.setCustomSpacing(2, after: heading)
-        column.setCustomSpacing(8, after: line)
+        if isOn { bottom.addArrangedSubview(DotsButton("wallpaperMore") { [weak self] in self?.moreItems() ?? [] }) }
+        let column = Form.column([places, heading] + rows + [Form.spacer(), bottom], spacing: 10)
+        column.setCustomSpacing(12, after: places)
         options.addSubview(column)
         column.pin(to: options)
+    }
+
+    private func turnFine(_ isOn: Bool) {
+        showsFine = isOn
+        DispatchQueue.main.async { [weak self] in self?.refresh() }
+    }
+
+    /// Behind the dots.
+    private func moreItems() -> [NSMenuItem] {
+        var items: [NSMenuItem] = []
+        if !host.draft.isEverywhere(host.picked) {
+            let everywhere = ActionItem(L("Use everywhere")) { [weak self] in self?.host.useEverywhere() }
+            everywhere.toolTip = Hints.text(for: "everywhere")
+            items.append(everywhere)
+        }
+        if let video = host.pickedVideo {
+            items.append(ActionItem(L("Rename…")) { [weak self] in self?.host.askToRename(video.id) })
+        }
+        items.append(ActionItem(L("Share…")) { [weak self] in
+            guard let self, let dots = self.options.all(DotsButton.self).first else { return }
+            self.host.showShareMenu(from: dots)
+        })
+        return items
     }
 
     func placeClockSwitch(in row: NSStackView) {
@@ -465,12 +497,14 @@ final class WallpaperTab: NSView {
 
     /// One calm line; everything about the clock is one click further.
     private func clockRow() -> NSView {
-        let row = Form.row([Form.text(L("Clock")), Form.spacer()])
+        let name = Form.text(L("Clock"))
+        name.setContentCompressionResistancePriority(.init(480), for: .horizontal)
+        let row = Form.row([name, Form.spacer()])
         if host.clock.isOn {
             addStand(to: row)
             let more = Form.button("clockOptions", L("Customise")) { [weak self] _ in self?.turnPage(true) }
             more.controlSize = .small
-            more.font = Look.font(11)
+            more.font = Look.heading(11, .semibold)
             row.addArrangedSubview(more)
         }
         placeClockSwitch(in: row)
@@ -496,7 +530,7 @@ final class WallpaperTab: NSView {
             self?.host.changeClock(refresh: true) { $0.isBehind = !isBehind }
         }
         swap.controlSize = .small
-        swap.font = Look.font(11)
+        swap.font = Look.heading(11, .semibold)
         swap.isHidden = true
         swap.setContentCompressionResistancePriority(.required, for: .horizontal)
         row.insertArrangedSubview(note, at: 1)
@@ -514,8 +548,9 @@ final class WallpaperTab: NSView {
     }
 
     /// For a search result: the clock on this page, or the wallpaper itself.
-    func open(_ page: ClockPage?) {
+    func open(_ page: ClockPage?, option: String = "") {
         showsClock = page != nil
+        showsFine = Self.fineIDs.contains(option)
         if let page { clockPage = page }
         FontSearchField.text = ""
     }
@@ -546,7 +581,7 @@ final class WallpaperTab: NSView {
             stands?(found && clock.isBehind)
             name?.stringValue = text
             toggle?.setAccessibilityLabel(text)
-            name?.textColor = found ? .labelColor : .secondaryLabelColor
+            name?.textColor = found ? .labelColor : .quiet
         }
         var views: [NSView] = [name, DepthHelp.button(), Form.spacer()]
         if let edit = frontEditButton() { views.append(edit) }
@@ -604,7 +639,7 @@ final class WallpaperTab: NSView {
         guard paintable != nil else { return nil }
         let button = Form.button("frontEdit", L("Adjust…")) { [weak self] _ in self?.openFrontEditor() }
         button.controlSize = .small
-        button.font = Look.font(11)
+        button.font = Look.heading(11, .semibold)
         button.toolTip = L("Paint yourself what stands in front of the clock")
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
         return button
@@ -662,7 +697,7 @@ final class WallpaperTab: NSView {
         let button = Form.button(id, "", action)
         button.isBordered = false
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-        button.contentTintColor = .secondaryLabelColor
+        button.contentTintColor = .quiet
         // Only a picture: the name in front of what it does.
         button.toolTip = [title, button.toolTip].compactMap { $0 }.joined(separator: "\n")
         button.setAccessibilityLabel(title)
@@ -671,7 +706,7 @@ final class WallpaperTab: NSView {
     }
 
     func title(_ string: String) -> NSTextField {
-        let label = Form.text(string, size: 16, weight: .semibold)
+        let label = Form.heading(string, 17)
         label.toolTip = string
         return label
     }
@@ -735,7 +770,6 @@ final class WallpaperTab: NSView {
         // Weak, or the sliders would keep this tab and its video alive.
         let edit = { [weak self] (change: @escaping (inout VideoItem) -> Void) in _ = self?.edit(item, change) }
         let percent = percent
-        let times = Self.times
 
         let volume = Form.slider("volume", L("Volume"), 0...1, item.volume, shown: percent(item.volume)) { [weak self] raw in
             let value = raw < 0.01 ? 0 : raw
@@ -743,6 +777,13 @@ final class WallpaperTab: NSView {
             edit { $0.volume = value }
             return percent(value)
         }
+        loadDuration(of: item) { [weak subtitle] seconds in if seconds > 1 { subtitle?.stringValue = L("Video · %@", Self.time(seconds)) } }
+        return [volume.row]
+    }
+
+    private func fineOptions(_ item: VideoItem) -> [NSView] {
+        let edit = { [weak self] (change: @escaping (inout VideoItem) -> Void) in _ = self?.edit(item, change) }
+        let times = Self.times
         let speed = Form.slider("speed", L("Speed"), 0.25...2, item.speed, shown: times(item.speed)) { raw in
             let value = (raw * 20).rounded() / 20
             edit { $0.speed = value }
@@ -770,9 +811,8 @@ final class WallpaperTab: NSView {
         endSlider = end.slider
         start.slider.isEnabled = false
         end.slider.isEnabled = false
-        loadDuration(of: item) { [weak subtitle, weak startLabel = start.label, weak endLabel = end.label] seconds in
+        loadDuration(of: item) { [weak startLabel = start.label, weak endLabel = end.label] seconds in
             guard let startSlider, let endSlider, seconds > 1 else { return }
-            subtitle?.stringValue = L("Video · %@", Self.time(seconds))
             startSlider.maxValue = seconds
             endSlider.maxValue = seconds
             startSlider.doubleValue = item.trimStart
@@ -783,7 +823,7 @@ final class WallpaperTab: NSView {
             endSlider.isEnabled = true
         }
 
-        return [volume.row, speed.row, start.row, end.row]
+        return [speed.row, start.row, end.row, Form.note(L("Start and end choose the part that plays, over and over. Your own file is not changed."))]
     }
 
     private func loadDuration(of item: VideoItem, _ completion: @escaping (Double) -> Void) {

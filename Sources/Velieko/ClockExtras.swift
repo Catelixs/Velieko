@@ -144,7 +144,7 @@ enum TownQuestion {
         let label = NSTextField(labelWithString: "")
         label.allowsEditingTextAttributes = true
         label.isSelectable = true
-        let text = NSMutableAttributedString(string: L("Weather data by %@, places from %@", "Open-Meteo.com", "GeoNames"), attributes: [.font: Look.font(11), .foregroundColor: NSColor.secondaryLabelColor])
+        let text = NSMutableAttributedString(string: L("Weather data by %@, places from %@", "Open-Meteo.com", "GeoNames"), attributes: [.font: Look.font(11), .foregroundColor: NSColor.quiet])
         for (name, address) in [("Open-Meteo.com", "https://open-meteo.com/"), ("GeoNames", "https://www.geonames.org/")] {
             let range = (text.string as NSString).range(of: name)
             if range.location != NSNotFound { text.addAttribute(.link, value: URL(string: address)!, range: range) }
@@ -198,6 +198,7 @@ enum TownQuestion {
         popover.behavior = .transient
         popover.appearance = view.window?.appearance
         popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
+        Form.tint(popover)
         holder.window?.makeFirstResponder(field)
         shown = popover
     }

@@ -42,7 +42,7 @@ Four of them follow your clock, from sunrise to starry night. Or let your own vi
 <summary><b>Everything it can do</b></summary>
 
 - **See it first, then save**: choose the place (desktop, lock screen or screen saver), click a wallpaper and click **Save**. Nothing changes before that.
-- **Your own videos** as wallpaper: drag them into the window and set the volume, speed, start and end for each video. Remove one with the bin on its picture. No video yet? **How do I get a video?** shows the way to sites with free ones.
+- **Your own videos** as wallpaper: drag them into the window and set the volume, speed, start and end for each video (the last three under **More**). Remove one with the bin on its picture. No video yet? **How do I get a video?** shows the way to sites with free ones.
 - **GIFs**: a moving GIF becomes a smooth looping video. One that does not fit your screen is shown whole, on a blurred copy of itself.
 - **Your own photos** with snow, rain, light rays, floating dust, mist or twinkling stars.
 - **The part you want to see**: drag a video or photo in the preview and zoom in. Each screen, the lock screen and the screen saver keep their own.
@@ -57,7 +57,7 @@ Four of them follow your clock, from sunrise to starry night. Or let your own vi
 - **Several screens**, each with its own wallpaper.
 - **Quality or battery**: choose Battery, Balanced or Quality, or set the sharpness and frames per second yourself. When your Mac gets hot, Velieko plays lighter by itself.
 - **Your rules**: mute or pause when you use another app, another app plays sound, an app fills the screen, you are on battery or in Low Power Mode, the screen is locked or you are away. You can also set a rule for one particular app, such as a game.
-- **Share** with a code, link or file.
+- **Share** with a code, link or file: the **…** next to the wallpaper.
 - **Lives in the menu bar**, not in the Dock. You can pick another wallpaper right there. Rather no icon? Turn it off under Settings; open Velieko again to get its window back.
 - **Search** with ⌘F: wallpapers and settings.
 - **Updates with one click**, from the menu bar or under Settings.

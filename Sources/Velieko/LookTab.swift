@@ -14,6 +14,9 @@ final class LookTab: NSView {
     private var corners, panels, pictures: (row: NSStackView, slider: NSSlider, label: NSTextField)!
     private var letters, effect: NSPopUpButton!
     private var names: NSStackView!
+    /// The finer sliders; kept while the window is made again for other letters.
+    private static var showsMore = false
+    private var finePanel = NSView(), moreButton: NSButton!
     private let surprise = SurpriseView()
 
     init(host: SettingsWindowController) {
@@ -46,7 +49,15 @@ final class LookTab: NSView {
         effect.selectItem(at: UILook.Effect.allCases.firstIndex(of: look.effect) ?? 0)
         let toggle = names.all(NSSwitch.self).first, state: NSControl.StateValue = look.showsNames ? .on : .off
         if toggle?.state != state { toggle?.state = state }
+        finePanel.isHidden = !Self.showsMore
+        moreButton.title = Self.showsMore ? L("Fewer options") : L("More: corners, panels and pictures")
         surprise.canGoBack = host.canUndoSurprise
+    }
+
+    /// For a search result that is under More.
+    func showMore() {
+        Self.showsMore = true
+        refresh()
     }
 
     private static func points(_ value: Double) -> String { "\(Int(value.rounded()))" }
@@ -60,31 +71,19 @@ final class LookTab: NSView {
         surprise.onTry = { [weak self] in self?.host.surpriseLook() }
         surprise.onBack = { [weak self] in self?.host.undoSurprise() }
 
-        let both = NSView()
-        [left, right].forEach(both.addSubview)
-        NSLayoutConstraint.activate([
-            left.topAnchor.constraint(equalTo: both.topAnchor), right.topAnchor.constraint(equalTo: both.topAnchor),
-            left.leadingAnchor.constraint(equalTo: both.leadingAnchor),
-            right.leadingAnchor.constraint(equalTo: left.trailingAnchor, constant: 24),
-            right.trailingAnchor.constraint(equalTo: both.trailingAnchor),
-            right.widthAnchor.constraint(equalTo: both.widthAnchor, multiplier: 0.455),
-            both.bottomAnchor.constraint(greaterThanOrEqualTo: left.bottomAnchor),
-            both.bottomAnchor.constraint(greaterThanOrEqualTo: right.bottomAnchor)
-        ])
-        let page = Form.page([both], widest: 1100)
+        let page = Form.page([Form.columns(left, right, gap: 24, right: 0.47)])
         addSubview(page)
         page.pin(to: self)
     }
 
     private func heading(_ title: String, _ control: NSView) -> NSView {
-        let row = Form.row([Form.text(title, size: 14, weight: .semibold), Form.spacer(), control])
+        let row = Form.row([Form.heading(title, 15), Form.spacer(), control])
         row.heightAnchor.constraint(equalToConstant: 24).isActive = true
         return row
     }
 
     private func themes() -> [NSView] {
-        appearanceControl = NSSegmentedControl(labels: UIAppearance.allCases.map(\.label), trackingMode: .selectOne, target: nil, action: nil)
-        appearanceControl.font = Look.font(12)
+        appearanceControl = SegmentBar(UIAppearance.allCases.map(\.label), small: true)
         appearanceControl.onUse("appearance") { [weak self] control in
             self?.host.changeLook { $0.uiAppearance = .from(index: (control as! NSSegmentedControl).selectedSegment) }
         }
@@ -105,7 +104,7 @@ final class LookTab: NSView {
             return row
         }
         // "Look" is about this window, not about the wallpaper: say so before anyone searches here for it.
-        let about = Form.text(L("How the Velieko window itself looks. Your wallpaper stays the same."), size: 12, secondary: true)
+        let about = Form.text(L("Only changes this window. Your wallpaper stays the same."), size: 12, secondary: true)
         return [heading(L("Start with a theme"), appearanceControl), about] + rows
     }
 
@@ -118,7 +117,7 @@ final class LookTab: NSView {
     private func ownHeading() -> NSView {
         let reset = Form.button("resetLook", L("Reset")) { [weak self] _ in self?.host.resetLook() }
         reset.controlSize = .small
-        reset.font = Look.font(11)
+        reset.font = Look.heading(11, .semibold)
         return heading(L("Make it your own"), reset)
     }
 
@@ -132,7 +131,7 @@ final class LookTab: NSView {
         } + [own]
         let row = NSStackView(views: all)
         row.distribution = .equalSpacing
-        row.spacing = 4
+        row.spacing = 3
         return (row, all)
     }
 
@@ -150,8 +149,7 @@ final class LookTab: NSView {
         colourRow = colour.row
 
         let places = UILook.Background.allCases
-        background = NSSegmentedControl(labels: places.map(\.label), trackingMode: .selectOne, target: nil, action: nil)
-        background.font = Look.font(12)
+        background = SegmentBar(places.map(\.label), small: true)
         background.onUse("background") { [weak self] control in
             let index = (control as! NSSegmentedControl).selectedSegment
             self?.change { $0.background = places[index] }
@@ -178,12 +176,18 @@ final class LookTab: NSView {
         names = Form.toggle("names", L("Names below the wallpapers"), store.settings.uiLook.showsNames) { [weak self] control in
             self?.change { $0.showsNames = control.state == .on }
         }
+        finePanel = Form.panel(Form.column([corners.row, hint(L("Straight or round")), panels.row, hint(L("See-through or solid")),
+                                            pictures.row, hint(L("Size of the wallpapers in the list")), names], spacing: 6))
+        moreButton = Form.button("moreLook", "") { [weak self] _ in
+            Self.showsMore.toggle()
+            self?.refresh()
+        }
         return [
             Form.panel(Form.column([Form.text(L("Colour of buttons")), accent.row, Form.row(L("Background"), background), colourRow], spacing: 12)),
+            Form.panel(Form.column([Form.row(L("Letters"), letters), Form.row(L("Effect"), effect)], spacing: 12)),
             // What a slider does is written under it, not only shown when the pointer rests on it.
-            Form.panel(Form.column([corners.row, hint(L("Straight or round")), panels.row, hint(L("See-through or solid")),
-                                    pictures.row, hint(L("Size of the wallpapers in the list"))], spacing: 6)),
-            Form.panel(Form.column([Form.row(L("Letters"), letters), Form.row(L("Effect"), effect), names], spacing: 12))
+            finePanel,
+            Form.row([moreButton, Form.spacer()])
         ]
     }
 
@@ -217,8 +221,8 @@ final class SwatchButton: NSButton {
         }
         toolTip = tip
         setAccessibilityLabel(tip ?? value ?? "")
-        widthAnchor.constraint(equalToConstant: 28).isActive = true
-        heightAnchor.constraint(equalToConstant: 28).isActive = true
+        widthAnchor.constraint(equalToConstant: 26).isActive = true
+        heightAnchor.constraint(equalToConstant: 26).isActive = true
         onUse(id) { [weak self] _ in if let self { choose(self) } }
     }
 
@@ -238,6 +242,7 @@ final class SwatchButton: NSButton {
         }
     }
 
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
     override var mouseDownCanMoveWindow: Bool { false }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 
@@ -253,7 +258,7 @@ final class SwatchButton: NSButton {
             line.move(to: NSPoint(x: bounds.midX - 6, y: bounds.midY + 6))
             line.line(to: NSPoint(x: bounds.midX + 6, y: bounds.midY - 6))
             line.lineWidth = 1.5
-            NSColor.secondaryLabelColor.setStroke()
+            NSColor.quiet.setStroke()
             line.stroke()
         }
         if on {

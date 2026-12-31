@@ -49,16 +49,22 @@ enum Form {
     static func text(_ string: String, size: CGFloat = 13, weight: NSFont.Weight = .regular, secondary: Bool = false) -> NSTextField {
         let label = NSTextField(labelWithString: string)
         label.font = Look.font(size, weight)
-        label.textColor = secondary ? .secondaryLabelColor : .labelColor
+        label.textColor = secondary ? .quiet : .labelColor
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return label
+    }
+
+    static func heading(_ string: String, _ size: CGFloat) -> NSTextField {
+        let label = text(string)
+        label.font = Look.heading(size)
         return label
     }
 
     static func note(_ string: String) -> NSTextField {
         let label = NSTextField(wrappingLabelWithString: string)
         label.font = Look.font(11)
-        label.textColor = .secondaryLabelColor
+        label.textColor = .quiet
         label.isSelectable = false
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return label
@@ -143,9 +149,9 @@ enum Form {
     }
 
     static func button(_ id: String, _ title: String, _ action: @escaping (NSControl) -> Void) -> NSButton {
-        let button = NSButton(title: title, target: nil, action: nil)
-        button.bezelStyle = .rounded
-        button.font = Look.font(13)
+        let button = PillButton(frame: .zero)
+        button.title = title
+        button.font = Look.heading(13, .semibold)
         button.onUse(id, action)
         return button
     }
@@ -163,7 +169,28 @@ enum Form {
         popover.behavior = .transient
         popover.appearance = view.window?.appearance
         popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
+        tint(popover)
         return popover
+    }
+
+    /// An open balloon in the colour of the window, its arrow too.
+    static func tint(_ popover: NSPopover) {
+        guard let content = popover.contentViewController?.view, let frame = content.superview else { return }
+        frame.addSubview(ground(frame.bounds), positioned: .below, relativeTo: content)
+    }
+
+    /// A sheet in the colour of the window; macOS would mix in what lies behind it.
+    static func tint(_ sheet: NSWindow) {
+        guard let content = sheet.contentView else { return }
+        content.addSubview(ground(content.bounds), positioned: .below, relativeTo: nil)
+    }
+
+    private static func ground(_ area: NSRect) -> NSView {
+        let view = NSView(frame: area)
+        view.wantsLayer = true
+        view.layer?.backgroundColor = Look.ground.cgColor
+        view.autoresizingMask = [.width, .height]
+        return view
     }
 
     /// Rounded panel; its colours come from the theme.
@@ -185,11 +212,31 @@ enum Form {
     }
 
     static func section(_ title: String, _ rows: [NSView]) -> NSStackView {
-        column([text(title, size: 13, weight: .semibold), panel(column(rows, spacing: 12))], spacing: 8)
+        column([heading(title, 15), panel(column(rows, spacing: 12))], spacing: 8)
+    }
+
+    /// Two columns next to each other, each as high as it needs.
+    static func columns(_ left: NSView, _ right: NSView, gap: CGFloat = 22, right share: CGFloat = 0.5) -> NSView {
+        let both = NSView()
+        [left, right].forEach(both.addSubview)
+        NSLayoutConstraint.activate([
+            left.topAnchor.constraint(equalTo: both.topAnchor), right.topAnchor.constraint(equalTo: both.topAnchor),
+            left.leadingAnchor.constraint(equalTo: both.leadingAnchor),
+            right.leadingAnchor.constraint(equalTo: left.trailingAnchor, constant: gap),
+            right.trailingAnchor.constraint(equalTo: both.trailingAnchor),
+            right.widthAnchor.constraint(equalTo: both.widthAnchor, multiplier: share, constant: -gap / 2),
+            both.bottomAnchor.constraint(greaterThanOrEqualTo: left.bottomAnchor),
+            both.bottomAnchor.constraint(greaterThanOrEqualTo: right.bottomAnchor)
+        ])
+        // No higher than the longest of the two.
+        let low = both.heightAnchor.constraint(equalToConstant: 0)
+        low.priority = .init(100)
+        low.isActive = true
+        return both
     }
 
     /// Scrolling page with the sections in one calm column.
-    static func page(_ sections: [NSView], widest: CGFloat = 600) -> NSScrollView {
+    static func page(_ sections: [NSView], widest: CGFloat = 1100) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.drawsBackground = false
@@ -200,7 +247,7 @@ enum Form {
         let column = column(sections, spacing: 22)
         document.addSubview(column)
         scroll.documentView = document
-        let wide = column.widthAnchor.constraint(equalTo: document.widthAnchor, constant: -40)
+        let wide = column.widthAnchor.constraint(equalTo: document.widthAnchor, constant: -48)
         wide.priority = .init(490) // below the window size, or the window would shrink
         NSLayoutConstraint.activate([
             document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),

@@ -18,6 +18,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             case .settings: return L("Settings")
             }
         }
+
+        var symbol: String {
+            switch self {
+            case .wallpaper: return "display"
+            case .look: return "circle.lefthalf.filled"
+            case .settings: return "slider.horizontal.3"
+            }
+        }
     }
 
     let store = VideoStore.shared
@@ -59,12 +67,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     var onUpdate: () -> Void = {}
 
     private(set) var tab = Tab.wallpaper
-    private var tabs: NSSegmentedControl!
+    private var sidebar: Sidebar!
+    /// Says how it stands: what plays now, or the name of the page.
+    private var headline: NSTextField!
     private var wallpaperTab: WallpaperTab!
     private var lookTab: LookTab!
     private var settingsTab: SettingsTab!
     private var tabViews: [NSView] { [wallpaperTab, lookTab, settingsTab] }
-    private var betaBox: NSBox!
     private var statusLabel: NSTextField!
     private var changedLabel: NSTextField!
     private var cancelButton: NSButton!
@@ -94,20 +103,20 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     init(onRefresh: @escaping () -> Void) {
         self.onRefresh = onRefresh
         let room = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1280, height: 800)
-        let size = NSSize(width: min(960, room.width - 40), height: min(740, room.height - 60))
+        let size = NSSize(width: min(1100, room.width - 40), height: min(740, room.height - 60))
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false
         )
         window.title = AppInfo.name + " Beta" // still being worked on
         window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden // the page has its own, next to the tabs
-        // Only there to give the top of the window the height of the tabs.
+        window.titleVisibility = .hidden // the page has its own, in the sidebar
+        // Only there to give the buttons of the window some room.
         window.toolbar = NSToolbar()
         window.toolbarStyle = .unified
         window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = true
-        window.contentMinSize = NSSize(width: 880, height: 620)
+        window.contentMinSize = NSSize(width: 960, height: 620)
         window.center()
         window.isReleasedWhenClosed = false
         super.init(window: window)
@@ -154,23 +163,20 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         page?.removeFromSuperview()
         isListening = false
 
-        tabs = NSSegmentedControl(labels: Tab.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
-        tabs.segmentStyle = .automatic
-        tabs.controlSize = .large
-        tabs.font = Look.font(13)
-        tabs.selectedSegment = tab.rawValue
-        tabs.onUse("tabs") { [weak self] control in
-            self?.select(Tab(rawValue: (control as! NSSegmentedControl).selectedSegment) ?? .wallpaper)
-        }
+        sidebar = Sidebar(Tab.allCases, choose: { [weak self] in self?.select($0) }, search: { [weak self] in self?.search() })
+        headline = Form.heading("", 25)
+        headline.lineBreakMode = .byTruncatingMiddle
+        headline.translatesAutoresizingMaskIntoConstraints = false
 
         statusLabel = Form.text("", size: 12, secondary: true)
         changedLabel = Form.text(L("Not saved yet"), size: 12, weight: .medium)
-        changedLabel.textColor = .systemOrange
+        changedLabel.textColor = .notice
         changedLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         cancelButton = Form.button("cancel", L("Cancel")) { [weak self] _ in self?.cancel() }
         cancelButton.keyEquivalent = "\u{1b}"
         saveButton = Form.button("save", L("Save")) { [weak self] _ in self?.save() }
         saveButton.keyEquivalent = "\r"
+        (saveButton as? PillButton)?.isMain = true
         [cancelButton, saveButton].forEach {
             $0.controlSize = .large
             $0.widthAnchor.constraint(greaterThanOrEqualToConstant: 92).isActive = true
@@ -180,30 +186,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         coffee.setContentHuggingPriority(.required, for: .horizontal)
         coffee.setContentCompressionResistancePriority(.required, for: .horizontal)
         coffeeNote = coffee
-        let footer = Form.row([statusLabel, Form.spacer(), coffee, changedLabel, cancelButton, saveButton])
+        let footer = Form.row([coffee, statusLabel, Form.spacer(), changedLabel, cancelButton, saveButton])
         footer.heightAnchor.constraint(equalToConstant: 32).isActive = true
 
         wallpaperTab = WallpaperTab(host: self)
         lookTab = LookTab(host: self)
         settingsTab = SettingsTab(host: self)
-
-        let beta = Form.text("Beta", size: 10, weight: .semibold)
-        beta.translatesAutoresizingMaskIntoConstraints = false
-        betaBox = NSBox()
-        betaBox.boxType = .custom
-        betaBox.borderWidth = 0
-        betaBox.cornerRadius = 5
-        betaBox.contentViewMargins = .zero
-        betaBox.contentView?.addSubview(beta)
-        let magnifier = Form.button("searchButton", "") { [weak self] _ in self?.search() }
-        magnifier.isBordered = false
-        magnifier.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
-        magnifier.toolTip = L("Search (⌘F)")
-        magnifier.setAccessibilityLabel(L("Search"))
-        magnifier.translatesAutoresizingMaskIntoConstraints = false
-        let name = Form.row([Form.text(AppInfo.name, size: 13, weight: .semibold), betaBox])
-        name.spacing = 7
-        name.translatesAutoresizingMaskIntoConstraints = false
 
         let page = NSView()
         page.translatesAutoresizingMaskIntoConstraints = false
@@ -211,35 +199,24 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         if shownEffect == .snow, let effectView { content.addSubview(effectView, positioned: .above, relativeTo: page); effectView.pin(to: content) }
         page.pin(to: content)
         self.page = page
-        tabs.translatesAutoresizingMaskIntoConstraints = false
         footer.translatesAutoresizingMaskIntoConstraints = false
-        page.addSubview(tabs)
-        page.addSubview(name)
-        page.addSubview(magnifier)
-        page.addSubview(footer)
+        [sidebar, headline, footer].forEach(page.addSubview)
         NSLayoutConstraint.activate([
-            tabs.centerYAnchor.constraint(equalTo: page.topAnchor, constant: 26),
-            name.centerYAnchor.constraint(equalTo: tabs.centerYAnchor),
-            magnifier.centerYAnchor.constraint(equalTo: tabs.centerYAnchor),
-            magnifier.trailingAnchor.constraint(equalTo: page.trailingAnchor, constant: -20),
-            magnifier.widthAnchor.constraint(equalToConstant: 28),
-            magnifier.heightAnchor.constraint(equalToConstant: 28),
-            name.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 86),
-            beta.leadingAnchor.constraint(equalTo: betaBox.leadingAnchor, constant: 3),
-            beta.trailingAnchor.constraint(equalTo: betaBox.trailingAnchor, constant: -3),
-            beta.topAnchor.constraint(equalTo: betaBox.topAnchor, constant: 1),
-            beta.bottomAnchor.constraint(equalTo: betaBox.bottomAnchor, constant: -2),
-            tabs.centerXAnchor.constraint(equalTo: page.centerXAnchor),
-            footer.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 20),
-            footer.trailingAnchor.constraint(equalTo: page.trailingAnchor, constant: -20),
+            sidebar.topAnchor.constraint(equalTo: page.topAnchor), sidebar.bottomAnchor.constraint(equalTo: page.bottomAnchor),
+            sidebar.leadingAnchor.constraint(equalTo: page.leadingAnchor),
+            headline.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: 24),
+            headline.trailingAnchor.constraint(lessThanOrEqualTo: page.trailingAnchor, constant: -24),
+            headline.centerYAnchor.constraint(equalTo: page.topAnchor, constant: 35),
+            footer.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: 24),
+            footer.trailingAnchor.constraint(equalTo: page.trailingAnchor, constant: -24),
             footer.bottomAnchor.constraint(equalTo: page.bottomAnchor, constant: -14)
         ])
         for view in tabViews {
             view.translatesAutoresizingMaskIntoConstraints = false
             page.addSubview(view)
             NSLayoutConstraint.activate([
-                view.topAnchor.constraint(equalTo: page.topAnchor, constant: 58),
-                view.leadingAnchor.constraint(equalTo: page.leadingAnchor),
+                view.topAnchor.constraint(equalTo: page.topAnchor, constant: 62),
+                view.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
                 view.trailingAnchor.constraint(equalTo: page.trailingAnchor),
                 view.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -12)
             ])
@@ -250,7 +227,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private func select(_ tab: Tab) {
         self.tab = tab
-        tabs.selectedSegment = tab.rawValue
+        sidebar.select(tab)
         for (index, view) in tabViews.enumerated() { view.isHidden = index != tab.rawValue }
         refresh()
         refreshActivity()
@@ -267,6 +244,17 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
         followWallpaper()
         refreshFooter()
+        refreshHeadline()
+    }
+
+    private func refreshHeadline() {
+        guard tab == .wallpaper else { return headline.stringValue = tab.title }
+        let saved = store.settings
+        guard let choice = Place.all.first.flatMap(saved.choice(at:)) else { return headline.stringValue = L("Nothing on your desktop yet") }
+        let video = saved.playlist.first { $0.id.uuidString == choice }, template = WallpaperTemplates.template(id: String(choice.dropFirst(9)))
+        let name = video?.title ?? template.title, moves = video.map { !$0.isPhoto } ?? (template.video != nil || !template.hasPicture)
+        headline.stringValue = !pauseText.isEmpty ? L("%@ is paused", name) : moves ? L("%@ is playing", name) : L("%@ is on your desktop", name)
+        headline.toolTip = headline.stringValue
     }
 
     private func refreshFooter() {
@@ -276,7 +264,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         cancelButton.isHidden = !changed
         saveButton.isEnabled = changed
         saveButton.isHidden = !changed && tab != .wallpaper
-        colourSaveButton()
     }
 
     func languageChanged() {
@@ -319,10 +306,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                     place = main
                     picked = draft.choice(at: main) ?? picked
                 }
-                wallpaperTab.open(clock)
+                wallpaperTab.open(clock, option: id)
             }
             select(tab)
-            if tab == .settings, option(id) == nil { settingsTab.showMore() }
+            if option(id) == nil {
+                if tab == .settings { settingsTab.showMore() }
+                if tab == .look { lookTab.showMore() }
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 if let found = self.option(id) { return self.light(found) }
@@ -759,6 +749,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func showRestingStatus() {
         let problem = problems.sorted { $0.key < $1.key }.first?.value
         statusLabel.stringValue = problem ?? pauseText
+        refreshHeadline()
         statusLabel.toolTip = problem
     }
 
@@ -865,6 +856,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func prepareLook() {
         Look.ui = store.settings.uiLook
         Look.accent = style.accent
+        Look.setInk(for: style)
+        // Dark: a little lighter than the window, so the edge can be seen.
+        Look.ground = NSColor(white: 1, alpha: style.isDark ? 0.09 : 0.92).over(style.grounds[0])
     }
 
     func applyTheme() {
@@ -876,23 +870,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         applySectionStyle(in: page)
         page.all(WallpaperCardView.self).forEach { $0.refreshAppearance() }
         page.all(UIThemeCardView.self).forEach { $0.refreshAppearance() }
-        page.all(PlaceButton.self).forEach { $0.refreshAppearance() }
+        sidebar.fill = style.sidebarFill
+        page.all(NSView.self).forEach { ($0 as? LookFollower)?.refreshAppearance() }
         page.all(AccentSwitch.self).forEach { $0.refreshAppearance() }
         page.all(NSSlider.self).forEach { $0.trackFillColor = Look.accent }
         wallpaperTab.refreshAppearance()
         lookTab.refreshAppearance(themeAccent: UIThemeStyle.style(for: store.settings.uiTheme, appearance: store.settings.uiAppearance).accent)
-        betaBox.fillColor = Look.accent.withAlphaComponent(0.25)
-        colourSaveButton()
         showEffect(style)
         refreshActivity()
-    }
-
-    private func colourSaveButton() {
-        let on = saveButton.isEnabled
-        saveButton.bezelColor = on ? Look.accent : nil
-        var look: [NSAttributedString.Key: Any] = [.font: Look.font(13, .medium)]
-        if on { look[.foregroundColor] = Look.onAccent }
-        saveButton.attributedTitle = NSAttributedString(string: L("Save"), attributes: look)
     }
 
     /// Snow falls in front of the page, everything else stays behind it.
@@ -941,7 +926,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     #endif
 
     var diagnostics: [String: Any] {
-        ["tab": "\(tab)", "hasChanges": hasChanges, "listening": isListening, "title": tabs.label(forSegment: 2) ?? "",
+        ["tab": "\(tab)", "hasChanges": hasChanges, "listening": isListening, "title": Tab.settings.title, "headline": headline.stringValue,
          "draftMode": draft.mode.rawValue, "draftTemplate": draft.templateID, "draftVideo": draft.selectedVideo?.name ?? "", "picked": picked, "place": place.label, "places": draft.places(of: picked).map(\.label).sorted(),
          "previewActive": wallpaperTab.preview.isActive, "status": statusLabel.stringValue]
     }

@@ -17,7 +17,14 @@ enum Hints {
     private static let families = ["clockDateColour", "clockColour", "clockFade", "placeStep-", "place-", "removeApp", "appRule", "accent", "colour"]
 
     static let all: [String: String] = [
-        "tabs": "Wallpaper: what you see on your desktop. Look: how this window looks. Settings: how Velieko behaves.",
+        "tab0": "What plays on your desktop, lock screen and screen saver.",
+        "tab1": "The colours, letters and shapes of this window.",
+        "tab2": "When Velieko starts, plays, pauses and makes sound.",
+        "addVideo": "Adds a video or photo of your own, or a wallpaper someone shared with you.",
+        "videoMore": "How fast the video plays, and which part of it.",
+        "fineBack": "Back to the wallpaper.",
+        "wallpaperMore": "Use it everywhere, give it another name or share it.",
+        "moreLook": "Shows or hides the finer sliders for this window.",
         "save": "Puts what you see here on your desktop and keeps it.",
         "cancel": "Goes back to what you saved last.",
         "rotation": "Shows another of your videos and photos every now and then, by itself.",
@@ -40,8 +47,6 @@ enum Hints {
         "ownClock": "On: this clock only belongs to this wallpaper. Off: the same clock as the other wallpapers without their own.",
         "startTime": "It comes at this time and stays until the time of the next one.",
         "when": "Automatic: Velieko looks at how light it is. Or choose yourself when it comes.",
-        "rename": "Gives it another name in Velieko. The file itself keeps its name.",
-        "share": "Gives this wallpaper to someone else, with your options.",
         "clockBack": "Goes back to the options of the wallpaper.",
         "clockOptions": "Change the letters, colour, place and date of the clock.",
         "clockStand": "Moves the clock behind or in front of what stands in the picture.",

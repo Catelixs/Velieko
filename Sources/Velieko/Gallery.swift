@@ -81,6 +81,8 @@ final class WallpaperCardView: NSView {
     private var isHovered = false { didSet { refreshBin() } }
     var isSelected = false { didSet { refreshAppearance(); refreshBin() } }
     private let picture = NSView()
+    /// Around the chosen one, with a little air in between.
+    private let ring = CALayer()
     private let label: NSTextField
 
     init(_ content: Content, title: String) {
@@ -92,13 +94,17 @@ final class WallpaperCardView: NSView {
         picture.layer?.cornerRadius = 10
         picture.layer?.masksToBounds = true
         picture.layer?.contentsGravity = .resizeAspectFill
-        label.alignment = .center
+        label.alignment = content == .add ? .center : .left
+        wantsLayer = true
+        ring.borderWidth = 2.5
+        clipsToBounds = false // the ring goes around it
+        layer?.addSublayer(ring)
         addSubview(picture)
         addSubview(label)
         if content == .add {
             let plus = NSImageView(image: NSImage(systemSymbolName: "plus", accessibilityDescription: nil) ?? NSImage())
             plus.symbolConfiguration = .init(pointSize: 22, weight: .regular)
-            plus.contentTintColor = .secondaryLabelColor
+            plus.contentTintColor = .quiet
             plus.frame = .zero // grows with the picture, so it stays in the middle
             plus.autoresizingMask = [.width, .height]
             picture.addSubview(plus)
@@ -132,7 +138,11 @@ final class WallpaperCardView: NSView {
     override func layout() {
         super.layout()
         picture.frame = NSRect(x: 0, y: Self.labelHeight, width: bounds.width, height: bounds.height - Self.labelHeight)
-        label.frame = NSRect(x: 2, y: 2, width: bounds.width - 4, height: 17)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ring.frame = picture.frame.insetBy(dx: -4.5, dy: -4.5)
+        CATransaction.commit()
+        label.frame = NSRect(x: content == .add ? 2 : -2, y: 2, width: bounds.width - (content == .add ? 4 : 0), height: 17)
         bin.frame = NSRect(x: bounds.width - 31, y: bounds.height - 31, width: 24, height: 24)
         tick.frame = NSRect(x: bounds.width - 32, y: Self.labelHeight + 6, width: 26, height: 26)
     }
@@ -169,12 +179,13 @@ final class WallpaperCardView: NSView {
     func refreshAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             picture.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
-            picture.layer?.borderWidth = isSelected ? 3 : 1
-            picture.layer?.borderColor = (isSelected ? Look.accent : NSColor.labelColor.withAlphaComponent(0.12)).cgColor
+            ring.borderColor = Look.accent.cgColor
         }
+        ring.isHidden = !isSelected
         label.font = Look.font(12, isSelected ? .semibold : .regular)
         label.isHidden = !Look.ui.showsNames
         picture.layer?.cornerRadius = Look.corner(0.75)
+        ring.cornerRadius = Look.corner(0.75) + 4.5
         tick.symbolConfiguration = Self.tickStyle
         needsLayout = true
         setAccessibilityValue(isSelected ? 1 : 0)
@@ -214,14 +225,14 @@ final class GalleryView: NSScrollView {
         super.tile()
         let width = contentSize.width
         guard width > 0 else { return }
-        let gap: CGFloat = 14, side: CGFloat = 20
+        let gap: CGFloat = 14, side: CGFloat = 24
         let columns = max(1, floor((width - side * 2 + gap) / (Look.ui.pictures + gap)))
         let card = floor((width - side * 2 - gap * (columns - 1)) / columns)
         let height = floor(card * 9 / 16) + WallpaperCardView.labelHeight
         var y: CGFloat = 0
         for section in sections {
             section.header.frame = NSRect(x: side, y: y, width: width - side * 2, height: 28)
-            y += 34
+            y += 36
             for (index, view) in section.cards.enumerated() {
                 let column = CGFloat(index % Int(columns)), row = CGFloat(index / Int(columns))
                 view.frame = NSRect(x: side + column * (card + gap), y: y + row * (height + 8), width: card, height: height)

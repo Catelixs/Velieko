@@ -30,11 +30,8 @@ extension WallpaperTab {
         let heading = Form.row([back, title(L("Clock")), Form.text(L("Drag it in the preview"), size: 11, secondary: true), Form.spacer(), surprise, reset])
         placeClockSwitch(in: heading)
 
-        let pages = NSSegmentedControl(labels: ClockPage.allCases.map(\.label), trackingMode: .selectOne, target: nil, action: nil)
+        let pages = SegmentBar(ClockPage.allCases.map(\.label), small: true)
         pages.selectedSegment = clockPage.rawValue
-        pages.segmentDistribution = .fillEqually
-        pages.controlSize = .small
-        pages.font = Look.font(11)
         pages.setAccessibilityLabel(L("Clock"))
         pages.onUse("clockPages") { [weak self] control in
             self?.clockPage = ClockPage(rawValue: (control as! NSSegmentedControl).selectedSegment) ?? .style
@@ -125,7 +122,7 @@ extension WallpaperTab {
         checkFront { [weak toggle, weak name] found, _ in
             let stands = found && clock.isBehind
             toggle?.isEnabled = stands
-            name?.textColor = stands ? .labelColor : .secondaryLabelColor
+            name?.textColor = stands ? .labelColor : .quiet
             toggle?.toolTip = stands ? L("Small letters can be hard to read when something stands in front of them.") : off
         }
         return row
@@ -189,7 +186,7 @@ extension WallpaperTab {
         button.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: nil)
         button.imagePosition = .imageLeading
         button.controlSize = .small
-        button.font = Look.font(11)
+        button.font = Look.heading(11, .semibold)
         button.isEnabled = !isMatching
         let found = match.flatMap { $0.wallpaper == matchKey ? $0 : nil }
         let name = isMatching ? L("Looking at your wallpaper…") : found.map { $0.ideas.isEmpty ? L("Nothing found for this wallpaper") : L("Idea %d of %d", $0.index + 1, $0.ideas.count) } ?? L("Experiment")
@@ -327,7 +324,7 @@ extension WallpaperTab {
             button.setButtonType(.pushOnPushOff)
             button.state = isOn ? .on : .off
             button.controlSize = .small
-            button.font = Look.font(11)
+            button.font = Look.heading(11, .semibold)
             button.bezelColor = isOn ? Look.accent : nil
             return button
         }
