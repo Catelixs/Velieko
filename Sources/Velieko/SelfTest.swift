@@ -2481,6 +2481,20 @@ final class SelfTest {
             check(host.tab == tab, "no videos: tab \(tab)")
         }
         tab(0)
+        // Where to get a video: the sites open only when clicked, and never for real in a test.
+        var opened: [URL] = []
+        let reallyOpen = VideoHelp.open
+        VideoHelp.open = { opened.append($0) }
+        press("videoHelp")
+        wait(0.5)
+        let help = VideoHelp.shown?.contentViewController?.view
+        check(VideoHelp.shown?.isShown == true && opened.isEmpty, "video help: opens, and no site by itself")
+        for index in VideoHelp.sites.indices { help?.all(NSButton.self).first { $0.identifier?.rawValue == "videoSite\(index)" }?.performClick(nil) }
+        check(opened == VideoHelp.sites.map(\.page) && opened.allSatisfy { $0.scheme == "https" }, "video help: every site opens its own page: \(opened)")
+        check(help.map { view in view.all(NSTextField.self).allSatisfy { view.bounds.insetBy(dx: -1, dy: -1).contains($0.convert($0.bounds, to: view)) } } == true, "video help: every text fits")
+        VideoHelp.shown?.close()
+        VideoHelp.open = reallyOpen
+        wait(0.5)
         check(card(.add) != nil && card(.template("aurora")) != nil && control("rotation", NSSwitch.self) == nil, "no videos: templates and the add card")
         for template in ["aurora", "space"] {
             click(card(.template(template)), template)

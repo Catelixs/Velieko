@@ -122,6 +122,22 @@ enum Form {
         return button
     }
 
+    /// A small window with an arrow to `view`; a click next to it closes it.
+    static func popover(_ page: NSView, width: CGFloat, inset: CGFloat, from view: NSView) -> NSPopover {
+        let holder = NSView()
+        holder.addSubview(page)
+        page.pin(to: holder, inset: inset)
+        page.widthAnchor.constraint(equalToConstant: width).isActive = true
+        let controller = NSViewController()
+        controller.view = holder
+        let popover = NSPopover()
+        popover.contentViewController = controller
+        popover.behavior = .transient
+        popover.appearance = view.window?.appearance
+        popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
+        return popover
+    }
+
     /// Rounded panel; its colours come from the theme.
     static func panel(_ content: NSView, inset: CGFloat = 16) -> NSBox {
         let box = NSBox()

@@ -226,18 +226,7 @@ enum DepthHelp {
         both.spacing = 18
         let page = Form.column([both, Form.note(L("In a video they have to stay in their place: someone who walks around can't be in front.")),
                                 Form.note(L("Not quite right? Click Adjust… and paint it yourself."))], spacing: 12)
-        let holder = NSView()
-        holder.addSubview(page)
-        page.pin(to: holder, inset: 16)
-        page.widthAnchor.constraint(equalToConstant: 386).isActive = true
-        let controller = NSViewController()
-        controller.view = holder
-        let popover = NSPopover()
-        popover.contentViewController = controller
-        popover.behavior = .transient
-        popover.appearance = view.window?.appearance
-        popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
-        shown = popover
+        shown = Form.popover(page, width: 386, inset: 16, from: view)
     }
 }
 

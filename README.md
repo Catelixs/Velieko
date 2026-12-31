@@ -42,7 +42,7 @@ Four of them follow your clock, from sunrise to starry night. Or let your own vi
 <summary><b>Everything it can do</b></summary>
 
 - **See it first, then save**: choose the place (desktop, lock screen or screen saver), click a wallpaper and click **Save**. Nothing changes before that.
-- **Your own videos** as wallpaper: drag them into the window and set the volume, speed, start and end for each video. Remove one with the bin on its picture.
+- **Your own videos** as wallpaper: drag them into the window and set the volume, speed, start and end for each video. Remove one with the bin on its picture. No video yet? **How do I get a video?** shows the way to sites with free ones.
 - **GIFs**: a moving GIF becomes a smooth looping video. One that does not fit your screen is shown whole, on a blurred copy of itself.
 - **Your own photos** with snow, rain, light rays, floating dust, mist or twinkling stars.
 - **The part you want to see**: drag a video or photo in the preview and zoom in. Each screen, the lock screen and the screen saver keep their own.

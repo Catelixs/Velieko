@@ -288,7 +288,8 @@ final class WallpaperTab: NSView {
     /// "My videos" with the option to switch between them by itself. Changed in
     /// place, so the switch keeps sliding while the rest appears.
     private func fillHeader(_ draft: WallpaperSettings) {
-        var views: [NSView] = [Form.text(L("My videos and photos"), weight: .semibold), Form.spacer()]
+        let taking = host.canTakeTurns && draft.playlist.count > 1 && draft.rotationEnabled
+        var views: [NSView] = [Form.text(L("My videos and photos"), weight: .semibold), VideoHelp.button(isSmall: taking), Form.spacer()]
         if host.canTakeTurns, draft.playlist.count > 1 {
             if draft.rotationEnabled {
                 views[0] = Form.text(L("Tick the videos and photos that take turns"), weight: .semibold)

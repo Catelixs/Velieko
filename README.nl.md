@@ -42,7 +42,7 @@ Vier ervan volgen je klok, van zonsopkomst tot sterrennacht. Of laat je eigen vi
 <summary><b>Alles wat het kan</b></summary>
 
 - **Eerst zien, dan bewaren**: kies de plek (bureaublad, lockscreen of screensaver), klik op een wallpaper en klik op **Bewaar**. Daarvoor verandert er niets.
-- **Eigen video's** als wallpaper: sleep ze in het venster en stel per video het volume, de snelheid, het begin en het einde in. Weghalen doe je met het prullenbakje op het plaatje.
+- **Eigen video's** als wallpaper: sleep ze in het venster en stel per video het volume, de snelheid, het begin en het einde in. Weghalen doe je met het prullenbakje op het plaatje. Nog geen video? **Hoe kom ik aan een video?** wijst je de weg naar sites met gratis video's.
 - **GIF's**: een bewegende GIF wordt een vloeiende video die rondgaat. Past hij niet bij je scherm, dan zie je hem heel, op een vervaagde kopie van zichzelf.
 - **Eigen foto's** met sneeuw, regen, lichtstralen, zwevend stof, mist of fonkelende sterren.
 - **Het stuk dat jij wilt zien**: sleep een video of foto in het voorbeeld en zoom in. Elk scherm, het lockscreen en de screensaver onthouden hun eigen stand.

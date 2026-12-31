@@ -30,6 +30,7 @@ enum SearchIndex {
         let turns = L("For this you need two or more videos or photos of your own.")
         return [
             // Wallpaper
+            hit(.wallpaper, "videoHelp", L("How do I get a video?"), "questionmark.circle", ["YouTube", "mp4", L("Download"), L("Free videos")]),
             hit(.wallpaper, "fitZoom", L("Zoom and move the wallpaper"), "plus.magnifyingglass", [L("Position"), L("Fit"), L("Move")], hint: L("This wallpaper is drawn to fit every screen; choose a photo or video.")),
             hit(.wallpaper, "volume", L("Volume"), "speaker.wave.2", [L("Sound of the video"), L("Video")], hint: video),
             hit(.wallpaper, "speed", L("Speed"), "speedometer", [L("Slower or faster"), L("Video")], hint: video),
