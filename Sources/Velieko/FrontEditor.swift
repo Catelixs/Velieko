@@ -180,6 +180,7 @@ final class FrontEditor: NSObject, NSWindowDelegate {
         self.done = done
         self.parent = parent
         canvas = FrontCanvas(clock: style, screen: self.screen, fit: fit)
+        canvas.isVideo = isVideo
         sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 600), styleMask: [.titled], backing: .buffered, defer: true)
         super.init()
         sheet.appearance = parent.appearance
@@ -494,6 +495,8 @@ final class FrontCanvas: NSView {
 
     /// Finding objects and hair needs macOS 14.
     static var canFindObjects: Bool { if #available(macOS 14, *) { return true } else { return false } }
+    /// One moment of a video: objects get a crisp edge.
+    var isVideo = false
     var tool = Tool.brush { didSet { note = nil; moveCursor(to: lastMouse) } }
     /// Magic wand: how different a colour may be, 0...1, and only the part that touches the click.
     var tolerance = 0.15
@@ -740,10 +743,13 @@ final class FrontCanvas: NSView {
             }
         case .object:
             guard objectsLooked else { return say(L("Looking for objects…")) }
-            guard let objects else { return say(L("Velieko sees no person, animal or thing here. Try the magic wand.")) }
+            let objects = objects, hair = hair, isVideo = isVideo
+            guard objects != nil || hair != nil else { return say(L("Velieko sees no person, animal or thing here. Try the magic wand.")) }
             busy += 1
+            // The first time the model looks at the whole picture; that takes seconds.
+            say(L("One moment…"))
             work.async { [weak self] in
-                let image = objects.object(at: part)
+                let image = autoreleasepool { FrontTools.object(at: part, in: objects, hair, isVideo: isVideo) }
                 DispatchQueue.main.async {
                     self?.busy -= 1
                     if self?.session == mine { self?.add(image, erasing: erasing, nothing: L("No object there. Try the magic wand.")) }

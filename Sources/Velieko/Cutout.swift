@@ -24,7 +24,36 @@ enum Cutout {
         // Not tried on macOS 13, where photos had no figure before either: there everything stays as it was.
         guard #available(macOS 14, *) else { return nil }
         guard let hair = autoreleasepool(invoking: { look(at: photo) }) else { return nil }
-        return join(hair, figure().flatMap { gray($0) })
+        return join(hair, figure().flatMap { gray($0) }, on: photo)
+    }
+
+    /// How much two masks are the same: 1 when they are, 0 when they have nothing in common.
+    static func overlap(_ a: [UInt8], _ b: [UInt8]) -> Double {
+        var both = 0, either = 0
+        for i in 0..<min(a.count, b.count) {
+            both += Int(min(a[i], b[i]))
+            either += Int(max(a[i], b[i]))
+        }
+        return either == 0 ? 0 : Double(both) / Double(either)
+    }
+
+    /// What is in front at every moment; things that only pass by go. Nil when hardly anything stays in its place.
+    static func steady(_ masks: [[UInt8]]) -> [UInt8]? {
+        guard let middle = middle(masks) else { return nil }
+        let whole = share(middle)
+        guard whole > 0.02 else { return nil }
+        for mask in masks {
+            var both = 0
+            for i in 0..<count { both += Int(min(mask[i], middle[i])) }
+            guard Double(both) / Double(count * 255) > whole * 0.93 else { return nil }
+        }
+        return middle
+    }
+
+    /// The middle value at each place, so hair that waves or a hand that moves for a moment does not count.
+    static func middle(_ masks: [[UInt8]]) -> [UInt8]? {
+        guard let first = masks.first else { return nil }
+        return masks.count == 1 ? first : first.indices.map { i in masks.map { $0[i] }.sorted()[masks.count / 2] }
     }
 
     /// The answer of the model. It is loaded for one photo and goes again: the answers are kept, so it is seldom needed.
@@ -73,11 +102,16 @@ enum Cutout {
 
     /// Looks again, from close by, where someone swept over the edge of hair or fur. Not on the main thread.
     final class HairBrush {
-        private let picture: CGImage
+        let picture: CGImage
         private lazy var finder = Finder()
         private lazy var whole = finder?.look(at: picture)
+        /// The object tool asks for the whole picture while a sweep may be worked out.
+        private let lock = NSLock()
 
         init(_ picture: CGImage) { self.picture = picture }
+
+        /// What the model sees in the whole picture. The first time takes seconds.
+        func seen() -> [UInt8]? { lock.lock(); defer { lock.unlock() }; return whole }
 
         /// What to do with the painting in `crop`: first take `cut` away, then add `add`. Both rows from the top.
         struct Change { let cut: [UInt8], add: [UInt8] }
@@ -94,6 +128,7 @@ enum Cutout {
         /// `painted` and `sweep`: images of the size of the whole painting. `brush`: how wide the sweep was, in its pixels.
         /// Nil when the model sees something else than what was painted, or does not work here.
         func change(_ crop: CGRect, painted: CGImage, sweep: CGImage, brush: CGFloat) -> Change? {
+            lock.lock(); defer { lock.unlock() }
             let size = CGSize(width: painted.width, height: painted.height)
             let wide = CGFloat(picture.width) / size.width, high = CGFloat(picture.height) / size.height
             let near = CGRect(x: crop.minX * wide, y: (size.height - crop.maxY) * high, width: crop.width * wide, height: crop.height * high).integral
@@ -156,8 +191,17 @@ enum Cutout {
         }
     }
 
+    /// How much the model doubts well inside of what macOS sees: the part that is neither in front nor behind for it, 0...1.
+    /// With busy drawings it does, and then pieces of a leg or a coat would become see-through.
+    static func doubt(_ hair: [UInt8], in figure: [UInt8]) -> Double {
+        let deep = shrunk(figure.map { $0 > 127 ? 255 : 0 }, 12)
+        var all = 0, unsure = 0
+        for i in 0..<count where deep[i] > 0 { all += 1; if (25...230).contains(hair[i]) { unsure += 1 } }
+        return all == 0 ? 0 : Double(unsure) / Double(all)
+    }
+
     /// The hair of the one and the whole things of the other.
-    static func join(_ hair: [UInt8], _ figure: [UInt8]?) -> [UInt8] {
+    static func join(_ hair: [UInt8], _ figure: [UInt8]?, on photo: CGImage? = nil) -> [UInt8] {
         let solid = hair.map { $0 > 127 ? 255 : 0 as UInt8 }
         // Haze far from anything solid belongs to the background.
         let sure = hair.map { $0 > 200 ? 255 : 0 as UInt8 }, near = blurred(grown(sure, 40), 25)
@@ -168,13 +212,47 @@ enum Cutout {
         for i in 0..<count where figure[i] > 127 { whole += 1; if solid[i] > 0 { both += 1 } }
         // The model saw much less: with a building or a bridge, for example. Then macOS knows better.
         guard whole > 0, both * 100 > whole * 72 else { return figure }
+        // Photos stay under 0.02; with busy drawings it is 0.12 and more. Or the haze lies in thick patches, not along hairs:
+        // a blurry kitten has 7000 of those places, a drawing with soft light 18000.
+        guard doubt(hair, in: figure) < 0.06, shrunk(hair.map { (25...230).contains($0) ? 255 : 0 }, 6).reduce(0, { $0 + ($1 > 0 ? 1 : 0) }) < 12_000 else {
+            return photo.flatMap { CutoutEdge.alpha(CutoutEdge.body(hair, figure), on: [$0]) }.flatMap { gray($0) } ?? figure
+        }
         // Only thick parts that are missing or half there: thin strips along the edge are the background between the hairs.
         let reach = grown(sure, 3)
         var missing = [UInt8](repeating: 0, count: count)
         for i in 0..<count where figure[i] > 127 && reach[i] == 0 { missing[i] = 255 }
         let parts = blurred(grown(shrunk(missing, 16), 26), 5)
-        for i in 0..<count { result[i] = max(result[i], UInt8(Int(parts[i]) * Int(figure[i]) / 255)) }
+        // A see-through patch with the body all around it is no background, unless the model is sure that it is a gap.
+        let patches = CutoutEdge.patches(in: result, CutoutEdge.body(hair, figure)), filled = blurred(grown(patches, 2), 3)
+        for i in 0..<count { result[i] = max(result[i], filled[i], UInt8(Int(parts[i]) * Int(figure[i]) / 255)) }
         return result
+    }
+
+    /// One object with the soft edge of the model. `found`: what macOS sees of it; `others`: where it sees something else.
+    static func object(_ found: CGImage, others: [UInt8], with seen: [UInt8], on photo: CGImage) -> [UInt8]? {
+        guard let figure = gray(found), others.count == count, seen.count == count else { return nil }
+        // Only near this object, and not on its neighbour.
+        let near = blurred(grown(figure.map { $0 > 127 ? 255 : 0 }, 30), 25)
+        var hair = [UInt8](repeating: 0, count: count)
+        for i in 0..<count where others[i] == 0 || figure[i] > 127 { hair[i] = UInt8(Int(seen[i]) * Int(near[i]) / 255) }
+        return join(hair, figure, on: photo)
+    }
+
+    /// The part of what the model sees that touches a place (0...1, (0, 0) at the lower left); nil when it sees nothing there.
+    static func part(of seen: [UInt8], at point: CGPoint) -> [UInt8]? {
+        let x = min(max(Int(point.x * CGFloat(side)), 0), side - 1), y = min(max(side - 1 - Int(point.y * CGFloat(side)), 0), side - 1), start = y * side + x
+        guard seen.count == count, seen[start] > 127 else { return nil }
+        var whole = [UInt8](repeating: 0, count: count), stack = [start]
+        whole[start] = 255
+        while let i = stack.popLast() {
+            for (next, fits) in [(i - 1, i % side > 0), (i + 1, i % side < side - 1), (i - side, i >= side), (i + side, i < count - side)] where fits && whole[next] == 0 && seen[next] > 100 {
+                whole[next] = 255
+                stack.append(next)
+            }
+        }
+        let near = blurred(grown(whole, 12), 9), part = seen.indices.map { UInt8(Int(seen[$0]) * Int(near[$0]) / 255) }
+        // A speck, or the whole picture: not a thing someone clicked on.
+        return (0.001...0.85).contains(share(part)) ? part : nil
     }
 
     private typealias Filter = (UnsafePointer<vImage_Buffer>, UnsafePointer<vImage_Buffer>) -> vImage_Error
@@ -198,7 +276,7 @@ enum Cutout {
     static func share(_ mask: [UInt8]) -> Double { Double(mask.reduce(0) { $0 + Int($1) }) / Double(mask.count * 255) }
 
     /// How transparent a picture is at each place, at the size of the masks. `part`: only this part of it, (0, 0) at the lower left.
-    private static func gray(_ image: CGImage, part: CGRect? = nil) -> [UInt8]? {
+    static func gray(_ image: CGImage, part: CGRect? = nil) -> [UInt8]? {
         var values = [UInt8](repeating: 0, count: count)
         let drawn = values.withUnsafeMutableBytes { buffer -> Bool in
             guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,

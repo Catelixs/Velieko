@@ -554,16 +554,21 @@ final class WallpaperTab: NSView {
 
     /// Whether the wallpaper in the preview has something to stand behind.
     func checkFront(_ show: @escaping (Bool, String) -> Void) {
-        let landscape = L("Behind the landscape"), nothing = L("Nothing clear to stand behind")
+        func tell(_ front: PhotoLayers.Front) {
+            switch front {
+            case .figure: show(true, L("Behind the figure"))
+            case .landscape: show(true, L("Behind the landscape"))
+            case .own: show(true, L("Behind your own foreground"))
+            case .nothing: show(false, L("Nothing clear to stand behind"))
+            }
+        }
         show(false, L("Looking what is in front…"))
         if let movie = shownContent.movie {
-            let url = URL(fileURLWithPath: movie.path)
-            if FrontEdits.has(url) { return show(true, L("Behind your own foreground")) }
-            VideoSky.exists(url, from: movie.trimStart, to: movie.trimEnd) { show($0, $0 ? landscape : nothing) }
+            VideoSky.front(of: URL(fileURLWithPath: movie.path), from: movie.trimStart, to: movie.trimEnd, tell)
         } else if let item = host.pickedVideo, item.isPhoto, item.fileExists {
-            PhotoLayers.front(of: URL(fileURLWithPath: item.path)) { show($0 != .nothing, $0 == .figure ? L("Behind the figure") : $0 == .landscape ? landscape : $0 == .own ? L("Behind your own foreground") : nothing) }
+            PhotoLayers.front(of: URL(fileURLWithPath: item.path), tell)
         } else {
-            show(false, nothing)
+            tell(.nothing)
         }
     }
 

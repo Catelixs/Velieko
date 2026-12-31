@@ -240,8 +240,8 @@ enum SkyFinder {
         return frames.count > 5 ? mask(frames) : nil
     }
 
-    /// Nine moments of a video. Takes a moment, so not on the main thread.
-    static func frames(_ url: URL, from start: Double, to end: Double, width: Int = width) -> [CGImage] {
+    /// Nine moments of a video, or only some of those. Takes a moment, so not on the main thread.
+    static func frames(_ url: URL, from start: Double, to end: Double, width: Int = width, only moments: [Int] = Array(0..<9)) -> [CGImage] {
         let asset = AVURLAsset(url: url), ready = DispatchSemaphore(value: 0)
         var whole = 0.0
         Task.detached {
@@ -254,7 +254,7 @@ enum SkyFinder {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: width, height: width)
-        return (0..<9).compactMap { n -> CGImage? in
+        return moments.compactMap { n -> CGImage? in
             try? generator.copyCGImage(at: CMTime(seconds: first + (last - first) * (Double(n) + 0.5) / 9, preferredTimescale: 600), actualTime: nil)
         }
     }
@@ -306,15 +306,16 @@ enum SkyFinder {
     }
 }
 
-/// The sky of each video, looked for once and kept on disk: also when there is none.
+/// What a clock can stand in for each video: the sky above a landscape, or else everything around a figure that stays in
+/// its place. Looked for once and kept on disk: also when there is nothing in front.
 enum VideoSky {
     /// Changes when `SkyFinder` gets better, so older answers are not used.
-    private static let version = 2
+    private static let version = 3
     private static let kept = 80
     private static let queue = DispatchQueue(label: "sky", qos: .utility)
     private static let folder = AppInfo.cacheDirectory.appendingPathComponent("Skies", isDirectory: true)
     /// Main thread only.
-    private static var known: [String: Bool] = [:]
+    private static var known: [String: PhotoLayers.Front] = [:]
 
     /// The answer comes on the main thread; `nil` without a clear sky.
     /// What the user painted in `FrontEditor` comes first.
@@ -332,20 +333,26 @@ enum VideoSky {
     static func automatic(_ url: URL, from start: Double, to end: Double, _ answer: @escaping (CGImage?) -> Void) {
         let name = key(url, start, end)
         queue.async {
-            let mask = autoreleasepool { mask(name, url, start, end) }
+            let found = autoreleasepool { look(name, url, start, end) }
             DispatchQueue.main.async {
-                known[name] = mask != nil
-                answer(mask)
+                known[name] = found.front
+                answer(found.mask)
             }
         }
     }
 
-    /// Whether there is one; right away when that is known.
-    static func exists(_ url: URL, from start: Double, to end: Double, _ answer: @escaping (Bool) -> Void) {
-        if FrontEdits.has(url) { return answer(true) }
-        if let known = known[key(url, start, end)] { return answer(known) }
-        find(url, from: start, to: end) { answer($0 != nil) }
+    /// What stands in front; right away when that is known.
+    static func front(of url: URL, from start: Double, to end: Double, _ answer: @escaping (PhotoLayers.Front) -> Void) {
+        if FrontEdits.has(url) { return answer(.own) }
+        let name = key(url, start, end)
+        if let known = known[name] { return answer(known) }
+        automatic(url, from: start, to: end) { _ in answer(known[name] ?? .nothing) }
     }
+
+    #if DEBUG
+    /// When everything that was asked is found; the model takes memory while it looks.
+    static func whenDoneForTest(_ then: @escaping () -> Void) { queue.async { DispatchQueue.main.async(execute: then) } }
+    #endif
 
     private static func key(_ url: URL, _ start: Double, _ end: Double) -> String {
         let facts = try? FileManager.default.attributesOfItem(atPath: url.path)
@@ -354,20 +361,36 @@ enum VideoSky {
         return SHA256.hash(data: Data(text.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func mask(_ name: String, _ url: URL, _ start: Double, _ end: Double) -> CGImage? {
-        let file = folder.appendingPathComponent(name + ".png"), none = folder.appendingPathComponent(name + ".none"), files = FileManager.default
-        if files.fileExists(atPath: none.path) { return nil }
-        if let source = CGImageSourceCreateWithURL(file as CFURL, nil), let saved = CGImageSourceCreateImageAtIndex(source, 0, nil) { return saved }
-        let found = SkyFinder.mask(video: url, from: start, to: end)
+    private static func look(_ name: String, _ url: URL, _ start: Double, _ end: Double) -> (front: PhotoLayers.Front, mask: CGImage?) {
+        let files = FileManager.default, nothing = folder.appendingPathComponent(name + ".nothing")
+        func file(_ front: PhotoLayers.Front) -> URL { folder.appendingPathComponent(name + (front == .figure ? "-figure.png" : ".png")) }
+        if files.fileExists(atPath: nothing.path) { return (.nothing, nil) }
+        for front in [PhotoLayers.Front.landscape, .figure] {
+            if let source = CGImageSourceCreateWithURL(file(front) as CFURL, nil), let saved = CGImageSourceCreateImageAtIndex(source, 0, nil) { return (front, saved) }
+        }
+        // A clear figure comes first: near one, the finder of skies takes pieces out of it. A small one, such as a boat
+        // on a lake, does not: then the landscape does more. The videos that come with Velieko stay as they were made.
+        var figure: CGImage?, isLarge = false, isSure = true
+        if !url.path.contains("/Resources/LiveVideos/") {
+            switch PhotoLayers.figure(inMoments: SkyFinder.frames(url, from: start, to: end, width: 1920, only: [4, 0, 8, 2, 6])) {
+            case .found(let mask, let share): (figure, isLarge) = (mask, share > 0.08)
+            case .nothing: break
+            case .unknown: isSure = false
+            }
+        }
+        let sky = isLarge ? nil : SkyFinder.mask(video: url, from: start, to: end)
+        let front: PhotoLayers.Front = sky == nil ? .figure : .landscape, found = sky ?? figure
+        // Not kept when the model could not look: next time it may.
+        if !isSure { return (found == nil ? .nothing : front, found) }
         try? files.createDirectory(at: folder, withIntermediateDirectories: true)
         if let found {
             let data = NSMutableData()
             if let target = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) {
                 CGImageDestinationAddImage(target, found, nil)
-                if CGImageDestinationFinalize(target) { try? data.write(to: file, options: .atomic) }
+                if CGImageDestinationFinalize(target) { try? data.write(to: file(front), options: .atomic) }
             }
         } else {
-            try? Data().write(to: none)
+            try? Data().write(to: nothing)
         }
         // Small files, but not without end.
         let all = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
@@ -375,6 +398,6 @@ enum VideoSky {
             func age(_ url: URL) -> Date { (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
             all.sorted { age($0) < age($1) }.prefix(all.count - kept).forEach { try? files.removeItem(at: $0) }
         }
-        return found
+        return (found == nil ? .nothing : front, found)
     }
 }

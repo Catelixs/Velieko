@@ -75,6 +75,20 @@ enum FrontTools {
 
     // MARK: - Objects
 
+    /// The object at a place (0...1, (0, 0) at the lower left), white where it is, of any size: what macOS sees with the soft
+    /// edge of the model, or only one of them when the other sees nothing there. Slow: not on the main thread.
+    static func object(at point: CGPoint, in objects: Objects?, _ model: Cutout.HairBrush?, isVideo: Bool = false) -> CGImage? {
+        let found = objects?.object(at: point)
+        guard let model, let seen = model.seen() else { return found }
+        if isVideo {
+            // Hair that waves has no use for a soft edge from one moment: a crisp one, as with what Velieko finds itself.
+            guard let shape = found.flatMap({ Cutout.gray($0) }) ?? Cutout.part(of: seen, at: point) else { return found }
+            return CutoutEdge.alpha(CutoutEdge.body(seen, shape), on: [model.picture]) ?? found
+        }
+        let mask = found.map { Cutout.object($0, others: objects?.others(at: point) ?? [], with: seen, on: model.picture) } ?? Cutout.part(of: seen, at: point)
+        return mask.flatMap { image($0, width: Cutout.side, height: Cutout.side) } ?? found
+    }
+
     /// The objects Vision finds in the picture (macOS 14 and later): people, animals and other things in front.
     final class Objects {
         private let handler: VNImageRequestHandler
@@ -100,12 +114,25 @@ enum FrontTools {
             self.found = found
         }
 
+        private func label(at point: CGPoint) -> Int {
+            let x = min(max(Int(point.x * CGFloat(width)), 0), width - 1), y = min(max(height - 1 - Int(point.y * CGFloat(height)), 0), height - 1)
+            return Int(labels[y * width + x])
+        }
+
+        /// 255 where another object is than the one at this place, at the size of the masks of `Cutout`; rows from the top.
+        func others(at point: CGPoint) -> [UInt8] {
+            let own = label(at: point), side = Cutout.side
+            return (0..<Cutout.count).map { i in
+                let label = Int(labels[i / side * height / side * width + i % side * width / side])
+                return label == 0 || label == own ? 0 : 255
+            }
+        }
+
         /// The object at a place in the picture, as parts of it with (0, 0) at the lower left; nil when there is none.
         /// White where the object is, at the size of the picture. Slow: not on the main thread.
         func object(at point: CGPoint) -> CGImage? {
             guard #available(macOS 14, *), let found = found as? VNInstanceMaskObservation else { return nil }
-            let x = min(max(Int(point.x * CGFloat(width)), 0), width - 1), y = min(max(height - 1 - Int(point.y * CGFloat(height)), 0), height - 1)
-            let label = Int(labels[y * width + x])
+            let label = label(at: point)
             guard label > 0, found.allInstances.contains(label),
                   let buffer = try? found.generateScaledMaskForImage(forInstances: IndexSet(integer: label), from: handler) else { return nil }
             let image = CIImage(cvPixelBuffer: buffer)

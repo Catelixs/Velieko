@@ -106,7 +106,39 @@ struct PhotoLayers {
         return context.createCGImage(ground, from: area)
     }
 
-    private static func cutOut(_ photo: CGImage) -> CGImage? {
+    enum VideoFigure { case found(CGImage, share: Double), nothing, unknown }
+
+    /// A person, animal or thing that stays in its place in a video, seen at some moments of it: white around it, see-through
+    /// where it stands. Nothing when it walks around: one mask is for the whole video. Unknown when the model can't work now.
+    static func figure(inMoments moments: [CGImage]) -> VideoFigure {
+        guard moments.count > 1, #available(macOS 14, *) else { return .nothing }
+        // The memory of the model really goes back to the Mac afterwards.
+        defer { malloc_zone_pressure_relief(nil, 0) }
+        Cutout.lock.lock(); defer { Cutout.lock.unlock() }
+        guard let finder = Cutout.Finder() else { return .unknown }
+        var masks: [[UInt8]] = []
+        for moment in moments {
+            let mask = autoreleasepool { () -> [UInt8]? in
+                guard let seen = finder.look(at: moment) else { return nil }
+                guard let figure = cutOut(moment).flatMap({ Cutout.gray($0) }) else { return isClear(seen) ? CutoutEdge.body(seen, nil) : nil }
+                return CutoutEdge.body(seen, figure)
+            }
+            // Clearly somewhere else already: no need to look at the rest.
+            guard let mask, masks.first.map({ Cutout.overlap($0, mask) > 0.35 }) ?? true else { return .nothing }
+            masks.append(mask)
+        }
+        guard let middle = Cutout.steady(masks), let front = CutoutEdge.alpha(middle, on: moments) else { return .nothing }
+        let area = CGRect(x: 0, y: 0, width: front.width, height: front.height)
+        let around = ClockDrawing.picture(area.size, 1) { context in
+            context.setFillColor(.white)
+            context.fill(area)
+            context.setBlendMode(.destinationOut)
+            context.draw(front, in: area)
+        }
+        return around.map { .found($0, share: Cutout.share(middle)) } ?? .nothing
+    }
+
+    static func cutOut(_ photo: CGImage) -> CGImage? {
         guard #available(macOS 14, *) else { return nil }
         let request = VNGenerateForegroundInstanceMaskRequest(), handler = VNImageRequestHandler(cgImage: photo)
         guard (try? handler.perform([request])) != nil, let found = request.results?.first, !found.allInstances.isEmpty, found.allInstances.count <= mostFigures,
@@ -188,11 +220,11 @@ enum DepthHelp {
             column.widthAnchor.constraint(equalToConstant: 184).isActive = true
             return column
         }
-        let both = Form.row([example(true, L("Works well"), L("A clear sky above mountains, trees or a city. In photos also one clear person, animal or thing.")),
+        let both = Form.row([example(true, L("Works well"), L("A clear sky above mountains, trees or a city, or one clear person, animal or thing.")),
                              example(false, L("Does not work well"), L("Busy pictures, games, and videos in which the camera moves: your Mac can't tell what is in front."))])
         both.alignment = .top
         both.spacing = 18
-        let page = Form.column([both, Form.note(L("In a video only the landscape can be in front, not people who move.")),
+        let page = Form.column([both, Form.note(L("In a video they have to stay in their place: someone who walks around can't be in front.")),
                                 Form.note(L("Not quite right? Click Adjust… and paint it yourself."))], spacing: 12)
         let holder = NSView()
         holder.addSubview(page)

@@ -46,7 +46,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("energy", testEnergy), ("lessMotion", testLessMotion), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("videoFigures", videoFigures), ("videoFigure", testVideoFigure), ("energy", testEnergy), ("lessMotion", testLessMotion), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("stress", testStress), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             autoreleasepool { test() }
@@ -1726,8 +1726,8 @@ final class SelfTest {
         check(undos == 25, "undo keeps the last 25 steps (\(undos))")
         editor.startOverForTest()
         editor.clickForTest(.object, at: sky)
-        wait(5) { editor.noteForTest != nil }
-        check(editor.noteForTest != nil && editor.isAutomaticForTest && editor.coverageForTest(at: sky) < 0.1, "object: says so when there is none: \(editor.noteForTest ?? "-")")
+        wait(40) { editor.busyForTest == 0 }
+        check(editor.noteForTest == L("No object there. Try the magic wand.") && editor.isAutomaticForTest && editor.coverageForTest(at: sky) < 0.1, "object: says so when there is none: \(editor.noteForTest ?? "-")")
         if let path = ProcessInfo.processInfo.environment["OBJECTPHOTO"], let photo = TemplateImages.picture(URL(fileURLWithPath: path), pixels: 1024) {
             let object = FrontTools.Objects(photo)?.object(at: CGPoint(x: 0.5, y: 0.5))
             let part = object.flatMap(DayFit.lightness) ?? 0
@@ -1928,6 +1928,39 @@ final class SelfTest {
         check((100...140).contains(at(both, 500, 290)), "cutout: hair stays soft (\(at(both, 500, 290)))")
         check(at(both, 1000, 1000) == 0 && at(both, 850, 500) == 0, "cutout: haze far away goes")
         check(Cutout.join(mask { _, _ in 0 }, figure) == figure, "cutout: when the model sees nothing, macOS decides")
+        // Half see-through pieces all over the body: the model doubts, then nothing may shine through.
+        let unsure = mask { x, y in body(x, y) ? ((x / 40 + y / 40) % 4 == 0 ? 120 : 255) : 0 }, plain = mask { x, y in body(x, y) ? 255 : 0 }
+        check(Cutout.doubt(hair, in: plain) < 0.01 && Cutout.doubt(unsure, in: plain) > 0.15 && Cutout.join(unsure, plain) == plain, "cutout: when the model doubts, macOS decides")
+        check(Cutout.overlap(plain, plain) == 1 && Cutout.overlap(plain, mask { x, y in body(x - 100, y) ? 255 : 0 }) < 0.7 && Cutout.overlap(mask { _, _ in 0 }, mask { _, _ in 0 }) == 0, "cutout: how much two moments are the same")
+        check(Cutout.middle([plain, mask { _, _ in 0 }, plain]) == plain && Cutout.middle([]) == nil, "cutout: the middle of some moments")
+        let passing = { (at: Int) in mask { x, y in body(x, y) || ((at..<at + 60).contains(x) && y < 900) ? 255 : 0 } }
+        check(Cutout.steady([passing(20), passing(120), passing(220), passing(800), passing(900)]) == plain, "cutout: a tree that passes by goes, the figure stays")
+        check(Cutout.steady((0..<5).map { step in mask { x, y in body(x - step * 60, y) ? 255 : 0 } }) == nil, "cutout: nothing when it walks")
+        // The crisp edge: a gap between arm and body stays open, a place where the model fades away does not.
+        let gap = { (x: Int, y: Int) in (400..<460).contains(x) && (500..<700).contains(y) }
+        let withGap = CutoutEdge.body(mask { x, y in body(x, y) && !gap(x, y) ? 255 : 0 }, plain)
+        check(at(withGap, 430, 600) == 0 && at(withGap, 350, 600) == 255, "cutout: a real gap stays open")
+        let fading = CutoutEdge.body(mask { x, y in !body(x, y) ? 0 : y < 500 ? 255 : UInt8(max(0, 255 - (y - 500))) }, plain)
+        check(at(fading, 500, 880) == 255, "cutout: where the model fades away is no gap")
+        check(CutoutEdge.body([UInt8](repeating: 0, count: Cutout.count), nil).allSatisfy { $0 == 0 }, "cutout: nothing stays nothing")
+        // The rough body is some pixels wrong; the edge has to land on the line of the picture.
+        let drawn = ClockDrawing.picture(CGSize(width: 1280, height: 720), 1) { context in
+            context.setFillColor(CGColor(red: 0.1, green: 0.3, blue: 0.4, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: 1280, height: 720))
+            context.setFillColor(CGColor(red: 0.95, green: 0.8, blue: 0.7, alpha: 1)); context.fill(CGRect(x: 400, y: 100, width: 400, height: 500))
+        }!
+        let rough = mask { x, y in (Int(403.0 / 1.25)..<Int(797.0 / 1.25)).contains(x) && (Int(123.0 * 1024 / 720)..<Int(617.0 * 1024 / 720)).contains(y) ? 255 : 0 }
+        if let edge = CutoutEdge.alpha(rough, on: [drawn]) {
+            var alpha = [UInt8](repeating: 0, count: 1280 * 720)
+            alpha.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: 1280, height: 720, bitsPerComponent: 8, bytesPerRow: 1280, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)?.draw(edge, in: CGRect(x: 0, y: 0, width: 1280, height: 720)) }
+            let row = 360 * 1280
+            check(alpha[row + 397] < 10 && alpha[row + 402] > 245 && alpha[row + 797] > 245 && alpha[row + 802] < 10, "cutout: the edge lies on the line (\((396...403).map { alpha[row + $0] }))")
+        } else { check(false, "cutout: a crisp edge") }
+        check(CutoutEdge.alpha(rough, on: []) == nil, "cutout: no picture, no edge")
+        // The object tool: two things next to each other, and a click on one of them.
+        let two = mask { x, y in (200..<800).contains(y) && ((100..<400).contains(x) || (600..<900).contains(x)) ? 255 : 0 }
+        let one = Cutout.part(of: two, at: CGPoint(x: 0.25, y: 0.5))
+        check(one.map { at($0, 250, 500) == 255 && at($0, 750, 500) == 0 } == true, "cutout: only the thing that was clicked")
+        check(Cutout.part(of: two, at: CGPoint(x: 0.5, y: 0.5)) == nil && Cutout.part(of: two, at: CGPoint(x: 9, y: -9)) == nil && Cutout.part(of: [], at: .zero) == nil && Cutout.part(of: mask { _, _ in 255 }, at: .zero) == nil, "cutout: nothing there, or everything")
         check(at(Cutout.join(hair, nil), 500, 600) == 255, "cutout: also without macOS")
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("cutout\(getpid()).bin")
         try? Data([1, 2, 3]).write(to: file)
@@ -1957,6 +1990,157 @@ final class SelfTest {
         } else { check(false, "cutout: an answer to replace") }
         try? Data([1, 2, 3, 4]).write(to: file)
         check(Cutout.kept(for: file) == nil, "cutout: another photo in the same place is looked at again")
+    }
+
+    /// A figure that stays in its place in a video, and one that walks. `FIGURE=<picture with see-through around it>`: another than the drawn one.
+    private func testVideoFigure() {
+        var shown: VideoWallpaperView? { preview?.content as? VideoWallpaperView }
+        tab(0)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("videofigure\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let given = ProcessInfo.processInfo.environment["FIGURE"].flatMap { NSImage(contentsOfFile: $0) }
+        func moment(_ time: Double, walks: Bool) -> CGImage? {
+            ClockDrawing.picture(CGSize(width: 960, height: 540), 1) { context in
+                NSGraphicsContext.saveGraphicsState()
+                defer { NSGraphicsContext.restoreGraphicsState() }
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+                NSColor(hex: "#27506B")!.setFill()
+                NSRect(x: 0, y: 0, width: 960, height: 540).fill()
+                let x = walks ? 60 + time * 190 : 330 + sin(time * 3) * 2
+                if let given { given.draw(in: NSRect(x: x, y: 20, width: 300 * given.size.width / given.size.height, height: 480)); return }
+                NSColor(hex: "#F2B48C")!.setFill()
+                NSBezierPath(ovalIn: NSRect(x: x + 95, y: 330, width: 110, height: 130)).fill()
+                NSColor(hex: "#3A2016")!.setFill()
+                NSBezierPath(ovalIn: NSRect(x: x + 85, y: 410, width: 130, height: 75)).fill()
+                for eye in [122.0, 164] { NSBezierPath(ovalIn: NSRect(x: x + eye, y: 388, width: 13, height: 13)).fill() }
+                NSColor(hex: "#E8443A")!.setFill()
+                NSBezierPath(roundedRect: NSRect(x: x + 60, y: 130, width: 180, height: 210), xRadius: 50, yRadius: 50).fill()
+                NSColor(hex: "#F7E9D0")!.setFill()
+                for leg in [85.0, 160] { NSBezierPath(rect: NSRect(x: x + leg, y: 0, width: 55, height: 140)).fill() }
+            }
+        }
+        func film(_ name: String, walks: Bool) -> URL? {
+            let url = folder.appendingPathComponent(name + ".mp4")
+            guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return nil }
+            let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 960, AVVideoHeightKey: 540])
+            let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 960, kCVPixelBufferHeightKey as String: 540])
+            writer.add(input)
+            guard writer.startWriting() else { return nil }
+            writer.startSession(atSourceTime: .zero)
+            for n in 0..<30 {
+                wait(5) { input.isReadyForMoreMediaData }
+                var buffer: CVPixelBuffer?
+                guard let pool = frames.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess, let buffer, let image = moment(Double(n) / 10, walks: walks) else { return nil }
+                CIContext().render(CIImage(cgImage: image), to: buffer)
+                frames.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(n), timescale: 10))
+            }
+            input.markAsFinished()
+            var isDone = false
+            writer.finishWriting { DispatchQueue.main.async { isDone = true } }
+            wait(10) { isDone }
+            return writer.status == .completed ? url : nil
+        }
+        guard let still = film("Stands", walks: false), let walking = film("Walks", walks: true) else { return check(false, "test videos are made") }
+        func ask(_ url: URL) -> (front: PhotoLayers.Front?, seconds: Double) {
+            var front: PhotoLayers.Front?
+            let start = Date()
+            VideoSky.front(of: url, from: 0, to: 0) { front = $0 }
+            wait(90) { front != nil }
+            return (front, Date().timeIntervalSince(start))
+        }
+        check(ask(walking).front == .nothing, "video: someone who walks is not in front")
+        let first = ask(still)
+        guard #available(macOS 14, *) else { return check(first.front == .nothing, "video: no figures on macOS 13") }
+        check(first.front == .figure, "video: a figure that stays in its place is found (\(String(format: "%.1f", first.seconds)) s)")
+        guard first.front == .figure else { return }
+        var mask: CGImage?, isReady = false, start = Date()
+        VideoSky.find(still, from: 0, to: 0) { mask = $0; isReady = true }
+        wait(20) { isReady }
+        check(Date().timeIntervalSince(start) < 1 && mask.map { abs(Double($0.width) / Double($0.height) - 960.0 / 540) < 0.01 } == true, "video: kept, in the shape of the video (\(mask?.width ?? 0) x \(mask?.height ?? 0))")
+        host.importVideos([still])
+        wait(8) { self.host.pickedVideo?.title == "Stands" }
+        flip("clock")
+        press("clockOptions")
+        clockPage(.more)
+        wait(30) { self.texts().contains(L("Behind the figure")) }
+        check(texts().contains(L("Behind the figure")) && control("clockBehind", NSSwitch.self)?.isEnabled == true, "video: the window says so")
+        wait(10) { shown?.clockIsBehind == true }
+        check(shown?.clockIsBehind == true, "video: the clock stands behind the figure")
+        flip("clockBehind")
+        check(shown?.clockIsBehind == false, "video: and in front when chosen")
+        flip("clockBehind")
+        press("frontEdit")
+        wait(30) { FrontEditor.shown?.isReady == true && FrontEditor.shown?.toolsReadyForTest == true }
+        guard let editor = FrontEditor.shown else { return check(false, "video: the editor opens") }
+        let body = CGPoint(x: 0.5, y: 0.45), beside = CGPoint(x: 0.12, y: 0.5)
+        check(editor.isAutomaticForTest && editor.coverageForTest(at: body) > 0.9 && editor.coverageForTest(at: beside) < 0.1, "video: the editor starts with the figure")
+        editor.clickForTest(.object, at: body, erasing: true)
+        wait(60) { editor.busyForTest == 0 }
+        check(editor.coverageForTest(at: body) < 0.2, "object tool: takes the figure away (\(editor.coverageForTest(at: body)))")
+        start = Date()
+        editor.clickForTest(.object, at: body)
+        wait(60) { editor.busyForTest == 0 }
+        check(editor.coverageForTest(at: body) > 0.9 && editor.coverageForTest(at: beside) < 0.1, "object tool: and brings it back (\(String(format: "%.1f", Date().timeIntervalSince(start))) s)")
+        editor.finishForTest(saving: false)
+        wait(0.3)
+        check(FrontEditor.shown == nil && !FrontEdits.has(still), "video: cancel keeps nothing")
+        host.cancel()
+    }
+
+    /// `VIDEOFIGURES=<video>,<video>… VIDEOOUT=<folder>`: what stands in front in videos, and what the object tool makes of a
+    /// click at `VIDEOCLICK=<x>,<y>`, as pictures, and how long it takes.
+    private func videoFigures() {
+        let given = ProcessInfo.processInfo.environment
+        guard let paths = given["VIDEOFIGURES"], let out = given["VIDEOOUT"] else { return }
+        let click = (given["VIDEOCLICK"] ?? "0.5,0.5").split(separator: ",").compactMap { Double($0) }
+        for path in paths.split(separator: ",").map(String.init) {
+            let url = URL(fileURLWithPath: path), name = url.deletingPathExtension().lastPathComponent, isPhoto = ["jpg", "png"].contains(url.pathExtension)
+            let moments = isPhoto ? [TemplateImages.picture(url, pixels: 1600)].compactMap { $0 } : SkyFinder.frames(url, from: 0, to: 0, width: 1920, only: [4, 0, 8, 2, 6])
+            guard moments.count == (isPhoto ? 1 : 5) else { check(false, "\(name): \(moments.count) moments"); continue }
+            func save(_ mask: CGImage?, _ what: String, on moment: CGImage) {
+                guard let mask, let front = Cutout.apply(mask, to: moment) else { return }
+                let area = CGRect(x: 0, y: 0, width: front.width, height: front.height)
+                let shown = ClockDrawing.picture(area.size, 1) { context in
+                    context.setFillColor(CGColor(red: 1, green: 0, blue: 0.6, alpha: 1)); context.fill(area); context.draw(front, in: area)
+                }
+                if let shown { try? NSBitmapImageRep(cgImage: shown).representation(using: .jpeg, properties: [:])?.write(to: URL(fileURLWithPath: "\(out)/\(name)-\(what).jpg")) }
+            }
+            var start = Date()
+            let sky = isPhoto ? nil : SkyFinder.mask(video: url, from: 0, to: 0)
+            var line = String(format: "%@: sky %@ (%.1f s)", name, sky == nil ? "no" : "yes", Date().timeIntervalSince(start))
+            if let sky { try? NSBitmapImageRep(cgImage: sky).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(out)/\(name)-sky.png")) }
+            start = Date()
+            if case .found(let mask, _) = PhotoLayers.figure(inMoments: moments) { line += ", figure yes"
+                try? NSBitmapImageRep(cgImage: mask).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(out)/\(name)-mask.png"))
+                save(FrontEditor.inverted(mask), "figure", on: moments[1]) } else { line += ", figure no" }
+            line += String(format: " (%.1f s)", Date().timeIntervalSince(start))
+            if #available(macOS 14, *), given["VIDEORAW"] != nil, let finder = Cutout.Finder() {
+                // What each finder says by itself, also from closer by.
+                func keep(_ image: CGImage?, _ what: String) { if let image { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(out)/\(name)-\(what).png")) } }
+                let photo = moments[0], high = photo.height, wide = photo.width
+                keep(photo, "photo")
+                for (part, area) in [("whole", CGRect(x: 0, y: 0, width: wide, height: high)), ("left", CGRect(x: 0, y: 0, width: high, height: high)), ("mid", CGRect(x: (wide - high) / 2, y: 0, width: high, height: high)), ("right", CGRect(x: wide - high, y: 0, width: high, height: high))] {
+                    guard let crop = photo.cropping(to: area) else { continue }
+                    keep(finder.look(at: crop).flatMap { white($0) }, "model-\(part)")
+                    keep(PhotoLayers.cutOut(crop).flatMap { Cutout.gray($0) }.flatMap { white($0) }, "vision-\(part)")
+                }
+                func white(_ values: [UInt8]) -> CGImage? {
+                    var copy = values
+                    return copy.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 1024, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?.makeImage() }
+                }
+            }
+            if click.count == 2, #available(macOS 14, *) {
+                let point = CGPoint(x: click[0], y: click[1]), objects = FrontTools.Objects(moments[0])
+                save(objects?.object(at: point), "object-old", on: moments[0])
+                start = Date()
+                let model = Cutout.HairBrush(moments[0])
+                save(FrontTools.object(at: point, in: objects, model, isVideo: !isPhoto), "object", on: moments[0])
+                if let seen = model.seen(), let found = objects?.object(at: point).flatMap({ Cutout.gray($0) }) { line += String(format: ", doubt %.3f", Cutout.doubt(seen, in: found)) }
+                line += String(format: ", object %.1f s", Date().timeIntervalSince(start))
+            }
+            check(true, line)
+        }
     }
 
     /// The same place of the mouse, with "Calmer 3D effect" and back: right away, without making the wallpaper again.
@@ -3086,10 +3270,13 @@ final class SelfTest {
         let actions = only.map { only in allActions.filter { only.contains($0.0) } } ?? allActions
         var done: [String: Int] = [:]
         func memory() -> Int {
-            var info = mach_task_basic_info(), count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
-            let result = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count) } }
-            return result == KERN_SUCCESS ? Int(info.resident_size) / 1_048_576 : 0
+            // What Activity Monitor shows; files that are only mapped in, such as the model, do not count.
+            var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+            let result = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+            return result == KERN_SUCCESS ? Int(info.phys_footprint) / 1_048_576 : 0
         }
+        // Finding figures in videos takes memory for a moment: that is not what is measured here.
+        func settled() { var isDone = false; VideoSky.whenDoneForTest { isDone = true }; wait(90) { isDone }; wait(1) }
         let memoryBefore = memory()
         let steps = Int(ProcessInfo.processInfo.environment["STRESS_STEPS"] ?? "") ?? 400
         let start = Date()
@@ -3149,6 +3336,7 @@ final class SelfTest {
                 FileHandle.standardError.write("alive=\(VideoWallpaperView.alive) desktopWindows=\(windows.count) visible=\(windows.filter(\.isVisible).count) all=\(NSApp.windows.count)\n".data(using: .utf8)!)
             }
         }
+        settled()
         let memoryAfter = memory()
         check(memoryAfter < memoryBefore + 500, "stress: memory stays sane (\(memoryBefore) → \(memoryAfter) MB)")
         let windows = NSApp.windows.filter { $0.level.rawValue == Int(CGWindowLevelForKey(.desktopWindow)) && $0.isVisible }.count
@@ -3194,6 +3382,7 @@ final class SelfTest {
         check(abs(saved.fit(last.id.uuidString, at: Place.all[0]).zoom - 1.99) < 0.001, "stress: the last zoom is kept (\(saved.fit(last.id.uuidString, at: Place.all[0]).zoom))")
 
         // The search window and the painting window, opened and closed again and again.
+        settled()
         let sheetMemory = memory()
         for round in 0..<20 {
             autoreleasepool {
@@ -3265,6 +3454,7 @@ final class SelfTest {
 
         // The window opened and closed again and again, also halfway through its pages.
         host.cancel()
+        settled()
         let windowMemory = memory()
         for round in 0..<20 {
             autoreleasepool {
@@ -3276,6 +3466,7 @@ final class SelfTest {
         wait(1)
         tab(0)
         check(window.isVisible && window.attachedSheet == nil && card(.video(saved.playlist[0].id)) != nil, "stress: window closed and opened 20 times, it works")
+        settled()
         check(memory() < windowMemory + 150, "stress: opening the window again costs no memory each time (\(windowMemory) → \(memory()) MB)")
 
         VideoStore.shared.update { $0 = before }
