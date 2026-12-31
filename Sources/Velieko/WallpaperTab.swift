@@ -447,7 +447,7 @@ final class WallpaperTab: NSView {
             everywhere.setContentCompressionResistancePriority(.required, for: .horizontal)
             line.addArrangedSubview(everywhere)
         }
-        line.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        line.heightAnchor.constraint(equalToConstant: 18).isActive = true
         let column = Form.column([places, heading, line] + rows + [Form.spacer()], spacing: 8)
         column.setCustomSpacing(9, after: places)
         column.setCustomSpacing(2, after: heading)
@@ -818,7 +818,7 @@ final class MovingFrontRow: NSStackView {
         label.widthAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true
         [bar, label, cancel].forEach(addArrangedSubview)
         // As high as the switch it stands in for, so nothing below it moves.
-        heightAnchor.constraint(greaterThanOrEqualToConstant: NSSwitch().fittingSize.height).isActive = true
+        heightAnchor.constraint(equalToConstant: 18).isActive = true
         spacing = 8
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: MovingFrontJob.changed, object: nil)
         refresh()

@@ -2255,15 +2255,24 @@ final class SelfTest {
             let gap = abs(now.shown - now.wanted)
             if min(gap, 30 - gap) > 1 { late += 1 }
         }
-        check(shown?.clockIsBehind == true && seen.count > 12 && late <= 2, "moving: in step with the video (\(seen.count) pictures, late \(late))")
+        // Under other windows the preview stands still, and the masks with it.
+        let isSeen = window.occlusionState.contains(.visible)
+        check(shown?.clockIsBehind == true && (seen.count > 12 || !isSeen) && late <= 2, "moving: in step with the video (\(seen.count) pictures, late \(late), window seen \(isSeen))")
         press("save")
         wait(5) { (self.desktop as? VideoWallpaperView)?.movingForTest != nil }
         check((desktop as? VideoWallpaperView)?.movingForTest != nil && saved.playlist.first { $0.id == item.id }?.followsFigure == true, "moving: on the desktop after Save")
-        (desktop as? VideoWallpaperView)?.setPaused(true); wait(0.3)
-        let still = (desktop as? VideoWallpaperView)?.movingForTest
-        wait(0.5)
-        check(still != nil && still?.shown == (desktop as? VideoWallpaperView)?.movingForTest?.shown && still?.shown == still?.wanted, "moving: stands still with the video (\(still.map { "\($0)" } ?? "-"))")
-        (desktop as? VideoWallpaperView)?.setPaused(false)
+        // Several times: it may stop just between two pictures.
+        var moved: [String] = []
+        for _ in 0..<8 {
+            (desktop as? VideoWallpaperView)?.setPaused(true)
+            wait(0.35)
+            let still = (desktop as? VideoWallpaperView)?.movingForTest
+            wait(0.15)
+            if still == nil || still?.shown != (desktop as? VideoWallpaperView)?.movingForTest?.shown || still?.shown != still?.wanted { moved.append(still.map { "\($0)" } ?? "-") }
+            (desktop as? VideoWallpaperView)?.setPaused(false)
+            wait(0.23)
+        }
+        check(moved.isEmpty, "moving: stands still with the video (\(moved))")
 
         // Another part, and files that someone else made.
         check(MovingFront(url, from: 0.5, to: 2) != nil && MovingFront(url, from: 0, to: 0) != nil, "moving: a shorter part needs no new work")

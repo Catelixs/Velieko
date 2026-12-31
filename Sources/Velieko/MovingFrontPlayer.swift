@@ -13,7 +13,18 @@ final class MovingFrontPlayer {
     private var surfaces: [IOSurface] = []
     private var bytes: [UInt8]
     private(set) var shown = -1
-    var isPaused = false { didSet { link?.isPaused = isPaused; if isPaused { step(at: CACurrentMediaTime()) } } }
+    var isPaused = false {
+        didSet {
+            link?.isPaused = isPaused
+            guard isPaused else { return }
+            step(at: CACurrentMediaTime())
+            // The video may still show one more picture before it really stands still.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                guard let self, self.isPaused else { return }
+                self.step(at: CACurrentMediaTime())
+            }
+        }
+    }
 
     /// `layer`: the mask over the clock.
     init(_ front: MovingFront, _ player: AVPlayer, _ layer: CALayer) {
