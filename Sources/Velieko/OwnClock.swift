@@ -18,8 +18,17 @@ extension WallpaperSettings {
     }
 
     /// Its own clock is kept while it is off, so turning it on again brings it back.
-    mutating func setOwnClock(_ isOwn: Bool, for choice: String) {
-        if isOwn { sharesClock.remove(clockKey(choice)) } else { sharesClock.insert(clockKey(choice)) }
+    /// Is there no shared clock yet, then the one you see becomes it: turning the switch off never makes a clock
+    /// disappear. Turned on again before saving, the shared one is as it was (`saved`).
+    mutating func setOwnClock(_ isOwn: Bool, for choice: String, saved: WallpaperSettings) {
+        let key = clockKey(choice)
+        if isOwn {
+            sharesClock.remove(key)
+            if sharesClock.isEmpty, !saved.clock.isOn, clock == ownClocks[key] { clock = saved.clock }
+        } else {
+            if !clock.isOn { clock = self[clock: choice] }
+            sharesClock.insert(key)
+        }
     }
 
     /// The clock on a wallpaper. Changing it changes only that wallpaper, or the shared clock when it uses that.

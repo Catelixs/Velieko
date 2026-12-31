@@ -1531,6 +1531,17 @@ final class SelfTest {
         press("cancel")
         check(!host.hasChanges && host.clock.colour == "#7DB4FF", "own clock: Cancel undoes the switch too")
 
+        // No shared clock yet: turned off, the clock you see stays and becomes the shared one.
+        let shared = saved
+        VideoStore.shared.update { ($0.clock, $0.sharesClock) = (ClockStyle(), []) }
+        host.reloadFromStore()
+        flip("ownClock")
+        check(host.clock.isOn && host.clock.colour == "#FFD43B" && own()?.state == .off && host.draft.clock.colour == "#FFD43B", "own clock: off without a shared one keeps the clock you see")
+        flip("ownClock")
+        check(!host.hasChanges && !host.draft.clock.isOn && host.clock.colour == "#FFD43B", "own clock: on again leaves the others without a clock")
+        VideoStore.shared.update { $0 = shared }
+        host.reloadFromStore()
+
         // On disk: the shown one where Widiko and older versions look, and rubbish does no harm.
         VideoStore.shared.update { $0.sharesClock = [] }
         func onDisk() -> [String: Any] { (try? Data(contentsOf: VideoStore.fileURL)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:] }
@@ -1560,7 +1571,7 @@ final class SelfTest {
         guard let video = before.playlist.first else { return check(false, "own clock: needs a video") }
         var gone = saved
         gone[clock: video.id.uuidString].colour = "#7BE0A6"
-        gone.setOwnClock(false, for: video.id.uuidString)
+        gone.setOwnClock(false, for: video.id.uuidString, saved: saved)
         gone.forget(video)
         check(gone.ownClocks[video.id.uuidString] == nil && gone.hasOwnClock(video.id.uuidString), "own clock: gone with its video")
         if WallpaperScreen.all.count > 1 {

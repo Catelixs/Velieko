@@ -483,7 +483,7 @@ final class WallpaperTab: NSView {
     private func ownClockRow() -> NSView {
         let row = Form.toggle("ownClock", L("Own clock for this wallpaper"), host.draft.hasOwnClock(host.picked)) { [weak self] control in
             guard let host = self?.host else { return }
-            host.change(refresh: true) { [picked = host.picked] in $0.setOwnClock(control.state == .on, for: picked) }
+            host.change(refresh: true) { [picked = host.picked] in $0.setOwnClock(control.state == .on, for: picked, saved: VideoStore.shared.settings) }
         }
         row.toolTip = L("On: this clock only belongs to this wallpaper. Off: the same clock as the other wallpapers without their own.")
         return row
