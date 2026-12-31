@@ -20,6 +20,8 @@ Velieko puts a moving wallpaper on your desktop: your own video, GIF or photo, o
 
 It is still in beta: things can change or go wrong.
 
+<img src="docs/images/venster.png" width="100%" alt="The Velieko window: Mountain Cloud is playing, with a large clock in the blue sky">
+
 ## What you can do with it
 
 <img src="docs/images/readme/behind-en.svg" width="100%" alt="Your clock can step behind: a red clock and the date, half behind a white lighthouse">

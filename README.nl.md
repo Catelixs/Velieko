@@ -20,6 +20,8 @@ Velieko zet een bewegende wallpaper op je bureaublad: je eigen video, GIF of fot
 
 Het is nog in bèta: dingen kunnen veranderen of misgaan.
 
+<img src="docs/images/venster-nl.png" width="100%" alt="Het venster van Velieko: Bergwolk speelt, met een grote klok in de blauwe lucht">
+
 ## Wat je ermee kunt
 
 <img src="docs/images/readme/behind-nl.svg" width="100%" alt="Zet je klok erachter: een rode klok en de datum, half achter een witte vuurtoren">
