@@ -82,6 +82,9 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper, Fitti
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+        // Here, not when the layer goes: macOS can hold the layer a moment longer, and
+        // letting go of the player on its own thread made the whole app hang.
+        playerLayer.player = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
     }
@@ -227,6 +230,8 @@ final class VideoWallpaperView: NSView, PausableWallpaper, ClockWallpaper, Fitti
     /// How far the clock and the video are apart, and whether the sky stays on the video.
     var depthForTest: CGFloat { clockHolder.transform.m41 - playerLayer.transform.m41 }
     var skyFollowsVideo: Bool { CATransform3DEqualToTransform(skyLayer.transform, playerLayer.transform) && skyLayer.position == playerLayer.position }
+    /// The layer, to look at after the view is gone.
+    var layerForTest: AVPlayerLayer { playerLayer }
     static var alive: Int { autoreleasepool { all.allObjects.count } }
 
     /// What macOS can do during sleep: the player stops, nobody is told.

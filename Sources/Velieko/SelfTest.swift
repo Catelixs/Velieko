@@ -3342,6 +3342,16 @@ final class SelfTest {
         tab(0)
         let before = saved, videos = saved.playlist.filter { !$0.isPhoto && $0.fileExists }
         guard videos.count > 1 else { return check(false, "stress: needs two videos") }
+        // macOS can hold the layer of a video a moment longer than the app: it must be loose from
+        // its player by then, or both wait for each other and the app hangs.
+        var layer: AVPlayerLayer?
+        autoreleasepool {
+            let view = VideoWallpaperView(fileURL: URL(fileURLWithPath: videos[0].path), trimStart: 0, trimEnd: 0, muted: true, volume: 0, speed: 1, frame: NSRect(x: 0, y: 0, width: 64, height: 40))
+            layer = view.layerForTest
+            check(layer?.player != nil, "stress: a wallpaper shows its video")
+        }
+        wait(3) { layer?.player == nil }
+        check(layer?.player == nil, "stress: a wallpaper that goes lets go of its video itself")
         var seed: UInt64 = UInt64(ProcessInfo.processInfo.environment["STRESS_SEED"] ?? "") ?? 42
         func random(_ count: Int) -> Int {
             seed = seed &* 6364136223846793005 &+ 1442695040888963407
