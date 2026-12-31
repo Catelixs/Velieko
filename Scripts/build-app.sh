@@ -96,6 +96,12 @@ cat > "$APP/Contents/Info.plist" << PLIST
   <string>6.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <!-- macOS otherwise keeps over 100 MB of empty memory for Velieko after looking for what is in front of a video. -->
+  <key>LSEnvironment</key>
+  <dict>
+    <key>MallocLargeCache</key>
+    <string>0</string>
+  </dict>
   <key>LSUIElement</key>
   <true/>
   <key>CFBundleURLTypes</key>

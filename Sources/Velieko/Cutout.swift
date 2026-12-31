@@ -51,9 +51,27 @@ enum Cutout {
     }
 
     /// The middle value at each place, so hair that waves or a hand that moves for a moment does not count.
-    static func middle(_ masks: [[UInt8]]) -> [UInt8]? {
-        guard let first = masks.first else { return nil }
-        return masks.count == 1 ? first : first.indices.map { i in masks.map { $0[i] }.sorted()[masks.count / 2] }
+    static func middle(_ moments: [[UInt8]]) -> [UInt8]? {
+        guard var result = moments.first else { return nil }
+        let number = moments.count, length = result.count, rows = 64
+        guard number > 1, moments.allSatisfy({ $0.count == length }) else { return number == 1 ? result : nil }
+        result.withUnsafeMutableBufferPointer { result in
+            let result = result
+            DispatchQueue.concurrentPerform(iterations: rows) { row in
+                var values = [UInt8](repeating: 0, count: number)
+                for i in length * row / rows..<length * (row + 1) / rows {
+                    for n in 0..<number {
+                        // Put each in its place right away: with so few that is quickest.
+                        let value = moments[n][i]
+                        var at = n
+                        while at > 0, values[at - 1] > value { values[at] = values[at - 1]; at -= 1 }
+                        values[at] = value
+                    }
+                    result[i] = values[number / 2]
+                }
+            }
+        }
+        return result
     }
 
     /// The answer of the model. It is loaded for one photo and goes again: the answers are kept, so it is seldom needed.

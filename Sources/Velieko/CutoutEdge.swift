@@ -111,26 +111,7 @@ enum CutoutEdge {
     /// The usual colour of each place, RGBA, a little soft against noise.
     private static func usual(_ moments: [CGImage], _ width: Int, _ height: Int) -> [UInt8]? {
         let pictures = moments.compactMap { FrontTools.pixels(of: $0, width: width, height: height)?.data }
-        guard pictures.count == moments.count, var result = pictures.first else { return nil }
-        if pictures.count > 2 {
-            let number = pictures.count
-            result.withUnsafeMutableBufferPointer { result in
-                let result = result
-                DispatchQueue.concurrentPerform(iterations: height) { y in
-                    var values = [UInt8](repeating: 0, count: number)
-                    for i in y * width * 4..<(y + 1) * width * 4 where i % 4 != 3 {
-                        for n in 0..<number {
-                            // Put each in its place right away: with so few that is quickest.
-                            let value = pictures[n][i]
-                            var at = n
-                            while at > 0, values[at - 1] > value { values[at] = values[at - 1]; at -= 1 }
-                            values[at] = value
-                        }
-                        result[i] = values[number / 2]
-                    }
-                }
-            }
-        }
+        guard pictures.count == moments.count, var result = pictures.count > 2 ? Cutout.middle(pictures) : pictures.first else { return nil }
         var soft = [UInt8](repeating: 0, count: result.count)
         let done = result.withUnsafeMutableBytes { from in
             soft.withUnsafeMutableBytes { to -> Bool in
