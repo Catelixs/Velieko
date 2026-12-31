@@ -2391,18 +2391,22 @@ final class SelfTest {
         wait(5) { (self.desktop as? VideoWallpaperView)?.movingForTest != nil }
         check((desktop as? VideoWallpaperView)?.movingForTest != nil && saved.playlist.first { $0.id == item.id }?.followsFigure == true, "moving: on the desktop after Save")
         // Several times: it may stop just between two pictures.
-        var moved: [String] = []
-        for _ in 0..<8 {
+        var moved: [String] = [], rounds = 0, tries = 0
+        while rounds < 8, tries < 20 {
+            tries += 1
             (desktop as? VideoWallpaperView)?.setPaused(true)
             wait(0.55)
             let still = (desktop as? VideoWallpaperView)?.movingForTest
             wait(0.15)
             let state = (desktop as? VideoWallpaperView)?.diagnosticState()["playback"] as? String ?? "-", later = (desktop as? VideoWallpaperView)?.movingForTest
+            // Another app came in front: Velieko itself lets the video go on, so this round says nothing.
+            guard state != "playing" else { wait(0.23); continue }
+            rounds += 1
             if still == nil || still?.shown != later?.shown || still?.shown != still?.wanted { moved.append("\(still.map { "\($0)" } ?? "-") then \(later.map { "\($0)" } ?? "-") \(state)") }
             (desktop as? VideoWallpaperView)?.setPaused(false)
             wait(0.23)
         }
-        check(moved.isEmpty, "moving: stands still with the video (\(moved))")
+        check(moved.isEmpty && rounds == 8, "moving: stands still with the video (\(moved), \(rounds) of \(tries))")
 
         // Another part, and files that someone else made.
         check(MovingFront(url, from: 0.5, to: 2) != nil && MovingFront(url, from: 0, to: 0) != nil, "moving: a shorter part needs no new work")

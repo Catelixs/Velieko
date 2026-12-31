@@ -19,7 +19,9 @@ enum FrontTracker {
         let count = width * height
         var votes = Votes(yes: own.mask.map { $0.map(Float.init) } ?? [Float](repeating: 0, count: count), all: [Float](repeating: own.mask == nil ? 0 : 255, count: count))
         let wide = (width + block - 1) / block, high = (height + block - 1) / block
-        let doubt = doubtful([own] + sides.flatMap { $0 }, width, height, wide, high)
+        // Nothing found in this picture: then everything the others see is worth a look.
+        let first = own.mask == nil ? Picture(mask: [UInt8](repeating: 0, count: count), light: own.light) : own
+        let doubt = doubtful([first] + sides.flatMap { $0 }, width, height, wide, high)
         for side in sides {
             // Things go on the way they went: the place in the last picture is the first guess for the next.
             var moves = [Move](repeating: Move(), count: wide * high)
