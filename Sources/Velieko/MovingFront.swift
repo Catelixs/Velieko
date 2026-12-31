@@ -81,6 +81,8 @@ final class MovingFront {
     /// At the start: what is left of videos that are gone or changed, or of work that was cut off.
     static func tidy(keeping videos: [URL]) {
         let kept = Set(videos.compactMap { file(for: $0)?.lastPathComponent }), files = FileManager.default
+        // A link to another folder is not ours to clean.
+        guard (try? files.attributesOfItem(atPath: folder.path))?[.type] as? FileAttributeType == .typeDirectory else { return }
         for one in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where !kept.contains(one.lastPathComponent) && ["front", "part"].contains(one.pathExtension) {
             try? files.removeItem(at: one)
         }
@@ -122,6 +124,7 @@ final class MovingFrontMaker {
         guard let target = MovingFront.file(for: url), let source = Source(url, start, end) else { return .failed }
         let files = FileManager.default, part = target.appendingPathExtension("part")
         try? files.createDirectory(at: MovingFront.folder, withIntermediateDirectories: true)
+        try? files.removeItem(at: part) // never write through a link that someone put there
         guard files.createFile(atPath: part.path, contents: nil), let output = try? FileHandle(forWritingTo: part) else { return .failed }
         defer { try? output.close(); try? files.removeItem(at: part) }
 

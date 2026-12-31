@@ -1829,6 +1829,8 @@ final class SelfTest {
             wait(0.3)
             check(editor.noteForTest == nil, "the wait note goes away when the tools are ready (\(waiting ?? "-"))")
             editor.clickForTest(.brush, at: .zero)
+            // The wand is ready before the object tool: then that click counted.
+            if !editor.isAutomaticForTest { editor.undoForTest() }
         }
         shot("editor", of: window.attachedSheet)
         // For a look at it: `FRONTLOOK=seconds`.
@@ -2441,6 +2443,16 @@ final class SelfTest {
         for name in ["0123.front", "0123.front.part"] { try? good.write(to: MovingFront.folder.appendingPathComponent(name)) }
         MovingFront.tidy(keeping: [url])
         check(files() == 1 && host.pickedVideo?.movingFront != nil, "moving: old files are cleaned up (\(files()))")
+
+        let other = folder.appendingPathComponent("other"), real = folder.appendingPathComponent("real"), disk = FileManager.default
+        try? disk.createDirectory(at: other, withIntermediateDirectories: true)
+        try? good.write(to: other.appendingPathComponent("mine.part"))
+        try? disk.moveItem(at: MovingFront.folder, to: real)
+        try? disk.createSymbolicLink(at: MovingFront.folder, withDestinationURL: other)
+        MovingFront.tidy(keeping: [])
+        check(disk.fileExists(atPath: other.appendingPathComponent("mine.part").path), "moving: never cleans another folder through a link")
+        try? disk.removeItem(at: MovingFront.folder)
+        try? disk.moveItem(at: real, to: MovingFront.folder)
 
         // Gone with the video.
         click(card(.video(item.id)), x: 0.88, y: 0.82, "bin on the picture")
