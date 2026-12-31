@@ -78,9 +78,9 @@ cat > "$APP/Contents/Info.plist" << PLIST
   <key>CFBundleIconName</key>
   <string>AppIcon</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.8.0</string>
+  <string>1.9.0</string>
   <key>CFBundleVersion</key>
-  <string>33</string>
+  <string>34</string>
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleLocalizations</key>
