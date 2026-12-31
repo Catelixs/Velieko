@@ -2289,8 +2289,40 @@ final class SelfTest {
         tab(0)
     }
 
+    /// Pictures of a moving figure with now and then a hole or a lost piece: the ones around them know better.
+    private func testTracker() {
+        let width = 200, height = 120
+        /// A square with lines on it, on a background with other lines; it moves 3 to the right and 1 down each time.
+        func picture(_ n: Int, hole: Bool = false, isCut: Bool = false) -> FrontTracker.Picture {
+            var mask = [UInt8](repeating: 0, count: width * height), light = mask
+            for y in 0..<height {
+                for x in 0..<width {
+                    let i = y * width + x, u = x - 40 - n * 3, v = y - 30 - n, isIn = (0..<60).contains(u) && (0..<50).contains(v) && !isCut
+                    light[i] = isIn ? UInt8(140 + (u * u / 7 + v * 5) % 90) : isCut ? UInt8((x * 7 + y * 13) % 250) : UInt8(20 + (x / 9 + y / 7) % 3 * 12)
+                    mask[i] = isIn && !(hole && (20..<44).contains(u) && (10..<34).contains(v)) ? 255 : 0
+                }
+            }
+            return .init(mask: mask, light: light)
+        }
+        func wrong(_ own: FrontTracker.Picture, _ sides: [[FrontTracker.Picture]], _ right: FrontTracker.Picture) -> Int {
+            let votes = FrontTracker.votes(own, sides, width, height)
+            return right.mask!.indices.filter { (votes.yes[$0] > votes.all[$0] / 2) != (right.mask![$0] > 127) }.count
+        }
+        let before = [9, 8, 7, 6].map { picture($0) }, after = [11, 12, 13, 14].map { picture($0) }
+        let hole = wrong(picture(10, hole: true), [before, after], picture(10)), whole = wrong(picture(10), [before, after], picture(10))
+        check(hole < 40, "tracker: a hole in one picture is closed (\(hole) of 576 wrong)")
+        check(whole < 40, "tracker: the figure stays in its place while it moves (\(whole) wrong)")
+        let alone = wrong(picture(10), [[], []], picture(10)), cut = wrong(picture(10), [before, [picture(11, isCut: true), picture(12, isCut: true)]], picture(10))
+        check(alone == 0 && cut < 40, "tracker: alone, and at a cut in the film (\(alone), \(cut) wrong)")
+        let nothing = FrontTracker.votes(.init(mask: nil, light: picture(10).light), [[], []], width, height)
+        check(nothing.all.allSatisfy { $0 == 0 }, "tracker: nothing found is no vote")
+        let lost = wrong(.init(mask: nil, light: picture(10).light), [before, after], picture(10))
+        check(lost < 60, "tracker: a picture without a figure gets it from the others (\(lost) wrong)")
+    }
+
     /// The clock behind a figure that walks: asked for, cancelled, worked out, played and forgotten.
     private func testMoving() {
+        testTracker()
         guard #available(macOS 14, *) else { return }
         tab(0)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("moving\(getpid())")

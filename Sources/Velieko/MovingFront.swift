@@ -20,7 +20,7 @@ final class MovingFront {
         var times: [Double], ends: [Int]
     }
 
-    static let version = 1
+    static let version = 2
     let table: Table
     private let data: Data
 
@@ -101,6 +101,8 @@ final class MovingFrontMaker {
     private static let width = 1920
     /// So many pictures before and after help to decide, every second one.
     private static let reach = 16
+    /// And so many for the sharp edge.
+    private static let edgeReach = 8
     private static let context = CIContext(options: [.cacheIntermediates: false])
     private let lock = NSLock()
     private var isStopped = false
@@ -110,7 +112,9 @@ final class MovingFrontMaker {
 
     /// `small`: the picture at 256 × 256, to see where it changes.
     private struct Still { let mask: [UInt8], usual: [UInt8] }
-    private struct Picture { let time: Double, image: CGImage, body: [UInt8]?, small: [UInt8] }
+    private struct Picture { let time: Double, image: CGImage, shape: FrontTracker.Picture, small: [UInt8] }
+    /// A picture with its sharp edge, at the size of the file.
+    private struct Edge { let time: Double, width: Int, height: Int, picture: FrontTracker.Picture }
 
     /// Not on the main thread. `still`: the one mask for the whole video, white around the figure; it helps to decide
     /// where macOS doubts. `progress`: 0...1, on this thread.
@@ -126,44 +130,50 @@ final class MovingFrontMaker {
             Cutout.middle(SkyFinder.frames(url, from: start, to: end, width: 640).map(Self.small)).map { Still(mask: free.map { 255 - $0 }, usual: $0) }
         }
         var table: MovingFront.Table?, written = 0, seen = 0, count = 0
-        var row: [Picture] = [], first = 0, ready: [(time: Double, image: CGImage, votes: [Picture], at: Int)] = []
+        var row: [Picture] = [], first = 0, ready: [(picture: Picture, before: [Picture], after: [Picture])] = []
+        var edges: [Edge] = [], finished = 0
         let batch = max(2, ProcessInfo.processInfo.activeProcessorCount / 2)
 
         /// `index` counts from the start of the video; `row` holds the pictures around it.
         func settle(_ index: Int) {
-            let around = stride(from: index - Self.reach, through: index + Self.reach, by: 2).filter { row.indices.contains($0 - first) }
-            ready.append((row[index - first].time, row[index - first].image, around.map { row[$0 - first] }, around.firstIndex(of: index)!))
+            let at = index - first
+            func around(_ way: Int) -> [Picture] { stride(from: 2, through: Self.reach, by: 2).map { at + $0 * way }.filter(row.indices.contains).map { row[$0] } }
+            ready.append((row[at], around(-1), around(1)))
         }
-        func write() -> Bool {
-            var packed = [Data?](repeating: nil, count: ready.count)
-            packed.withUnsafeMutableBufferPointer { packed in
-                let packed = packed
-                DispatchQueue.concurrentPerform(iterations: ready.count) { i in packed[i] = autoreleasepool { Self.pack(Self.together(ready[i].votes, ready[i].at, still), ready[i].image) } }
-            }
-            for (i, data) in packed.enumerated() {
+        /// First the sharp edge of what is ready, then the ones that have all pictures around them go to the file.
+        func write(isLast: Bool) -> Bool {
+            let new = Self.each(ready.count) { Self.edge(ready[$0].picture, ready[$0].before, ready[$0].after, still) }
+            ready = []
+            guard new.allSatisfy({ $0 != nil }) else { return false }
+            edges += new.compactMap { $0 }
+            let end = isLast ? edges.count : max(edges.count - Self.edgeReach, finished)
+            let packed = Self.each(end - finished) { [edges, finished] in Self.pack(edges, finished + $0) }
+            for (edge, data) in zip(edges[finished..<end], packed) {
                 guard let data, (try? output.write(contentsOf: data)) != nil else { return false }
-                if table == nil { table = .init(width: ready[i].image.width, height: ready[i].image.height, start: start, end: 0, isWhole: false, times: [], ends: []) }
+                if table == nil { table = .init(width: edge.width, height: edge.height, start: start, end: 0, isWhole: false, times: [], ends: []) }
                 written += data.count
-                table?.times.append(ready[i].time)
+                table?.times.append(edge.time)
                 table?.ends.append(written)
             }
-            ready = []
+            let old = max(end - Self.edgeReach, 0)
+            edges.removeFirst(old)
+            finished = end - old
             return true
         }
 
-        while let next = autoreleasepool(invoking: { source.next().map { Picture(time: $0.time, image: $0.image, body: Self.body($0.image), small: Self.small($0.image)) } }) {
+        while let next = autoreleasepool(invoking: { source.next().map { Picture(time: $0.time, image: $0.image, shape: Self.shape($0.image), small: Self.small($0.image)) } }) {
             if stopped { return .cancelled }
-            if next.body != nil { seen += 1 }
+            if next.shape.mask != nil { seen += 1 }
             row.append(next)
             count += 1
             if count > Self.reach { settle(count - 1 - Self.reach) }
             if row.count > Self.reach * 2 { row.removeFirst(); first += 1 }
-            if ready.count >= batch, !write() { return .failed }
+            if ready.count >= batch, !write(isLast: false) { return .failed }
             progress(source.part(next.time))
         }
         guard !source.failed, !row.isEmpty else { return .failed }
         for index in max(count - Self.reach, 0)..<count { settle(index) }
-        guard write(), var table else { return .failed }
+        guard write(isLast: true), var table else { return .failed }
         if stopped { return .cancelled }
         guard Double(seen) > Double(table.times.count) * 0.5 else { return .nothing }
         table.end = table.times.last ?? 0
@@ -175,59 +185,80 @@ final class MovingFrontMaker {
         return .done
     }
 
+    /// The same work for many things at once; `nil` where it did not work.
+    private static func each<T>(_ count: Int, _ work: (Int) -> T?) -> [T?] {
+        var results = [T?](repeating: nil, count: count)
+        results.withUnsafeMutableBufferPointer { results in
+            let results = results
+            DispatchQueue.concurrentPerform(iterations: count) { i in results[i] = autoreleasepool { work(i) } }
+        }
+        return results
+    }
+
     /// The rough shape of the figure, at the size of the masks of `Cutout`.
-    private static func body(_ picture: CGImage) -> [UInt8]? {
-        PhotoLayers.cutOut(picture).flatMap { Cutout.gray($0) }.map { $0.map { $0 > 127 ? 255 : 0 } }
+    private static func shape(_ picture: CGImage) -> FrontTracker.Picture {
+        .init(mask: PhotoLayers.cutOut(picture).flatMap { Cutout.gray($0) }.map { $0.map { $0 > 127 ? 255 : 0 } }, light: light(picture, Cutout.side, Cutout.side))
+    }
+
+    /// Without colour, rows from the top.
+    private static func light(_ picture: CGImage, _ width: Int, _ height: Int) -> [UInt8] {
+        drawn(picture, width, height, CGImageAlphaInfo.none)
+    }
+
+    private static func drawn(_ picture: CGImage, _ width: Int, _ height: Int, _ kind: CGImageAlphaInfo) -> [UInt8] {
+        var values = [UInt8](repeating: 0, count: width * height)
+        values.withUnsafeMutableBytes { bytes in
+            CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: kind.rawValue)?
+                .draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return values
     }
 
     private static func small(_ picture: CGImage) -> [UInt8] { FrontTools.pixels(of: picture, width: 256, height: 256)?.data ?? [] }
 
-    /// Every picture has a little doubt of its own, and then the edge would flicker. So the ones around it vote, each
-    /// place for itself, and only where they look the same: what really moves is decided by the picture itself.
-    private static func together(_ votes: [Picture], _ at: Int, _ still: Still?) -> [UInt8]? {
-        let side = Cutout.side, cell = side / 256, own = votes[at].small
-        var yes = [UInt16](repeating: 0, count: Cutout.count), all = yes, weights = [UInt16](repeating: 0, count: side)
-        func add(_ mask: [UInt8], _ small: [UInt8], _ most: Int, _ limit: Int) {
-            guard small.count == own.count else { return }
-            for y in 0..<256 {
-                for x in 0..<256 {
-                    let i = (y * 256 + x) * 4
-                    var difference = 0
-                    for c in i..<i + 3 { difference = max(difference, abs(Int(small[c]) - Int(own[c]))) }
-                    let weight = UInt16(max(0, limit - max(0, difference - 3)) * most / limit)
-                    for w in x * cell..<(x + 1) * cell { weights[w] = weight }
-                }
+    /// What is in front in a picture, decided together with the ones around it, and with a sharp edge.
+    private static func edge(_ own: Picture, _ before: [Picture], _ after: [Picture], _ still: Still?) -> Edge? {
+        let width = own.image.width, height = own.image.height
+        func made(_ mask: [UInt8]) -> Edge { Edge(time: own.time, width: width, height: height, picture: .init(mask: mask, light: light(own.image, width, height))) }
+        guard ([own] + before + after).contains(where: { $0.shape.mask != nil }) else { return made([UInt8](repeating: 0, count: width * height)) }
+        var votes = FrontTracker.votes(own.shape, [before.map(\.shape), after.map(\.shape)], Cutout.side, Cutout.side)
+        if let still { add(still, own.small, Float(before.count + after.count + 1) * 1.25 * 255, &votes) }
+        let share = votes.yes.indices.map { votes.all[$0] > 0 ? UInt8(min(votes.yes[$0] / votes.all[$0], 1) * 255) : 0 }
+        // Nothing left after the specks are gone is an answer too.
+        return made(CutoutEdge.alpha(CutoutEdge.body(share), on: [own.image]).map { drawn($0, width, height, .alphaOnly) } ?? [UInt8](repeating: 0, count: width * height))
+    }
+
+    /// The still mask counts where the picture looks as usual. The light changes more over a whole video than from one
+    /// moment to the next.
+    private static func add(_ still: Still, _ own: [UInt8], _ most: Float, _ votes: inout FrontTracker.Votes) {
+        guard still.usual.count == own.count else { return }
+        let side = Cutout.side, cell = side / 256, limit = 45
+        for y in 0..<256 {
+            for x in 0..<256 {
+                let i = (y * 256 + x) * 4
+                var difference = 0
+                for c in i..<i + 3 { difference = max(difference, abs(Int(still.usual[c]) - Int(own[c]))) }
+                let weight = Float(max(0, limit - max(0, difference - 3))) / Float(limit) * most
+                guard weight > 0 else { continue }
                 for line in y * cell..<(y + 1) * cell {
-                    for x in 0..<side {
-                        let i = line * side + x
-                        all[i] &+= weights[x]
-                        yes[i] &+= mask[i] > 127 ? weights[x] : 0
+                    for place in line * side + x * cell..<line * side + (x + 1) * cell {
+                        votes.all[place] += weight
+                        if still.mask[place] > 127 { votes.yes[place] += weight }
                     }
                 }
             }
         }
-        for (n, vote) in votes.enumerated() { vote.body.map { add($0, vote.small, n == at ? 24 : 16, 16) } }
-        guard votes.contains(where: { $0.body != nil }) else { return nil }
-        // The light changes more over a whole video than from one moment to the next.
-        if let still { add(still.mask, still.usual, votes.count * 20, 45) }
-        var share = [UInt8](repeating: 0, count: Cutout.count)
-        for i in 0..<Cutout.count { share[i] = UInt8(Int(yes[i]) * 255 / max(Int(all[i]), 1)) }
-        return CutoutEdge.body(share)
     }
 
-    private static func pack(_ body: [UInt8]?, _ picture: CGImage) -> Data? {
-        let width = picture.width, height = picture.height, count = width * height
-        var free = [UInt8](repeating: 255, count: count)
-        if let body, let front = CutoutEdge.alpha(body, on: [picture]) {
-            let drawn = free.withUnsafeMutableBytes { bytes -> Bool in
-                guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
-                                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return false }
-                context.setBlendMode(.destinationOut)
-                context.draw(front, in: CGRect(x: 0, y: 0, width: width, height: height))
-                return true
-            }
-            guard drawn else { return nil }
+    /// The edge a last time together with the ones around it, so it does not tremble; then as small as it can be.
+    private static func pack(_ edges: [Edge], _ at: Int) -> Data? {
+        let own = edges[at], width = own.width, height = own.height, count = width * height
+        func around(_ way: Int) -> [FrontTracker.Picture] {
+            stride(from: 2, through: edgeReach, by: 2).map { at + $0 * way }.filter { edges.indices.contains($0) && edges[$0].width == width && edges[$0].height == height }.map { edges[$0].picture }
         }
+        let votes = FrontTracker.votes(own.picture, [around(-1), around(1)], width, height)
+        // As soft as it was: an average alone would make it blurry.
+        let free = (0..<count).map { UInt8(255 - min(max((votes.yes[$0] / votes.all[$0] - 0.5) * 2 + 0.5, 0), 1) * 255) }
         var packed = [UInt8](repeating: 0, count: count + 65_536)
         let size = compression_encode_buffer(&packed, packed.count, free, count, nil, COMPRESSION_LZ4)
         return size > 0 ? Data(packed.prefix(size)) : nil
