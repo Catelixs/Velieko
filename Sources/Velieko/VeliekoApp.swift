@@ -876,6 +876,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     #if DEBUG
     var menuIconForTest: NSStatusItem? { statusItem }
+    @MainActor func installedForTest(_ release: Updater.Release) { installed(true, release) }
     func languageChangedForTest() { setupMenus() }
     func hideForTest() { windowController.toggle() }
     var isShownForTest: Bool { windowController.isVisible && windowController.areWindowsShownForTest }

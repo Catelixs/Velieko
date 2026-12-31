@@ -3669,6 +3669,14 @@ final class SelfTest {
         window.attachedSheet.map { window.endSheet($0, returnCode: .alertThirdButtonReturn) }
         wait(3) { self.window.attachedSheet == nil }
         check(host.hasChanges, "quit: Cancel keeps the changes")
+        // An update that is ready while something is not saved yet waits for an answer.
+        let release = Updater.Release(version: "99.0", download: AppInfo.releasesPage, digest: "")
+        MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.installedForTest(release) }
+        wait(3) { self.window.attachedSheet != nil }
+        check(window.attachedSheet != nil && host.hasChanges && Updater.state == .newer(release), "quit: a finished update asks about the changes first")
+        window.attachedSheet.map { window.endSheet($0, returnCode: .alertThirdButtonReturn) }
+        wait(3) { self.window.attachedSheet == nil }
+        check(host.hasChanges && host.diagnostics["status"] as? String == L("The new version is ready. It starts when you quit Velieko and open it again."), "quit: Cancel keeps the changes, and it says when the new version starts")
         host.cancel()
     }
 }
