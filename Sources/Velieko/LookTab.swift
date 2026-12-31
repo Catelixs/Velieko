@@ -168,9 +168,6 @@ final class LookTab: NSView {
         corners = slider("corners", L("Corners"), UILook.cornerRange, 1, Self.points, \.corners)
         panels = slider("panels", L("Panels"), 0...1, 0.05, Self.percent, \.panels)
         pictures = slider("pictures", L("Pictures"), UILook.pictureRange, 1, Self.points, \.pictures)
-        corners.slider.toolTip = L("Straight or round")
-        panels.slider.toolTip = L("See-through or solid")
-        pictures.slider.toolTip = L("Size of the wallpapers in the list")
 
         letters = Form.popup("letters", UILook.Letters.allCases.map(\.label), selected: 0) { [weak self] index in
             self?.change { $0.letters = UILook.Letters.allCases[index] }

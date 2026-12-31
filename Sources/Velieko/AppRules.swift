@@ -39,7 +39,6 @@ final class AppRulesView: NSStackView {
         }
         remove.image = NSImage(systemSymbolName: "minus.circle", accessibilityDescription: L("Remove"))
         remove.isBordered = false
-        remove.toolTip = L("Remove")
         return Form.row([icon, Form.text(rule.name), Form.spacer(), menu, remove])
     }
 

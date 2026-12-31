@@ -48,7 +48,7 @@ final class SelfTest {
         // Only when asked for: this one changes the real lock screen's wallpaper.
         if environment["SELFTEST"] == "real" { testRealLockScreen() }
         for (name, test) in [("save", testSaveAndCancel), ("volume", testVolumePerVideo), ("video", testVideoOptions), ("rotation", testRotation),
-                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("ownClock", testOwnClock), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("videoFigures", videoFigures), ("videoFigure", testVideoFigure), ("energy", testEnergy), ("lessMotion", testLessMotion), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
+                             ("places", testPlaces), ("system", testSystem), ("screens", testScreens), ("photo", testPhoto), ("clock", testClock), ("ownClock", testOwnClock), ("hints", testHints), ("match", testMatch), ("place", testPlace), ("depth", testDepth), ("front", testFront), ("hairPhoto", hairPhoto), ("videoFigures", videoFigures), ("videoFigure", testVideoFigure), ("energy", testEnergy), ("lessMotion", testLessMotion), ("drawn", testDrawn), ("recover", testRecover), ("sound", testSound), ("quick", testQuickSwitching), ("quickLock", testQuickLock), ("menuBar", testMenuBar), ("menuIcon", testMenuIcon), ("search", testSearch), ("fit", testFit), ("appRules", testAppRules), ("settings", testSettings), ("themes", testThemes), ("look", testLook), ("language", testLanguage), ("empty", testEmpty),
                              ("add", testAddAndRemove), ("gif", testGIF), ("strange", testStrangeInput), ("still", testPauseKeepsPlace), ("asleep", testLostMessage), ("hunt", testHunt), ("huntLock", testHuntLock), ("stress", testStress), ("close", testClose)]
         where environment["SELFTEST"] == nil || environment["SELFTEST"] == name {
             WallpaperSettings.allShareForTest = ["match", "depth", "front"].contains(name)
@@ -1478,6 +1478,53 @@ final class SelfTest {
     }
 
     /// The menu shows a font before it is chosen, and the app looks for a clock that suits.
+    /// Every control says in one line what it does, in both languages.
+    private func testHints() {
+        let before = saved
+        var seen: Set<String> = [], without: Set<String> = []
+        func look() {
+            for control in window.contentView?.all(NSControl.self) ?? [] where control.action != nil && !control.isHiddenOrHasHiddenAncestor {
+                if control is NSScroller || control.superview is NSSearchField { continue } // those of macOS
+                let id = control.identifier?.rawValue ?? "\(type(of: control)) \(control.accessibilityLabel() ?? "")"
+                let parts = control as? NSSegmentedControl
+                let says = control.toolTip?.isEmpty == false || parts.map { segments in (0..<segments.segmentCount).allSatisfy { segments.toolTip(forSegment: $0) != nil } } == true
+                if says { seen.insert(id) } else { without.insert(id) }
+            }
+        }
+        func page() -> WallpaperTab? { window.contentView?.all(WallpaperTab.self).first }
+        func lookAtClock() {
+            for part in ClockPage.allCases {
+                page()?.clockPage = part
+                page()?.turnPage(true)
+                wait(0.2)
+                look()
+            }
+            page()?.turnPage(false)
+        }
+        VideoStore.shared.update { $0.clock.isOn = true; $0.clock.showsDate = true; $0.rotationEnabled = true }
+        host.reloadFromStore()
+        tab(0)
+        for item in saved.playlist.prefix(1).map({ $0.id.uuidString }) + [WallpaperSettings.Choice.template("foto-forest")] {
+            host.choose(item)
+            wait(0.4)
+            look()
+            lookAtClock()
+        }
+        tab(1); wait(0.3); look()
+        tab(2); wait(0.3)
+        if control(Situation.battery.rawValue, NSPopUpButton.self) == nil { press("more"); wait(0.5) }
+        look()
+        check(without.isEmpty && seen.count > 60, "hints: every control explains itself (\(seen.count), without: \(without.sorted().joined(separator: ", ")))")
+        let dutch = Translations.all["nl"] ?? [:]
+        let open = Hints.all.values.filter { dutch[$0] == nil }
+        check(open.isEmpty, "hints: all in Dutch (\(open))")
+        let long = (Hints.all.values + Hints.all.values.compactMap { dutch[$0] }).filter { $0.count > 125 }
+        check(long.isEmpty, "hints: short (\(long))")
+        VideoStore.shared.update { $0 = before }
+        host.reloadFromStore()
+        tab(0)
+    }
+
     /// Each wallpaper with its own clock, and the switch that gives it the shared one.
     private func testOwnClock() {
         tab(0)

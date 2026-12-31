@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var stopSignal: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Hints.appearSooner()
         let safeStart = Recovery.begin()
         // `kill` or `killall Velieko` asks to stop, it is no crash: quit normally, so the next start
         // is not counted as a failed one and the lock screen is put back as on any other quit.

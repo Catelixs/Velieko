@@ -190,7 +190,6 @@ extension WallpaperTab {
         button.controlSize = .small
         button.font = Look.font(11)
         button.isEnabled = !isMatching
-        button.toolTip = L("Looks for a clock that suits your wallpaper")
         let found = match.flatMap { $0.wallpaper == matchKey ? $0 : nil }
         let name = isMatching ? L("Looking at your wallpaper…") : found.map { $0.ideas.isEmpty ? L("Nothing found for this wallpaper") : L("Idea %d of %d", $0.index + 1, $0.ideas.count) } ?? L("Experiment")
         return Form.row([Form.text(name, size: 11, secondary: true), Form.spacer(), button])

@@ -64,7 +64,6 @@ final class WallpaperTab: NSView {
         listenButton.wantsLayer = true
         listenButton.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.5).cgColor
         listenButton.layer?.cornerRadius = 15
-        listenButton.toolTip = L("Listen")
         listenButton.setAccessibilityLabel(L("Listen"))
         listenButton.translatesAutoresizingMaskIntoConstraints = false
         listenButton.onUse("listen") { [weak host] _ in host.map { $0.isListening.toggle() } }
@@ -445,7 +444,6 @@ final class WallpaperTab: NSView {
             let everywhere = Form.button("everywhere", L("Use everywhere")) { [weak self] _ in self?.host.useEverywhere() }
             everywhere.controlSize = .small
             everywhere.font = Look.font(11)
-            everywhere.toolTip = L("Also on the other places")
             everywhere.setContentCompressionResistancePriority(.required, for: .horizontal)
             line.addArrangedSubview(everywhere)
         }
@@ -485,7 +483,6 @@ final class WallpaperTab: NSView {
             guard let host = self?.host else { return }
             host.change(refresh: true) { [picked = host.picked] in $0.setOwnClock(control.state == .on, for: picked, saved: VideoStore.shared.settings) }
         }
-        row.toolTip = L("On: this clock only belongs to this wallpaper. Off: the same clock as the other wallpapers without their own.")
         return row
     }
 
@@ -625,7 +622,8 @@ final class WallpaperTab: NSView {
         button.isBordered = false
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
         button.contentTintColor = .secondaryLabelColor
-        button.toolTip = title
+        // Only a picture: the name in front of what it does.
+        button.toolTip = [title, button.toolTip].compactMap { $0 }.joined(separator: "\n")
         button.setAccessibilityLabel(title)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
         return button
@@ -656,14 +654,12 @@ final class WallpaperTab: NSView {
                                 selected: times.firstIndex(of: own / TimeTable.step * TimeTable.step) ?? 0) { [weak self] index in
                 self?.edit(item) { $0.startMinute = times[index] }
             }
-            row.toolTip = L("It comes at this time and stays until the time of the next one.")
             return row
         }
         let choices = DayChoice.allCases
         let row = Form.menu("when", L("When"), choices.map(\.label), selected: choices.firstIndex(of: item.when) ?? 0) { [weak self] index in
             self?.edit(item) { $0.when = choices[index] }
         }
-        row.toolTip = L("Automatic: Velieko looks at how light it is. Or choose yourself when it comes.")
         return row
     }
 

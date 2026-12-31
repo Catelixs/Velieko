@@ -122,7 +122,7 @@ final class PlaceButton: NSButton {
         empty = Form.text(L("Off"), size: 11, secondary: true)
         super.init(frame: .zero)
         title = place.label
-        toolTip = place.label
+        toolTip = L("%@: click to see and change what is shown there.", place.label)
         alignment = .center
         imagePosition = .noImage
         font = Look.font(11, .medium)

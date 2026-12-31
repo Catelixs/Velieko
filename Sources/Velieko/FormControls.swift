@@ -16,6 +16,7 @@ extension NSControl {
         target = handler
         self.action = #selector(ActionHandler.fire(_:))
         identifier = NSUserInterfaceItemIdentifier(id)
+        if toolTip == nil { toolTip = Hints.text(for: id) }
     }
 }
 
@@ -77,7 +78,12 @@ enum Form {
         return stack
     }
 
-    static func row(_ title: String, _ control: NSView) -> NSStackView { row([text(title), spacer(), control]) }
+    /// The words in front of a control explain it too.
+    static func row(_ title: String, _ control: NSView) -> NSStackView {
+        let name = text(title)
+        name.toolTip = control.toolTip
+        return row([name, spacer(), control])
+    }
 
     static func column(_ views: [NSView], spacing: CGFloat) -> NSStackView {
         let stack = NSStackView(views: views)
@@ -130,6 +136,7 @@ enum Form {
         slider.trackFillColor = Look.accent
         slider.setAccessibilityLabel(title)
         slider.onUse(id) { [weak label] in label?.stringValue = change($0.doubleValue) }
+        name.toolTip = slider.toolTip
         name.widthAnchor.constraint(equalToConstant: 76).isActive = true
         label.widthAnchor.constraint(equalToConstant: 46).isActive = true
         return (row([name, slider, label]), slider, label)
